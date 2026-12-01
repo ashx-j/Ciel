@@ -10,19 +10,29 @@ import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import {
   fillWireValue,
+  folderStore,
   isJsonObject,
   type Json,
   type JsonObject,
   matchWireValue,
   memoryStore,
   parseWire,
+  type Side,
   splitSegments,
+  statusDocument,
   WireMismatch,
   WirePlayer,
+  wireIdentity,
 } from "./cielr-stub-agent.ts";
 
 // Copies of cielR's `reference/wire/` files, at the wire version in `cielr-wire/VERSION`.
-const WIRE_DIR = NodeURL.fileURLToPath(new URL("./cielr-wire/", import.meta.url));
+// CIELR_STUB_TEST_WIRE_DIR plays every file of another folder instead, such as cielR's own.
+const WIRE_DIR =
+  process.env.CIELR_STUB_TEST_WIRE_DIR ||
+  NodeURL.fileURLToPath(new URL("./cielr-wire/", import.meta.url));
+const WIRE_CASES = NodeFS.readdirSync(WIRE_DIR)
+  .filter((file) => file.endsWith(".ndjson"))
+  .map((file) => file.slice(0, -".ndjson".length));
 const LAUNCHER = NodeURL.fileURLToPath(new URL("./cielr-stub", import.meta.url));
 
 const matches = (expected: Json, actual: Json, bindings: ReadonlyMap<string, Json> = new Map()) =>
@@ -63,6 +73,19 @@ describe("matchWireValue", () => {
     );
   });
 
+  it("lets 2 texts both be empty, and compares a non-string text binding as its JSON", () => {
+    expect(matches("<text:a>|<text:b>", "|")).toHaveProperty("bindings");
+    expect(matches("<text:a>|<text:b>", "x|x")).toHaveProperty("mismatch");
+    expect(matches("n=<text:n>", "n=5", new Map([["text:n", 5]]))).toHaveProperty("bindings");
+    expect(matches("n=<text:n>", "n=6", new Map([["text:n", 5]]))).toHaveProperty("mismatch");
+  });
+
+  it("treats only the wire files' placeholder kinds as placeholders", () => {
+    expect(matches("<note:a>", "other")).toHaveProperty("mismatch");
+    expect(matches("<note:a>", "<note:a>")).toHaveProperty("bindings");
+    expect(matches("<compaction:auto>", "c1")).toHaveProperty("bindings");
+  });
+
   it("requires exact key sets, and tells null from a missing key", () => {
     expect(matches({ a: 1 }, { a: 1, b: 2 })).toHaveProperty("mismatch");
     expect(matches({ a: 1, b: null }, { a: 1 })).toHaveProperty("mismatch");
@@ -86,6 +109,81 @@ describe("fillWireValue", () => {
   });
 });
 
+const wireLines = (...lines: ReadonlyArray<readonly [Side, JsonObject]>) =>
+  parseWire(lines.map(([from, message]) => JSON.stringify({ from, message })).join("\n"));
+
+describe("WirePlayer", () => {
+  const permission = { jsonrpc: "2.0", id: 0, method: "session/request_permission", params: {} };
+  const cancelled = { jsonrpc: "2.0", id: 0, result: { outcome: { outcome: "cancelled" } } };
+  const cancel = { jsonrpc: "2.0", method: "session/cancel", params: { sessionId: "s" } };
+
+  it("takes a run's response and notification in either order", () => {
+    const segment = wireLines(["agent", permission], ["client", cancelled], ["client", cancel]);
+    const agent = new WirePlayer(segment, "agent", memoryStore(), "cancel");
+    agent.takeOutbound();
+    agent.receive(cancel);
+    expect(agent.done).toBe(false);
+    agent.receive(cancelled);
+    expect(agent.done).toBe(true);
+  });
+
+  it("keeps a run's requests in file order", () => {
+    const first = { jsonrpc: "2.0", id: 1, method: "session/new", params: {} };
+    const second = { jsonrpc: "2.0", id: 2, method: "session/prompt", params: {} };
+    const agent = new WirePlayer(
+      wireLines(["client", first], ["client", second]),
+      "agent",
+      memoryStore(),
+      "requests",
+    );
+    expect(() => agent.receive(second)).toThrow(WireMismatch);
+    agent.receive(first);
+    agent.receive(second);
+    expect(agent.done).toBe(true);
+  });
+});
+
+describe("statusDocument", () => {
+  const document = (env: NodeJS.ProcessEnv, route: "chatgpt" | "openai" = "chatgpt") =>
+    statusDocument(route, env, false);
+
+  it.each([
+    [{}, { state: "ready", detail: "" }],
+    [{ CIELR_STUB_STATUS_STATE: "uninitialized" }, { state: "uninitialized", models: [] }],
+    [
+      { CIELR_STUB_STATUS_STATE: "signed_out" },
+      { state: "signed_out", detail: expect.stringContaining("cielr login chatgpt") },
+    ],
+    [
+      { CIELR_STUB_STATUS_STATE: "unavailable" },
+      { state: "unavailable", detail: "The account has no plan use." },
+    ],
+    [{ CIELR_STUB_STATUS_NAME: "other" }, { name: "other", state: "ready" }],
+    [{ CIELR_STUB_WIRE_VERSION: "7" }, { wireVersion: 7 }],
+  ])("builds the document for %o", (env, expected) => {
+    expect(document(env)).toMatchObject({
+      name: "cielr",
+      wireVersion: 1,
+      route: "chatgpt",
+      ...expected,
+    });
+  });
+
+  it("lists plan limits on a subscription route only", () => {
+    expect(document({})).toMatchObject({ usageLimits: { windows: [{ id: "session" }] } });
+    expect(document({}, "openai")).toMatchObject({ usageLimits: { windows: [] } });
+  });
+});
+
+/** Runs the stub to its end with `args` and returns its exit code and output. */
+function runStub(args: ReadonlyArray<string>, env: Record<string, string>) {
+  const result = NodeChildProcess.spawnSync(LAUNCHER, args, {
+    env: { ...process.env, CIELR_STUB_NODE: process.execPath, ...env },
+    encoding: "utf8",
+  });
+  return { code: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
 /** A `cielr-stub acp` process with its stdout read line by line. */
 function spawnStub(env: Record<string, string>) {
   const child = NodeChildProcess.spawn(LAUNCHER, ["acp", "--route", "chatgpt"], {
@@ -94,7 +192,9 @@ function spawnStub(env: Record<string, string>) {
   });
   let stderr = "";
   child.stderr.on("data", (chunk: Buffer) => (stderr += chunk.toString()));
-  const exited = new Promise<number | null>((resolve) => child.on("close", resolve));
+  const exited = new Promise<{ code: number | null; stderr: string }>((resolve) =>
+    child.on("close", (code) => resolve({ code, stderr })),
+  );
   const lines = NodeReadline.createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   return {
     send: (message: JsonObject) => child.stdin.write(`${JSON.stringify(message)}\n`),
@@ -103,9 +203,11 @@ function spawnStub(env: Record<string, string>) {
       if (line.done === true) throw new Error(`the stub closed stdout: ${stderr}`);
       return JSON.parse(line.value);
     },
+    /** Resolves when the process exits on its own. */
+    exited,
     close: async () => {
       child.stdin.end();
-      return { code: await exited, stderr };
+      return exited;
     },
   };
 }
@@ -147,24 +249,21 @@ describe("cielr-stub acp", () => {
     for (const dir of stateDirs.splice(0)) NodeFS.rmSync(dir, { recursive: true, force: true });
   });
 
-  it.each(["new-and-prompt", "permission-granted", "fork-from-turn"])(
-    "plays %s end to end, 1 process per initialize",
-    async (name) => {
-      const wire = NodePath.join(WIRE_DIR, `${name}.ndjson`);
-      const segments = splitSegments(parseWire(NodeFS.readFileSync(wire, "utf8")));
-      const env = { CIELR_STUB_WIRE: wire, CIELR_STUB_STATE: freshState() };
-      // The client keeps its own bindings across processes, as Ciel does.
-      const clientStore = memoryStore();
-      const stubs = [];
-      // Each earlier process stays open while the next one plays, as a fork's source does.
-      for (const segment of segments) {
-        const stub = spawnStub(env);
-        stubs.push(stub);
-        await playClient(stub, new WirePlayer(segment, "client", clientStore, name));
-      }
-      for (const stub of stubs) expect(await stub.close()).toEqual({ code: 0, stderr: "" });
-    },
-  );
+  it.each(WIRE_CASES)("plays %s end to end, 1 process per initialize", async (name) => {
+    const wire = NodePath.join(WIRE_DIR, `${name}.ndjson`);
+    const segments = splitSegments(parseWire(NodeFS.readFileSync(wire, "utf8")));
+    const env = { CIELR_STUB_WIRE: wire, CIELR_STUB_STATE: freshState() };
+    // The client keeps its own bindings across processes, as Ciel does.
+    const clientStore = memoryStore();
+    const stubs = [];
+    // Each earlier process stays open while the next one plays, as a fork's source does.
+    for (const segment of segments) {
+      const stub = spawnStub(env);
+      stubs.push(stub);
+      await playClient(stub, new WirePlayer(segment, "client", clientStore, name));
+    }
+    for (const stub of stubs) expect(await stub.close()).toEqual({ code: 0, stderr: "" });
+  });
 
   it("fails with a diff on a client line that does not match", async () => {
     const wire = NodePath.join(WIRE_DIR, "new-and-prompt.ndjson");
@@ -191,5 +290,70 @@ describe("cielr-stub acp", () => {
     agent.takeOutbound();
     expect(agent.done).toBe(true);
     expect(() => agent.receive(initialize ?? null)).toThrow(WireMismatch);
+  });
+
+  it("reads the uninitialized status as ready once --refresh ran", () => {
+    const env = { CIELR_STUB_STATE: freshState(), CIELR_STUB_STATUS_STATE: "uninitialized" };
+    const status = (...extra: string[]) =>
+      JSON.parse(runStub(["status", "--json", "--route", "claude", ...extra], env).stdout);
+    expect(status()).toMatchObject({ state: "uninitialized" });
+    expect(status("--refresh")).toMatchObject({ state: "ready" });
+    expect(status()).toMatchObject({ state: "ready" });
+  });
+
+  it("gives 2 processes on 1 state folder the 2 segments, then names the folder to delete", async () => {
+    const wire = NodePath.join(WIRE_DIR, "fork-from-turn.ndjson");
+    const segments = splitSegments(parseWire(NodeFS.readFileSync(wire, "utf8")));
+    const state = freshState();
+    const env = { CIELR_STUB_WIRE: wire, CIELR_STUB_STATE: state };
+    const results = await Promise.all([spawnStub(env), spawnStub(env)].map((stub) => stub.close()));
+    // Each closed before its initialize, so each names the first line of its own segment.
+    const waitedFor = results.map(({ stderr }) => Number(/wire line (\d+)/.exec(stderr)?.[1]));
+    expect(waitedFor.toSorted((a, b) => a - b)).toEqual(
+      segments.map((segment) => segment[0]?.line),
+    );
+    const third = await spawnStub(env).close();
+    expect(third.code).toBe(1);
+    expect(third.stderr).toContain(`all of them have played; delete ${state}`);
+  });
+
+  it("starts over when the wire file changes, and replays a 1-segment file per process", async () => {
+    const state = freshState();
+    const wire = NodePath.join(state, "case.ndjson");
+    NodeFS.copyFileSync(NodePath.join(WIRE_DIR, "fork-from-turn.ndjson"), wire);
+    const store = () => folderStore(state, wireIdentity(wire, NodeFS.readFileSync(wire, "utf8")));
+    expect([store().claimSegment(), store().claimSegment()]).toEqual([0, 1]);
+    NodeFS.appendFileSync(wire, "\n");
+    expect(store().claimSegment()).toBe(0);
+
+    const single = NodePath.join(WIRE_DIR, "new-and-prompt.ndjson");
+    const [segment] = splitSegments(parseWire(NodeFS.readFileSync(single, "utf8")));
+    for (let run = 0; run < 2; run++) {
+      const stub = spawnStub({ CIELR_STUB_WIRE: single, CIELR_STUB_STATE: state });
+      await playClient(stub, new WirePlayer(segment ?? [], "client", memoryStore(), "single"));
+      expect(await stub.close()).toEqual({ code: 0, stderr: "" });
+    }
+  });
+
+  it("breaks a lock whose process died", () => {
+    const state = freshState();
+    const dead = NodeChildProcess.spawnSync(process.execPath, ["-e", "process.pid"]).pid;
+    NodeFS.writeFileSync(NodePath.join(state, "wire-state.lock"), String(dead));
+    expect(folderStore(state, wireIdentity("case", "")).claimSegment()).toBe(0);
+  });
+
+  it("fails after the idle timeout only while a line is due", async () => {
+    const wire = NodePath.join(WIRE_DIR, "new-and-prompt.ndjson");
+    const env = { CIELR_STUB_WIRE: wire, CIELR_STUB_IDLE_TIMEOUT_MS: "300" };
+    const [segment] = splitSegments(parseWire(NodeFS.readFileSync(wire, "utf8")));
+    const finished = spawnStub(env);
+    await playClient(finished, new WirePlayer(segment ?? [], "client", memoryStore(), "idle"));
+    // The stalled process starts its timer after the finished one ended, so its exit comes later
+    // than the finished one's would.
+    const stalled = spawnStub(env);
+    const { code, stderr } = await stalled.exited;
+    expect(code).toBe(1);
+    expect(stderr).toContain("waiting for wire line 1:");
+    expect(await finished.close()).toEqual({ code: 0, stderr: "" });
   });
 });

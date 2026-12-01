@@ -9,10 +9,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import {
   CheckpointId,
+  DEFAULT_PROVIDER_INTERACTION_MODE,
   CheckpointScopeId,
   CommandId,
   MessageId,
   type OrchestrationV2Command,
+  type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
   ORCHESTRATION_PROTOCOL_VERSION,
   ProviderInteractionMode,
@@ -43,8 +45,10 @@ class DriverError extends Schema.TaggedError<DriverError>()("DriverError", {
 /** The default ports of T3 Code and Ciel, where live servers listen. */
 const LIVE_PORTS = new Set(["3773", "4773"]);
 const ACTIVE_RUN_STATUSES = new Set(["preparing", "queued", "starting", "running", "waiting"]);
-/** The statuses the client's Stop interrupts; a queued run is not started yet. */
-const STOPPABLE_RUN_STATUSES = new Set(["preparing", "starting", "running", "waiting"]);
+
+/** A run still to finish. A queued run that Stop held waits for the user, as the MCP tools say. */
+const isActiveRun = (run: OrchestrationV2Run) =>
+  ACTIVE_RUN_STATUSES.has(run.status) && !(run.status === "queued" && run.queueHeld === true);
 
 const connectionFlags = {
   url: Flag.String("url").pipe(
@@ -165,7 +169,7 @@ function pendingRequests(projection: OrchestrationV2ThreadProjection) {
 /** The thread's state as JSON: its runs, rollback points and pending requests. */
 function threadState(projection: OrchestrationV2ThreadProjection) {
   const { thread } = projection;
-  const activeRun = projection.runs.findLast((run) => ACTIVE_RUN_STATUSES.has(run.status));
+  const activeRun = projection.runs.findLast(isActiveRun);
   const pending = pendingRequests(projection);
   return {
     threadId: thread.id,
@@ -186,13 +190,16 @@ function threadState(projection: OrchestrationV2ThreadProjection) {
 
 const printJson = (value: unknown) => Console.log(JSON.stringify(value, null, 2));
 
+const send = (client: Client, command: OrchestrationV2Command) =>
+  client["orchestration.dispatchCommand"](command);
+
 /** Sends one orchestration command and prints the server's answer. */
 const dispatch = Effect.fn("cielrTestDriver.dispatch")(function* (
   client: Client,
   command: OrchestrationV2Command,
   extra: Record<string, unknown> = {},
 ) {
-  const result = yield* client["orchestration.dispatchCommand"](command);
+  const result = yield* send(client, command);
   yield* printJson({ ok: true, command: command.type, sequence: result.sequence, ...extra });
 });
 
@@ -359,30 +366,36 @@ const dismissCommand = Command.make(
     ),
 ).pipe(Command.withDescription("Dismiss a pending question form, as closing its card does."));
 
-const stopCommand = Command.make("stop", { ...connectionFlags, thread: threadArgument }, (input) =>
-  withClient(input, (client) =>
-    Effect.gen(function* () {
-      const projection = yield* projectionOf(client, input.thread);
-      const run = projection.runs.findLast((candidate) =>
-        STOPPABLE_RUN_STATUSES.has(candidate.status),
-      );
-      if (run === undefined) {
-        return yield* new DriverError({ message: "the thread has no running turn to stop" });
-      }
-      yield* dispatch(
-        client,
-        {
-          type: "run.interrupt",
-          commandId: CommandId.make(yield* newId),
-          threadId: ThreadId.make(input.thread),
-          runId: run.id,
-          holdQueue: true,
-        },
-        { runId: run.id },
-      );
-    }),
-  ),
-).pipe(Command.withDescription("Stop the thread's running turn, as the Stop button does."));
+const stopCommand = Command.make(
+  "stop",
+  {
+    ...connectionFlags,
+    thread: threadArgument,
+    run: Flag.String("run").pipe(
+      Flag.optional,
+      Flag.withDescription(
+        "Interrupt only this run and hold the queue, as stopping a run by id does; `show` lists them.",
+      ),
+    ),
+  },
+  (input) =>
+    withClient(input, (client) =>
+      Effect.gen(function* () {
+        const commandId = CommandId.make(yield* newId);
+        const threadId = ThreadId.make(input.thread);
+        if (Option.isNone(input.run)) {
+          // Also stops background work, delegated tasks and idle orphans.
+          return yield* dispatch(client, { type: "thread.stop", commandId, threadId });
+        }
+        const runId = RunId.make(input.run.value);
+        yield* dispatch(
+          client,
+          { type: "run.interrupt", commandId, threadId, runId, holdQueue: true },
+          { runId },
+        );
+      }),
+    ),
+).pipe(Command.withDescription("Stop the thread, as the Stop button does."));
 
 const forkCommand = Command.make(
   "fork",
@@ -486,6 +499,18 @@ const compactCommand = Command.make(
   (input) =>
     withClient(input, (client) =>
       Effect.gen(function* () {
+        const { thread } = yield* projectionOf(client, input.thread);
+        const threadId = ThreadId.make(input.thread);
+        // The composer runs commands in the default interaction mode.
+        const resetInteractionMode = thread.interactionMode !== DEFAULT_PROVIDER_INTERACTION_MODE;
+        if (resetInteractionMode) {
+          yield* send(client, {
+            type: "thread.interaction-mode.set",
+            commandId: CommandId.make(yield* newId),
+            threadId,
+            interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+          });
+        }
         const messageId = MessageId.make(yield* newId);
         yield* dispatch(
           client,
@@ -494,20 +519,21 @@ const compactCommand = Command.make(
             commandId: CommandId.make(yield* newId),
             createdBy: "user",
             creationSource: "web",
-            threadId: ThreadId.make(input.thread),
+            threadId,
             messageId,
             text: "/compact",
             attachments: [],
+            modelSelection: thread.modelSelection,
             deliveryIntent: "auto",
             dispatchMode: { type: "start_immediately" },
           },
-          { messageId },
+          { messageId, resetInteractionMode },
         );
       }),
     ),
 ).pipe(
   Command.withDescription(
-    "Compact the thread: send /compact, as the composer's compact action does.",
+    "Compact the thread: switch to the default interaction mode and send /compact, as the composer's compact action does.",
   ),
 );
 

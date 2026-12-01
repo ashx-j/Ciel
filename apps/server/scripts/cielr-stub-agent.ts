@@ -1,13 +1,23 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off extendsNativeError:off - A standalone Node script with no Effect runtime.
+// @effect-diagnostics nodeBuiltinImport:off globalDate:off extendsNativeError:off globalTimers:off - A standalone Node script with no Effect runtime.
 // A fake `cielr` for tests: it answers the commands in cielR's contract ("Commands"), and `acp`
 // plays cielR's side of the wire file named by CIELR_STUB_WIRE. Run it through the `cielr-stub`
 // launcher beside it. `USAGE` below lists the environment variables that steer it.
+//
+// Processes: each `initialize` in a wire file starts a segment, and each `acp` process plays one.
+// - A file with 1 segment replays in full for every process, with bindings of its own. Several
+//   threads on one scratch server can each start `acp` on the same file.
+// - A file with more segments plays them in order across processes: each process claims the next
+//   one, and all share their bindings through the state folder. The state records the wire file's
+//   path and content hash and starts over when either changes. Once every segment has played,
+//   another process fails and names the folder to delete to play the file again.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import * as NodeUtil from "node:util";
+
+import { isEntrypoint } from "../src/entrypoint.ts";
 
 export type Json = null | boolean | number | string | ReadonlyArray<Json> | JsonObject;
 export type JsonObject = { readonly [key: string]: Json };
@@ -66,8 +76,11 @@ export function splitSegments(
   return segments;
 }
 
-/** `"<kind:label>"` as a whole value. */
-const NAMED_PLACEHOLDER = /^<([a-z]+):([^<>]+)>$/;
+/**
+ * `"<kind:label>"` as a whole value, for the kinds the wire files use. Any other `<word:...>`
+ * string is a literal.
+ */
+const NAMED_PLACEHOLDER = /^<(session|turn|tool|task|compaction|text):([^<>]+)>$/;
 /** `<any>` and `<text:label>` inside a longer string. */
 const STRING_TOKEN = /<any>|<text:([^<>]+)>/g;
 
@@ -96,14 +109,18 @@ function deepEqual(left: Json | undefined, right: Json | undefined): boolean {
 const kindOf = (key: string) => key.slice(0, key.indexOf(":"));
 
 /**
- * Binds `key` to `value`. A key binds once, and 2 labels of one kind never share a value.
- * Returns a reason when the binding breaks either rule.
+ * Binds `key` to `value`. A key binds once, and 2 labels of one kind never share a value, except
+ * 2 texts that are both empty. Returns a reason when the binding breaks either rule.
  */
 function bind(bindings: Map<string, Json>, key: string, value: Json): string | undefined {
   if (bindings.has(key)) {
     return deepEqual(bindings.get(key), value)
       ? undefined
       : `${key} is bound to ${JSON.stringify(bindings.get(key))}`;
+  }
+  if (kindOf(key) === "text" && value === "") {
+    bindings.set(key, value);
+    return undefined;
   }
   for (const [other, otherValue] of bindings) {
     if (other !== key && kindOf(other) === kindOf(key) && deepEqual(otherValue, value)) {
@@ -115,6 +132,9 @@ function bind(bindings: Map<string, Json>, key: string, value: Json): string | u
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** A bound value as text inside a string: a string as it is, anything else as JSON. */
+const asText = (value: Json): string => (typeof value === "string" ? value : JSON.stringify(value));
 
 /** Matches a string holding `<any>` or `<text:label>`, anchored at both ends. */
 function matchStringPattern(
@@ -136,7 +156,7 @@ function matchStringPattern(
     const key = `text:${label}`;
     const bound = bindings.get(key);
     const group = groups.get(key);
-    if (typeof bound === "string") source += escapeRegExp(bound);
+    if (bound !== undefined) source += escapeRegExp(asText(bound));
     else if (group !== undefined) source += `\\k<${group}>`;
     else {
       const name = `t${groups.size}`;
@@ -256,8 +276,7 @@ export function fillWireValue(
       if (label === undefined) return anyText(template);
       const key = `text:${label}`;
       if (!bindings.has(key)) bind(bindings, key, freshValue("text"));
-      const bound = bindings.get(key);
-      return typeof bound === "string" ? bound : JSON.stringify(bound);
+      return asText(bindings.get(key) ?? null);
     });
   }
   if (Array.isArray(template))
@@ -289,44 +308,122 @@ export function memoryStore(): WireStore {
   };
 }
 
+/** The wire file a folder store belongs to: its absolute path and the sha256 of its text. */
+export interface WireIdentity {
+  readonly path: string;
+  readonly hash: string;
+}
+
+export const wireIdentity = (path: string, text: string): WireIdentity => ({
+  path: NodePath.resolve(path),
+  hash: NodeCrypto.createHash("sha256").update(text).digest("hex"),
+});
+
 interface StoredState {
+  readonly wire: WireIdentity;
   readonly nextSegment: number;
   readonly bindings: JsonObject;
 }
 
 const LOCK_TIMEOUT_MS = 10_000;
 
-/** A store in a folder. A lock folder serializes processes; each write is a rename. */
-export function folderStore(dir: string): WireStore {
+const errorCode = (error: unknown): unknown =>
+  error instanceof Error && "code" in error ? error.code : undefined;
+
+const isAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return errorCode(error) === "EPERM";
+  }
+};
+
+/**
+ * A store in a folder, for 1 wire file. A lock file holding its owner's pid serializes processes,
+ * and a lock whose owner died is broken. Each write is a rename. State left by another wire file,
+ * or by an earlier version of this one, is dropped.
+ */
+export function folderStore(dir: string, wire: WireIdentity): WireStore {
   NodeFS.mkdirSync(dir, { recursive: true });
   const statePath = NodePath.join(dir, "wire-state.json");
   const lockPath = NodePath.join(dir, "wire-state.lock");
   const sleeper = new Int32Array(new SharedArrayBuffer(4));
-  const locked = <A>(work: (state: StoredState) => [StoredState, A]): A => {
-    const deadline = Date.now() + LOCK_TIMEOUT_MS;
-    for (;;) {
+  /** Removes the lock when the pid in it is dead, unless another process took it meanwhile. */
+  const breakStaleLock = () => {
+    let owner: string;
+    try {
+      owner = NodeFS.readFileSync(lockPath, "utf8");
+    } catch {
+      return;
+    }
+    const pid = Number(owner);
+    if (!Number.isInteger(pid) || pid <= 0 || isAlive(pid)) return;
+    const stale = `${lockPath}.${process.pid}.stale`;
+    try {
+      NodeFS.renameSync(lockPath, stale);
+    } catch {
+      return;
+    }
+    if (NodeFS.readFileSync(stale, "utf8") !== owner) {
+      // A live process took the lock after the read above: give it back.
       try {
-        NodeFS.mkdirSync(lockPath);
-        break;
-      } catch (error) {
-        if (!(error instanceof Error && "code" in error && error.code === "EEXIST")) throw error;
-        if (Date.now() > deadline) {
-          throw new Error(`the stub state lock ${lockPath} is stuck`, { cause: error });
-        }
-        Atomics.wait(sleeper, 0, 0, 5);
+        NodeFS.linkSync(stale, lockPath);
+      } catch {
+        // Another process holds the lock now.
       }
     }
+    NodeFS.rmSync(stale, { force: true });
+  };
+  const acquire = () => {
+    const deadline = Date.now() + LOCK_TIMEOUT_MS;
+    // The lock appears with the pid already in it: a hard link is created whole or not at all.
+    const mine = `${lockPath}.${process.pid}`;
+    NodeFS.writeFileSync(mine, String(process.pid));
     try {
-      const state: StoredState = NodeFS.existsSync(statePath)
-        ? JSON.parse(NodeFS.readFileSync(statePath, "utf8"))
-        : { nextSegment: 0, bindings: {} };
-      const [nextState, result] = work(state);
+      for (;;) {
+        try {
+          NodeFS.linkSync(mine, lockPath);
+          return;
+        } catch (error) {
+          if (errorCode(error) !== "EEXIST") throw error;
+          breakStaleLock();
+          if (Date.now() > deadline) {
+            throw new Error(`the stub state lock ${lockPath} is stuck`, { cause: error });
+          }
+          Atomics.wait(sleeper, 0, 0, 5);
+        }
+      }
+    } finally {
+      NodeFS.rmSync(mine, { force: true });
+    }
+  };
+  const read = (): StoredState => {
+    const fresh: StoredState = { wire, nextSegment: 0, bindings: {} };
+    if (!NodeFS.existsSync(statePath)) return fresh;
+    const stored: Json = JSON.parse(NodeFS.readFileSync(statePath, "utf8"));
+    if (
+      !isJsonObject(stored) ||
+      !isJsonObject(stored.wire) ||
+      stored.wire.path !== wire.path ||
+      stored.wire.hash !== wire.hash ||
+      typeof stored.nextSegment !== "number" ||
+      !isJsonObject(stored.bindings)
+    ) {
+      return fresh;
+    }
+    return { wire, nextSegment: stored.nextSegment, bindings: stored.bindings };
+  };
+  const locked = <A>(work: (state: StoredState) => [StoredState, A]): A => {
+    acquire();
+    try {
+      const [nextState, result] = work(read());
       const temporary = `${statePath}.${process.pid}.tmp`;
       NodeFS.writeFileSync(temporary, JSON.stringify(nextState));
       NodeFS.renameSync(temporary, statePath);
       return result;
     } finally {
-      NodeFS.rmdirSync(lockPath);
+      NodeFS.rmSync(lockPath, { force: true });
     }
   };
   return {
@@ -348,9 +445,9 @@ const isRequest = (message: JsonObject) => "method" in message && "id" in messag
 const isResponse = (message: JsonObject) => !("method" in message) && "id" in message;
 
 /**
- * Plays one side of a wire segment, which is one process's exchange. Own requests keep the
- * file's ids. A request from the other side may carry any id: the player maps the file's id to
- * the real one and answers with it, so the stub works when Ciel's id counter differs.
+ * Plays one side of a wire segment. Own requests keep the file's ids; the other side's may carry
+ * any id, and the answer uses the real one. In a run of the other side's lines, responses and
+ * notifications may arrive in any order, as Ciel sends them from several fibers; requests may not.
  */
 export class WirePlayer {
   readonly #segment: ReadonlyArray<WireLine>;
@@ -359,6 +456,9 @@ export class WirePlayer {
   readonly #source: string;
   /** File id of each request from the other side, to the id it really carried. */
   readonly #requestIds = new Map<string, Json>();
+  /** Lines of the current run that arrived ahead of an earlier line of the run. */
+  readonly #arrived = new Set<number>();
+  /** The first line that has not been sent or received. */
   #cursor = 0;
   #cwd: string | undefined;
 
@@ -389,63 +489,119 @@ export class WirePlayer {
     return out;
   }
 
-  /** Matches a message from the other side against the next line the file expects from it. */
+  /** Matches a message from the other side against a line the file expects from it next. */
   receive(message: Json): void {
-    const line = this.#segment[this.#cursor];
-    if (line === undefined) {
+    const first = this.#segment[this.#cursor];
+    if (first === undefined) {
       throw new WireMismatch(
         `${this.#source}: unexpected line after this process's last wire line\n  got: ${JSON.stringify(message)}`,
       );
     }
-    if (line.from === this.#side) {
+    if (first.from === this.#side) {
       throw new WireMismatch(
-        `${this.#source}:${line.line}: received a line while this side had to send`,
+        `${this.#source}:${first.line}: received a line while this side had to send`,
       );
     }
-    const describe = (reason: string, detail = "") =>
-      new WireMismatch(
-        `${this.#source}:${line.line} (${line.from}) does not match: ${reason}${detail}\n` +
-          `  expected: ${JSON.stringify(line.message)}\n` +
-          `  got:      ${JSON.stringify(message)}`,
-      );
-    if (!isJsonObject(message)) throw describe("not a JSON object");
+    if (!isJsonObject(message)) throw this.#mismatch(first, message, "not a JSON object");
+    const candidates = this.#candidates();
+    const failures: WireMismatch[] = [];
+    const index = this.#store.withBindings((bindings) => {
+      for (const candidate of candidates) {
+        const line = this.#segment[candidate];
+        if (line === undefined) continue;
+        const outcome = this.#match(line, message, bindings);
+        if (outcome instanceof WireMismatch) {
+          failures.push(outcome);
+          continue;
+        }
+        for (const [key, value] of outcome) bindings.set(key, value);
+        return candidate;
+      }
+      return undefined;
+    });
+    if (index === undefined) throw failures[0] ?? this.#mismatch(first, message, "no line fits");
+    const params = message.params;
+    if (isJsonObject(params) && typeof params.cwd === "string") this.#cwd = params.cwd;
+    this.#arrived.add(index);
+    while (this.#arrived.delete(this.#cursor)) this.#cursor++;
+  }
+
+  /**
+   * The lines a received message may match, in file order: every line of the current run that has
+   * not arrived, except requests after the run's first open request.
+   */
+  #candidates(): ReadonlyArray<number> {
+    const candidates: number[] = [];
+    let requestSeen = false;
+    for (let index = this.#cursor; this.#segment[index]?.from !== this.#side; index++) {
+      const line = this.#segment[index];
+      if (line === undefined) break;
+      if (this.#arrived.has(index)) continue;
+      if (isRequest(line.message)) {
+        if (requestSeen) continue;
+        requestSeen = true;
+      }
+      candidates.push(index);
+    }
+    return candidates;
+  }
+
+  #mismatch(line: WireLine, message: Json, reason: string, detail = ""): WireMismatch {
+    return new WireMismatch(
+      `${this.#source}:${line.line} (${line.from}) does not match: ${reason}${detail}\n` +
+        `  expected: ${JSON.stringify(line.message)}\n` +
+        `  got:      ${JSON.stringify(message)}`,
+    );
+  }
+
+  /** Matches `message` against `line`, and returns the bindings with any new ones added. */
+  #match(
+    line: WireLine,
+    message: JsonObject,
+    bindings: ReadonlyMap<string, Json>,
+  ): Map<string, Json> | WireMismatch {
     let expected: JsonObject = line.message;
     let actual: JsonObject = message;
+    let requestId: readonly [string, Json] | undefined;
     if (isRequest(line.message)) {
       const fileId = JSON.stringify(line.message.id);
       const realId = message.id;
       if (typeof realId !== "number" && typeof realId !== "string") {
-        throw describe("the request has no number or string id");
+        return this.#mismatch(line, message, "the request has no number or string id");
       }
       const mapped = this.#requestIds.get(fileId);
       if (mapped !== undefined && mapped !== realId) {
-        throw describe(`file id ${fileId} was already sent as ${JSON.stringify(mapped)}`);
+        return this.#mismatch(
+          line,
+          message,
+          `file id ${fileId} was already sent as ${JSON.stringify(mapped)}`,
+        );
       }
       for (const [otherFileId, otherId] of this.#requestIds) {
         if (otherFileId !== fileId && otherId === realId) {
-          throw describe(
+          return this.#mismatch(
+            line,
+            message,
             `id ${JSON.stringify(realId)} was already used for file id ${otherFileId}`,
           );
         }
       }
       expected = withoutId(line.message);
       actual = withoutId(message);
-      this.#requestIds.set(fileId, realId);
+      requestId = [fileId, realId];
     }
-    this.#store.withBindings((bindings) => {
-      const result = matchWireValue(expected, actual, bindings);
-      if ("mismatch" in result) {
-        const { path, reason } = result.mismatch;
-        throw describe(
-          reason,
-          `\n  at ${path}: expected ${JSON.stringify(result.mismatch.expected)}, got ${JSON.stringify(result.mismatch.actual)}`,
-        );
-      }
-      for (const [key, value] of result.bindings) bindings.set(key, value);
-    });
-    const params = message.params;
-    if (isJsonObject(params) && typeof params.cwd === "string") this.#cwd = params.cwd;
-    this.#cursor++;
+    const result = matchWireValue(expected, actual, bindings);
+    if ("mismatch" in result) {
+      const { path, reason } = result.mismatch;
+      return this.#mismatch(
+        line,
+        message,
+        reason,
+        `\n  at ${path}: expected ${JSON.stringify(result.mismatch.expected)}, got ${JSON.stringify(result.mismatch.actual)}`,
+      );
+    }
+    if (requestId !== undefined) this.#requestIds.set(...requestId);
+    return result.bindings;
   }
 
   #fill(line: WireLine): JsonObject {
@@ -479,24 +635,49 @@ function stateDir(): string | undefined {
   return home === undefined || home === "" ? undefined : NodePath.join(home, "stub-state");
 }
 
+/** A whole number of milliseconds from the environment, or `fallback` when unset. */
+function millisFromEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === "") return fallback;
+  if (!/^\d+$/.test(raw)) return fail(`${name} must be a whole number of milliseconds`, 2);
+  return Number(raw);
+}
+
 async function runAcp(): Promise<void> {
   const wirePath = process.env.CIELR_STUB_WIRE;
   if (wirePath === undefined || wirePath === "") return fail("acp needs CIELR_STUB_WIRE");
-  const segments = splitSegments(parseWire(NodeFS.readFileSync(wirePath, "utf8")));
+  const idleMs = millisFromEnv("CIELR_STUB_IDLE_TIMEOUT_MS", 30_000);
+  const text = NodeFS.readFileSync(wirePath, "utf8");
+  const segments = splitSegments(parseWire(text));
   const dir = stateDir();
   if (dir === undefined && segments.length > 1) {
     return fail(`${wirePath} has ${segments.length} processes; set CIELR_STUB_STATE`);
   }
-  const store = dir === undefined ? memoryStore() : folderStore(dir);
+  // A 1-segment file replays for every process, so its bindings stay in the process.
+  const store =
+    dir === undefined || segments.length === 1
+      ? memoryStore()
+      : folderStore(dir, wireIdentity(wirePath, text));
   const index = store.claimSegment();
   const segment = segments[index];
   if (segment === undefined) {
-    return fail(`${wirePath} has ${segments.length} processes and this is process ${index + 1}`);
+    return fail(
+      `${wirePath} has ${segments.length} processes and all of them have played; delete ${dir} to play it again`,
+    );
   }
   const player = new WirePlayer(segment, "agent", store, NodePath.basename(wirePath));
+  // Fails when the client sends nothing for `idleMs` while the segment still expects a line.
+  let idle: ReturnType<typeof setTimeout> | undefined;
   const send = () => {
     for (const message of player.takeOutbound())
       process.stdout.write(`${JSON.stringify(message)}\n`);
+    clearTimeout(idle);
+    const waiting = player.waitingFor;
+    if (waiting === undefined || idleMs === 0) return;
+    idle = setTimeout(
+      () => fail(`waiting for wire line ${waiting.line}: ${JSON.stringify(waiting.message)}`),
+      idleMs,
+    );
   };
   try {
     send();
@@ -513,6 +694,8 @@ async function runAcp(): Promise<void> {
     }
   } catch (error) {
     return fail(error instanceof Error ? error.message : String(error));
+  } finally {
+    clearTimeout(idle);
   }
   const waiting = player.waitingFor;
   if (waiting !== undefined) {
@@ -605,7 +788,11 @@ export function statusDocument(
     return fail(`CIELR_STUB_STATUS_STATE must be one of ${STATUS_STATES.join(", ")}`, 2);
   }
   const state: StatusState = requested === "uninitialized" && refreshed ? "ready" : requested;
-  const wireVersion = Number(env.CIELR_STUB_WIRE_VERSION ?? WIRE_VERSION);
+  const wireVersionText = env.CIELR_STUB_WIRE_VERSION ?? String(WIRE_VERSION);
+  if (!/^[1-9]\d*$/.test(wireVersionText)) {
+    return fail("CIELR_STUB_WIRE_VERSION must be a whole number from 1", 2);
+  }
+  const wireVersion = Number(wireVersionText);
   const now = new Date().toISOString();
   const openAiRoute = route === "chatgpt" || route === "openai";
   return {
@@ -621,15 +808,19 @@ export function statusDocument(
     models: state === "uninitialized" ? [] : ROUTE_MODELS[openAiRoute ? "chatgpt" : "claude"],
     usageLimits: {
       checkedAt: now,
-      windows: [
-        {
-          id: "session",
-          kind: "session",
-          label: "5 hour limit",
-          usedPercent: 41,
-          resetsAt: new Date(Date.now() + 3 * 3_600_000).toISOString(),
-        },
-      ],
+      // A key route has no plan limits.
+      windows:
+        route === "claude" || route === "chatgpt"
+          ? [
+              {
+                id: "session",
+                kind: "session",
+                label: "5 hour limit",
+                usedPercent: 41,
+                resetsAt: new Date(Date.now() + 3 * 3_600_000).toISOString(),
+              },
+            ]
+          : [],
       ...(route === "chatgpt" ? { manageUrl: "https://chatgpt.com/settings/usage" } : {}),
     },
   };
@@ -682,8 +873,11 @@ const USAGE = `usage: cielr --version
        cielr run --print --route <id> --model <id> [--effort <level>] [--read-only --cwd <dir>]
 
 The stub reads:
-  CIELR_STUB_WIRE          acp: the wire file to play. Each acp process plays its next initialize.
+  CIELR_STUB_WIRE          acp: the wire file to play. A file with 1 initialize replays for every
+                           process; with more, each process plays the next one.
   CIELR_STUB_STATE         a folder for bindings shared across processes; default $CIELR_HOME/stub-state
+  CIELR_STUB_IDLE_TIMEOUT_MS  acp: fail when the client sends nothing this long while a line is
+                           due; default 30000, 0 waits forever
   CIELR_STUB_STATUS_STATE  status: ready (default), uninitialized, signed_out or unavailable
   CIELR_STUB_STATUS_NAME   status: the document's name, to fake a foreign cielr
   CIELR_STUB_WIRE_VERSION  status: the wire version, default ${WIRE_VERSION}
@@ -733,7 +927,14 @@ async function main(argv: ReadonlyArray<string>): Promise<void> {
   }
 }
 
-if (import.meta.main) {
+// Node before 24.2 has no import.meta.main; without the fallback the stub would exit silently.
+if (
+  isEntrypoint({
+    moduleUrl: import.meta.url,
+    entryPath: process.argv[1],
+    runtimeMain: import.meta.main,
+  })
+) {
   main(process.argv.slice(2)).catch((error: unknown) =>
     fail(error instanceof Error ? error.message : String(error), 2),
   );
