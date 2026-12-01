@@ -24,6 +24,8 @@
         "src/claude-history-worker.ts!",
         "src/process-launcher.ts!",
         "scripts/cli.ts",
+        "scripts/cielr-stub-agent.ts",
+        "scripts/cielr-test-driver.ts",
         "scripts/fetch-expo-schema.ts",
         "scripts/probe-claude-fork-local-rollback-replay.ts",
         "scripts/update-test-shard-weights.ts",
