@@ -106,7 +106,11 @@ const connect = Effect.fn("cielrTestDriver.connect")(function* (input: {
   readonly url: string;
   readonly token: string;
 }) {
-  const origin = yield* makeUrl(input.url);
+  const origin = yield* makeUrl(input.url).pipe(
+    Effect.mapError(
+      () => new DriverError({ message: `--url ${JSON.stringify(input.url)} is not a URL` }),
+    ),
+  );
   if (origin.protocol !== "http:" && origin.protocol !== "https:") {
     return yield* new DriverError({ message: `--url must be http: or https:, got ${input.url}` });
   }
