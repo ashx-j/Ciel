@@ -124,18 +124,61 @@ describe("WirePlayer", () => {
   const cancelled = { jsonrpc: "2.0", id: 0, result: { outcome: { outcome: "cancelled" } } };
   const cancel = { jsonrpc: "2.0", method: "session/cancel", params: { sessionId: "s" } };
 
-  it("takes a run's response after a later line", () => {
-    const segment = wireLines(["agent", permission], ["client", cancelled], ["client", cancel]);
-    const agent = new WirePlayer(segment, "agent", memoryStore(), "cancel");
-    agent.takeOutbound();
+  const prompt = { jsonrpc: "2.0", id: 2, method: "session/prompt", params: {} };
+  const update = { jsonrpc: "2.0", method: "session/update", params: {} };
+
+  it("takes a response after later client lines, and holds back the agent lines after it", () => {
+    const segment = wireLines(
+      ["agent", permission],
+      ["client", cancelled],
+      ["agent", update],
+      ["client", cancel],
+    );
+    const agent = new WirePlayer(segment, "agent", memoryStore(), "late");
+    expect(agent.takeOutbound()).toEqual([permission]);
     agent.receive(cancel);
-    expect(agent.done).toBe(false);
+    expect(agent.takeOutbound()).toEqual([]);
     agent.receive(cancelled);
+    expect(agent.takeOutbound()).toEqual([update]);
     expect(agent.done).toBe(true);
   });
 
+  it("takes a response before its place in the file once its request went out", () => {
+    const segment = wireLines(["agent", permission], ["client", prompt], ["client", cancelled]);
+    const agent = new WirePlayer(segment, "agent", memoryStore(), "early");
+    agent.takeOutbound();
+    agent.receive(cancelled);
+    expect(agent.done).toBe(false);
+    agent.receive(prompt);
+    expect(agent.done).toBe(true);
+  });
+
+  it("refuses a response before its request went out", () => {
+    const segment = wireLines(["client", prompt], ["agent", permission], ["client", cancelled]);
+    const agent = new WirePlayer(segment, "agent", memoryStore(), "too-early");
+    expect(agent.takeOutbound()).toEqual([]);
+    expect(() => agent.receive(cancelled)).toThrow(/before this side sent it on wire line 2/);
+  });
+
+  // Stop during a question: the form's `cancel` and `session/cancel` may come in either order.
+  it.each([
+    ["file order", (batch: ReadonlyArray<JsonObject>) => batch],
+    ["session/cancel first", (batch: ReadonlyArray<JsonObject>) => batch.toReversed()],
+  ])("plays question-stop with the client's lines in %s", (_order, reorder) => {
+    const wire = NodePath.join(WIRE_DIR, "question-stop.ndjson");
+    const [segment = []] = splitSegments(parseWire(NodeFS.readFileSync(wire, "utf8")));
+    const agent = new WirePlayer(segment, "agent", memoryStore(), "question-stop");
+    const client = new WirePlayer(segment, "client", memoryStore(), "question-stop");
+    while (!agent.done || !client.done) {
+      const fromAgent = agent.takeOutbound();
+      for (const message of fromAgent) client.receive(message);
+      const fromClient = reorder(client.takeOutbound());
+      for (const message of fromClient) agent.receive(message);
+      if (fromAgent.length === 0 && fromClient.length === 0) throw new Error("the play stalled");
+    }
+  });
+
   it("keeps a notification after the request before it", () => {
-    const prompt = { jsonrpc: "2.0", id: 2, method: "session/prompt", params: {} };
     const agent = new WirePlayer(
       wireLines(["client", prompt], ["client", cancel]),
       "agent",

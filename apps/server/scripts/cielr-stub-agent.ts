@@ -428,9 +428,9 @@ const isRequest = (message: JsonObject) => "method" in message && "id" in messag
 const isResponse = (message: JsonObject) => !("method" in message) && "id" in message;
 
 /**
- * Plays one side of a wire segment. Own requests keep the file's ids; the other side's may carry
- * any id, and the answer uses the real one. The other side's lines arrive in file order, except
- * that a response may arrive after later lines of its run, as Ciel answers from another fiber.
+ * Plays one side of a wire segment in the order "Wire fixtures" allows. Own lines go out in file
+ * order, each once every earlier line of the other side arrived. A client response may arrive
+ * anywhere after the request it answers went out; the stub still plays its lines as written.
  * `source` names the segment in every error: `<file> segment <n>/<count> (state: <folder>)`.
  */
 export class WirePlayer {
@@ -440,7 +440,9 @@ export class WirePlayer {
   readonly #source: string;
   /** File id of each request from the other side, to the id it really carried. */
   readonly #requestIds = new Map<string, Json>();
-  /** Lines of the current run that arrived ahead of an earlier line of the run. */
+  /** Index of each client response line, to the index of the agent request it answers. */
+  readonly #answers = new Map<number, number>();
+  /** Lines of the other side that arrived ahead of an earlier line. */
   readonly #arrived = new Set<number>();
   /** The first line that has not been sent or received. */
   #cursor = 0;
@@ -451,6 +453,22 @@ export class WirePlayer {
     this.#side = side;
     this.#store = store;
     this.#source = source;
+    segment.forEach((line, index) => {
+      if (line.from !== "client" || !isResponse(line.message)) return;
+      const request = segment.findLastIndex(
+        (other, otherIndex) =>
+          otherIndex < index &&
+          other.from === "agent" &&
+          isRequest(other.message) &&
+          other.message.id === line.message.id,
+      );
+      if (request === -1) {
+        throw new Error(
+          `${source}, line ${line.line}: answers id ${JSON.stringify(line.message.id)}, which no earlier agent line requested`,
+        );
+      }
+      this.#answers.set(index, request);
+    });
   }
 
   get done(): boolean {
@@ -462,18 +480,19 @@ export class WirePlayer {
     return this.#segment[this.#cursor];
   }
 
-  /** Every line this side sends now: its lines up to the next line of the other side. */
+  /** Every line this side sends now: its lines up to the next line of the other side not yet here. */
   takeOutbound(): ReadonlyArray<JsonObject> {
     const out: JsonObject[] = [];
-    for (let line = this.#segment[this.#cursor]; line?.from === this.#side;) {
+    for (;;) {
+      this.#skipArrived();
+      const line = this.#segment[this.#cursor];
+      if (line?.from !== this.#side) return out;
       out.push(this.#fill(line));
       this.#cursor++;
-      line = this.#segment[this.#cursor];
     }
-    return out;
   }
 
-  /** Matches a message from the other side against a line the file expects from it next. */
+  /** Matches a message from the other side against a line the file lets it send now. */
   receive(message: Json): void {
     const first = this.#segment[this.#cursor];
     if (first === undefined) {
@@ -488,14 +507,14 @@ export class WirePlayer {
     }
     if (!isJsonObject(message)) throw this.#mismatch(first, message, "not a JSON object");
     const candidates = this.#candidates();
-    const failures: WireMismatch[] = [];
+    const failures: Array<readonly [WireLine, WireMismatch]> = [];
     const index = this.#store.withBindings((bindings) => {
       for (const candidate of candidates) {
         const line = this.#segment[candidate];
         if (line === undefined) continue;
         const outcome = this.#match(line, message, bindings);
         if (outcome instanceof WireMismatch) {
-          failures.push(outcome);
+          failures.push([line, outcome]);
           continue;
         }
         for (const [key, value] of outcome) bindings.set(key, value);
@@ -503,27 +522,69 @@ export class WirePlayer {
       }
       return undefined;
     });
-    if (index === undefined) throw failures[0] ?? this.#mismatch(first, message, "no line fits");
+    if (index === undefined) throw this.#noFit(message, failures);
     const params = message.params;
     if (isJsonObject(params) && typeof params.cwd === "string") this.#cwd = params.cwd;
     this.#arrived.add(index);
+    this.#skipArrived();
+  }
+
+  #skipArrived(): void {
     while (this.#arrived.delete(this.#cursor)) this.#cursor++;
   }
 
   /**
-   * The lines a received message may match, in file order: the run's lines that have not arrived,
-   * up to and including the first request or notification among them.
+   * The lines a received message may match, in file order. Agent lines: the next one only. Client
+   * lines: every response whose request went out, and the next request or notification.
    */
   #candidates(): ReadonlyArray<number> {
+    if (this.#side === "client") return [this.#cursor];
     const candidates: number[] = [];
-    for (let index = this.#cursor; this.#segment[index]?.from !== this.#side; index++) {
+    let nextRequest = false;
+    for (let index = this.#cursor; index < this.#segment.length; index++) {
       const line = this.#segment[index];
-      if (line === undefined) break;
-      if (this.#arrived.has(index)) continue;
-      candidates.push(index);
-      if (!isResponse(line.message)) break;
+      if (line === undefined || line.from === this.#side || this.#arrived.has(index)) continue;
+      const request = this.#answers.get(index);
+      if (request === undefined) {
+        if (nextRequest) continue;
+        nextRequest = true;
+        candidates.push(index);
+      } else if (request < this.#cursor) {
+        candidates.push(index);
+      }
     }
     return candidates;
+  }
+
+  /** The error for a message no candidate fits, naming the line of its own kind when one exists. */
+  #noFit(
+    message: JsonObject,
+    failures: ReadonlyArray<readonly [WireLine, WireMismatch]>,
+  ): WireMismatch {
+    if (isResponse(message)) {
+      const unsent = this.#segment.findIndex(
+        (line, index) =>
+          index >= this.#cursor &&
+          line.from === this.#side &&
+          isRequest(line.message) &&
+          line.message.id === message.id,
+      );
+      const line = this.#segment[unsent];
+      if (line !== undefined) {
+        return new WireMismatch(
+          `${this.#source}: received an answer to request id ${JSON.stringify(message.id)} before this side sent it on wire line ${line.line}\n` +
+            `  got: ${JSON.stringify(message)}`,
+        );
+      }
+    }
+    const sameKind = failures.find(([line]) => isResponse(line.message) === isResponse(message));
+    const fallback = this.#segment[this.#cursor];
+    return (
+      (sameKind ?? failures[0])?.[1] ??
+      new WireMismatch(
+        `${this.#source}, line ${fallback?.line ?? "?"}: no line fits\n  got: ${JSON.stringify(message)}`,
+      )
+    );
   }
 
   #mismatch(line: WireLine, message: Json, reason: string, detail = ""): WireMismatch {
