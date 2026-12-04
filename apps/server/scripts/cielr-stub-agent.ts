@@ -84,46 +84,22 @@ const NAMED_PLACEHOLDER = /^<(session|turn|tool|task|compaction|text):([^<>]+)>$
 /** `<any>` and `<text:label>` inside a longer string. */
 const STRING_TOKEN = /<any>|<text:([^<>]+)>/g;
 
-function deepEqual(left: Json | undefined, right: Json | undefined): boolean {
-  if (Array.isArray(left) || Array.isArray(right)) {
-    return (
-      Array.isArray(left) &&
-      Array.isArray(right) &&
-      left.length === right.length &&
-      left.every((item, index) => deepEqual(item, right[index]))
-    );
-  }
-  if (isJsonObject(left) || isJsonObject(right)) {
-    return (
-      isJsonObject(left) &&
-      isJsonObject(right) &&
-      Object.keys(left).length === Object.keys(right).length &&
-      Object.keys(left).every(
-        (key) => Object.hasOwn(right, key) && deepEqual(left[key], right[key]),
-      )
-    );
-  }
-  return left === right;
-}
-
 const kindOf = (key: string) => key.slice(0, key.indexOf(":"));
 
+/** Placeholder bindings: `kind:label` to the string it stands for. */
+export type Bindings = Map<string, string>;
+
 /**
- * Binds `key` to `value`. A key binds once, and 2 labels of one kind never share a value, except
- * 2 texts that are both empty. Returns a reason when the binding breaks either rule.
+ * Binds `key` to `value`. A key binds once, and 2 labels of one kind never share a value.
+ * Returns a reason when the binding breaks either rule.
  */
-function bind(bindings: Map<string, Json>, key: string, value: Json): string | undefined {
-  if (bindings.has(key)) {
-    return deepEqual(bindings.get(key), value)
-      ? undefined
-      : `${key} is bound to ${JSON.stringify(bindings.get(key))}`;
-  }
-  if (kindOf(key) === "text" && value === "") {
-    bindings.set(key, value);
-    return undefined;
+function bind(bindings: Bindings, key: string, value: string): string | undefined {
+  const bound = bindings.get(key);
+  if (bound !== undefined) {
+    return bound === value ? undefined : `${key} is bound to ${JSON.stringify(bound)}`;
   }
   for (const [other, otherValue] of bindings) {
-    if (other !== key && kindOf(other) === kindOf(key) && deepEqual(otherValue, value)) {
+    if (kindOf(other) === kindOf(key) && otherValue === value) {
       return `${other} is already bound to this value, and ${key} must differ`;
     }
   }
@@ -133,45 +109,47 @@ function bind(bindings: Map<string, Json>, key: string, value: Json): string | u
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** A bound value as text inside a string: a string as it is, anything else as JSON. */
-const asText = (value: Json): string => (typeof value === "string" ? value : JSON.stringify(value));
-
-/** Matches a string holding `<any>` or `<text:label>`, anchored at both ends. */
+/**
+ * Matches a string holding `<any>` or `<text:label>`, anchored at both ends. At most 1 text label
+ * may be unbound, since 2 could split the string more than one way.
+ */
 function matchStringPattern(
   pattern: string,
   actual: string,
-  bindings: Map<string, Json>,
+  bindings: Bindings,
 ): string | undefined {
-  const groups = new Map<string, string>();
+  const unbound = new Set(
+    Array.from(pattern.matchAll(STRING_TOKEN), (token) => token[1])
+      .filter((label) => label !== undefined)
+      .map((label) => `text:${label}`)
+      .filter((key) => !bindings.has(key)),
+  );
+  if (unbound.size > 1) {
+    throw new Error(
+      `the stub does not support a string with more than 1 unbound text placeholder (${[...unbound].join(", ")}): ${JSON.stringify(pattern)}`,
+    );
+  }
   let source = "";
   let last = 0;
+  let captured = false;
   for (const token of pattern.matchAll(STRING_TOKEN)) {
     source += escapeRegExp(pattern.slice(last, token.index));
     last = token.index + token[0].length;
     const label = token[1];
-    if (label === undefined) {
-      source += "[\\s\\S]*";
-      continue;
-    }
-    const key = `text:${label}`;
-    const bound = bindings.get(key);
-    const group = groups.get(key);
-    if (bound !== undefined) source += escapeRegExp(asText(bound));
-    else if (group !== undefined) source += `\\k<${group}>`;
+    const bound = label === undefined ? undefined : bindings.get(`text:${label}`);
+    if (label === undefined) source += "[\\s\\S]*";
+    else if (bound !== undefined) source += escapeRegExp(bound);
+    else if (captured) source += "\\k<text>";
     else {
-      const name = `t${groups.size}`;
-      groups.set(key, name);
-      source += `(?<${name}>[\\s\\S]*)`;
+      captured = true;
+      source += "(?<text>[\\s\\S]*)";
     }
   }
   source += escapeRegExp(pattern.slice(last));
   const match = new RegExp(`^${source}$`).exec(actual);
   if (match === null) return "the string does not match the pattern";
-  for (const [key, name] of groups) {
-    const reason = bind(bindings, key, match.groups?.[name] ?? "");
-    if (reason !== undefined) return reason;
-  }
-  return undefined;
+  const [key] = unbound;
+  return key === undefined ? undefined : bind(bindings, key, match.groups?.text ?? "");
 }
 
 interface Mismatch {
@@ -184,7 +162,7 @@ interface Mismatch {
 function matchInto(
   expected: Json,
   actual: Json | undefined,
-  bindings: Map<string, Json>,
+  bindings: Bindings,
   path: string,
 ): Mismatch | undefined {
   const fail = (reason: string): Mismatch => ({ path, expected, actual, reason });
@@ -193,6 +171,7 @@ function matchInto(
     if (expected === "<any>") return undefined;
     const named = NAMED_PLACEHOLDER.exec(expected);
     if (named !== null) {
+      if (typeof actual !== "string") return fail("a placeholder stands for a string");
       const reason = bind(bindings, `${named[1]}:${named[2]}`, actual);
       return reason === undefined ? undefined : fail(reason);
     }
@@ -234,8 +213,8 @@ function matchInto(
 export function matchWireValue(
   expected: Json,
   actual: Json,
-  bindings: ReadonlyMap<string, Json>,
-): { readonly bindings: Map<string, Json> } | { readonly mismatch: Mismatch } {
+  bindings: ReadonlyMap<string, string>,
+): { readonly bindings: Bindings } | { readonly mismatch: Mismatch } {
   const next = new Map(bindings);
   const mismatch = matchInto(expected, actual, next, "$");
   return mismatch === undefined ? { bindings: next } : { mismatch };
@@ -261,7 +240,7 @@ const freshValue = (kind: string): string => {
  */
 export function fillWireValue(
   template: Json,
-  bindings: Map<string, Json>,
+  bindings: Bindings,
   anyText: (template: string) => string,
 ): Json {
   if (typeof template === "string") {
@@ -270,13 +249,13 @@ export function fillWireValue(
     if (named !== null) {
       const key = `${named[1]}:${named[2]}`;
       if (!bindings.has(key)) bind(bindings, key, freshValue(named[1] ?? ""));
-      return bindings.get(key) ?? null;
+      return bindings.get(key) ?? "";
     }
     return template.replace(STRING_TOKEN, (_token, label: string | undefined) => {
       if (label === undefined) return anyText(template);
       const key = `text:${label}`;
       if (!bindings.has(key)) bind(bindings, key, freshValue("text"));
-      return asText(bindings.get(key) ?? null);
+      return bindings.get(key) ?? "";
     });
   }
   if (Array.isArray(template))
@@ -296,12 +275,12 @@ export function fillWireValue(
 export interface WireStore {
   claimSegment(): number;
   /** Runs `change` on the current bindings and keeps what it leaves in the map. */
-  withBindings<A>(change: (bindings: Map<string, Json>) => A): A;
+  withBindings<A>(change: (bindings: Bindings) => A): A;
 }
 
 export function memoryStore(): WireStore {
   let next = 0;
-  const bindings = new Map<string, Json>();
+  const bindings: Bindings = new Map();
   return {
     claimSegment: () => next++,
     withBindings: (change) => change(bindings),
@@ -322,7 +301,7 @@ export const wireIdentity = (path: string, text: string): WireIdentity => ({
 interface StoredState {
   readonly wire: WireIdentity;
   readonly nextSegment: number;
-  readonly bindings: JsonObject;
+  readonly bindings: Readonly<Record<string, string>>;
 }
 
 const LOCK_TIMEOUT_MS = 10_000;
@@ -349,31 +328,27 @@ export function folderStore(dir: string, wire: WireIdentity): WireStore {
   const statePath = NodePath.join(dir, "wire-state.json");
   const lockPath = NodePath.join(dir, "wire-state.lock");
   const sleeper = new Int32Array(new SharedArrayBuffer(4));
-  /** Removes the lock when the pid in it is dead, unless another process took it meanwhile. */
+  const breakPath = `${lockPath}.break`;
+  /**
+   * Removes the lock when the pid in it is dead. Breakers take turns through a second lock file,
+   * so none removes a lock that a live process took after another breaker removed the stale one.
+   */
   const breakStaleLock = () => {
-    let owner: string;
     try {
-      owner = NodeFS.readFileSync(lockPath, "utf8");
-    } catch {
-      return;
+      NodeFS.writeFileSync(breakPath, String(process.pid), { flag: "wx" });
+    } catch (error) {
+      if (errorCode(error) === "EEXIST") return;
+      throw error;
     }
-    const pid = Number(owner);
-    if (!Number.isInteger(pid) || pid <= 0 || isAlive(pid)) return;
-    const stale = `${lockPath}.${process.pid}.stale`;
     try {
-      NodeFS.renameSync(lockPath, stale);
-    } catch {
-      return;
+      // A lock is created whole, so its text is always its owner's full pid.
+      const pid = Number(NodeFS.readFileSync(lockPath, "utf8"));
+      if (Number.isInteger(pid) && pid > 0 && !isAlive(pid)) NodeFS.rmSync(lockPath);
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") throw error;
+    } finally {
+      NodeFS.rmSync(breakPath, { force: true });
     }
-    if (NodeFS.readFileSync(stale, "utf8") !== owner) {
-      // A live process took the lock after the read above: give it back.
-      try {
-        NodeFS.linkSync(stale, lockPath);
-      } catch {
-        // Another process holds the lock now.
-      }
-    }
-    NodeFS.rmSync(stale, { force: true });
   };
   const acquire = () => {
     const deadline = Date.now() + LOCK_TIMEOUT_MS;
@@ -389,7 +364,10 @@ export function folderStore(dir: string, wire: WireIdentity): WireStore {
           if (errorCode(error) !== "EEXIST") throw error;
           breakStaleLock();
           if (Date.now() > deadline) {
-            throw new Error(`the stub state lock ${lockPath} is stuck`, { cause: error });
+            throw new Error(
+              `the stub state lock ${lockPath} is stuck; delete it, and ${breakPath} if it exists`,
+              { cause: error },
+            );
           }
           Atomics.wait(sleeper, 0, 0, 5);
         }
@@ -412,7 +390,12 @@ export function folderStore(dir: string, wire: WireIdentity): WireStore {
     ) {
       return fresh;
     }
-    return { wire, nextSegment: stored.nextSegment, bindings: stored.bindings };
+    const bindings: Record<string, string> = {};
+    for (const [key, value] of Object.entries(stored.bindings)) {
+      if (typeof value !== "string") return fresh;
+      bindings[key] = value;
+    }
+    return { wire, nextSegment: stored.nextSegment, bindings };
   };
   const locked = <A>(work: (state: StoredState) => [StoredState, A]): A => {
     acquire();
@@ -446,8 +429,9 @@ const isResponse = (message: JsonObject) => !("method" in message) && "id" in me
 
 /**
  * Plays one side of a wire segment. Own requests keep the file's ids; the other side's may carry
- * any id, and the answer uses the real one. In a run of the other side's lines, responses and
- * notifications may arrive in any order, as Ciel sends them from several fibers; requests may not.
+ * any id, and the answer uses the real one. The other side's lines arrive in file order, except
+ * that a response may arrive after later lines of its run, as Ciel answers from another fiber.
+ * `source` names the segment in every error: `<file> segment <n>/<count> (state: <folder>)`.
  */
 export class WirePlayer {
   readonly #segment: ReadonlyArray<WireLine>;
@@ -499,7 +483,7 @@ export class WirePlayer {
     }
     if (first.from === this.#side) {
       throw new WireMismatch(
-        `${this.#source}:${first.line}: received a line while this side had to send`,
+        `${this.#source}, line ${first.line}: received a line while this side had to send`,
       );
     }
     if (!isJsonObject(message)) throw this.#mismatch(first, message, "not a JSON object");
@@ -527,28 +511,24 @@ export class WirePlayer {
   }
 
   /**
-   * The lines a received message may match, in file order: every line of the current run that has
-   * not arrived, except requests after the run's first open request.
+   * The lines a received message may match, in file order: the run's lines that have not arrived,
+   * up to and including the first request or notification among them.
    */
   #candidates(): ReadonlyArray<number> {
     const candidates: number[] = [];
-    let requestSeen = false;
     for (let index = this.#cursor; this.#segment[index]?.from !== this.#side; index++) {
       const line = this.#segment[index];
       if (line === undefined) break;
       if (this.#arrived.has(index)) continue;
-      if (isRequest(line.message)) {
-        if (requestSeen) continue;
-        requestSeen = true;
-      }
       candidates.push(index);
+      if (!isResponse(line.message)) break;
     }
     return candidates;
   }
 
   #mismatch(line: WireLine, message: Json, reason: string, detail = ""): WireMismatch {
     return new WireMismatch(
-      `${this.#source}:${line.line} (${line.from}) does not match: ${reason}${detail}\n` +
+      `${this.#source}, line ${line.line} (${line.from}) does not match: ${reason}${detail}\n` +
         `  expected: ${JSON.stringify(line.message)}\n` +
         `  got:      ${JSON.stringify(message)}`,
     );
@@ -558,8 +538,8 @@ export class WirePlayer {
   #match(
     line: WireLine,
     message: JsonObject,
-    bindings: ReadonlyMap<string, Json>,
-  ): Map<string, Json> | WireMismatch {
+    bindings: ReadonlyMap<string, string>,
+  ): Bindings | WireMismatch {
     let expected: JsonObject = line.message;
     let actual: JsonObject = message;
     let requestId: readonly [string, Json] | undefined;
@@ -616,7 +596,7 @@ export class WirePlayer {
     const realId = this.#requestIds.get(JSON.stringify(line.message.id));
     if (realId === undefined) {
       throw new WireMismatch(
-        `${this.#source}:${line.line}: answers request id ${JSON.stringify(line.message.id)}, which never arrived`,
+        `${this.#source}, line ${line.line}: answers request id ${JSON.stringify(line.message.id)}, which never arrived`,
       );
     }
     return { ...filled, id: realId };
@@ -646,7 +626,8 @@ function millisFromEnv(name: string, fallback: number): number {
 async function runAcp(): Promise<void> {
   const wirePath = process.env.CIELR_STUB_WIRE;
   if (wirePath === undefined || wirePath === "") return fail("acp needs CIELR_STUB_WIRE");
-  const idleMs = millisFromEnv("CIELR_STUB_IDLE_TIMEOUT_MS", 30_000);
+  // A live check may wait on a person for minutes, so the stub waits forever unless told not to.
+  const idleMs = millisFromEnv("CIELR_STUB_IDLE_TIMEOUT_MS", 0);
   const text = NodeFS.readFileSync(wirePath, "utf8");
   const segments = splitSegments(parseWire(text));
   const dir = stateDir();
@@ -654,10 +635,9 @@ async function runAcp(): Promise<void> {
     return fail(`${wirePath} has ${segments.length} processes; set CIELR_STUB_STATE`);
   }
   // A 1-segment file replays for every process, so its bindings stay in the process.
+  const sharedDir = segments.length === 1 ? undefined : dir;
   const store =
-    dir === undefined || segments.length === 1
-      ? memoryStore()
-      : folderStore(dir, wireIdentity(wirePath, text));
+    sharedDir === undefined ? memoryStore() : folderStore(sharedDir, wireIdentity(wirePath, text));
   const index = store.claimSegment();
   const segment = segments[index];
   if (segment === undefined) {
@@ -665,7 +645,9 @@ async function runAcp(): Promise<void> {
       `${wirePath} has ${segments.length} processes and all of them have played; delete ${dir} to play it again`,
     );
   }
-  const player = new WirePlayer(segment, "agent", store, NodePath.basename(wirePath));
+  // Names the state folder, so a mismatch caused by state a dead run left behind shows where it is.
+  const source = `${NodePath.basename(wirePath)} segment ${index + 1}/${segments.length} (state: ${sharedDir ?? "none"})`;
+  const player = new WirePlayer(segment, "agent", store, source);
   // Fails when the client sends nothing for `idleMs` while the segment still expects a line.
   let idle: ReturnType<typeof setTimeout> | undefined;
   const send = () => {
@@ -675,7 +657,10 @@ async function runAcp(): Promise<void> {
     const waiting = player.waitingFor;
     if (waiting === undefined || idleMs === 0) return;
     idle = setTimeout(
-      () => fail(`waiting for wire line ${waiting.line}: ${JSON.stringify(waiting.message)}`),
+      () =>
+        fail(
+          `${source}: waiting for wire line ${waiting.line}: ${JSON.stringify(waiting.message)}`,
+        ),
       idleMs,
     );
   };
@@ -687,20 +672,21 @@ async function runAcp(): Promise<void> {
       try {
         message = JSON.parse(raw);
       } catch (cause) {
-        throw new WireMismatch(`received a line that is not JSON: ${raw}`, { cause });
+        throw new WireMismatch(`${source}: received a line that is not JSON: ${raw}`, { cause });
       }
       player.receive(message);
       send();
     }
   } catch (error) {
-    return fail(error instanceof Error ? error.message : String(error));
+    if (error instanceof WireMismatch) return fail(error.message);
+    return fail(`${source}: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
     clearTimeout(idle);
   }
   const waiting = player.waitingFor;
   if (waiting !== undefined) {
     fail(
-      `stdin closed while waiting for wire line ${waiting.line}: ${JSON.stringify(waiting.message)}`,
+      `${source}: stdin closed while waiting for wire line ${waiting.line}: ${JSON.stringify(waiting.message)}`,
     );
   }
 }
@@ -776,7 +762,10 @@ const STATUS_DETAILS: Record<StatusState, (route: Route) => string> = {
     route === "claude" ? "Claude Code is not installed." : "The account has no plan use.",
 };
 
-/** Builds the status document the contract defines, in the state the environment selects. */
+/**
+ * Builds the status document the contract defines, in the state the environment selects. Throws
+ * on an environment value it cannot use.
+ */
 export function statusDocument(
   route: Route,
   env: NodeJS.ProcessEnv,
@@ -785,12 +774,12 @@ export function statusDocument(
   const selected = env.CIELR_STUB_STATUS_STATE ?? "ready";
   const requested = STATUS_STATES.find((state) => state === selected);
   if (requested === undefined) {
-    return fail(`CIELR_STUB_STATUS_STATE must be one of ${STATUS_STATES.join(", ")}`, 2);
+    throw new Error(`CIELR_STUB_STATUS_STATE must be one of ${STATUS_STATES.join(", ")}`);
   }
   const state: StatusState = requested === "uninitialized" && refreshed ? "ready" : requested;
   const wireVersionText = env.CIELR_STUB_WIRE_VERSION ?? String(WIRE_VERSION);
   if (!/^[1-9]\d*$/.test(wireVersionText)) {
-    return fail("CIELR_STUB_WIRE_VERSION must be a whole number from 1", 2);
+    throw new Error("CIELR_STUB_WIRE_VERSION must be a whole number from 1");
   }
   const wireVersion = Number(wireVersionText);
   const now = new Date().toISOString();
@@ -821,7 +810,9 @@ export function statusDocument(
               },
             ]
           : [],
-      ...(route === "chatgpt" ? { manageUrl: "https://chatgpt.com/settings/usage" } : {}),
+      ...(route === "chatgpt"
+        ? { externalUsage: { label: "Manage usage", url: "https://chatgpt.com/settings/usage" } }
+        : {}),
     },
   };
 }
@@ -835,7 +826,13 @@ function runStatus(route: Route, refresh: boolean): void {
     NodeFS.writeFileSync(marker, "");
   }
   const refreshed = refresh || (marker !== undefined && NodeFS.existsSync(marker));
-  process.stdout.write(`${JSON.stringify(statusDocument(route, process.env, refreshed))}\n`);
+  let document: JsonObject;
+  try {
+    document = statusDocument(route, process.env, refreshed);
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error), 2);
+  }
+  process.stdout.write(`${JSON.stringify(document)}\n`);
 }
 
 function runSkills(cwd: string): void {
@@ -877,7 +874,7 @@ The stub reads:
                            process; with more, each process plays the next one.
   CIELR_STUB_STATE         a folder for bindings shared across processes; default $CIELR_HOME/stub-state
   CIELR_STUB_IDLE_TIMEOUT_MS  acp: fail when the client sends nothing this long while a line is
-                           due; default 30000, 0 waits forever
+                           due; default 0, which waits forever
   CIELR_STUB_STATUS_STATE  status: ready (default), uninitialized, signed_out or unavailable
   CIELR_STUB_STATUS_NAME   status: the document's name, to fake a foreign cielr
   CIELR_STUB_WIRE_VERSION  status: the wire version, default ${WIRE_VERSION}

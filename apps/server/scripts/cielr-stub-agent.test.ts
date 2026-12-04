@@ -34,8 +34,9 @@ const WIRE_CASES = NodeFS.readdirSync(WIRE_DIR)
   .filter((file) => file.endsWith(".ndjson"))
   .map((file) => file.slice(0, -".ndjson".length));
 const LAUNCHER = NodeURL.fileURLToPath(new URL("./cielr-stub", import.meta.url));
+const STUB = NodeURL.fileURLToPath(new URL("./cielr-stub-agent.ts", import.meta.url));
 
-const matches = (expected: Json, actual: Json, bindings: ReadonlyMap<string, Json> = new Map()) =>
+const matches = (expected: Json, actual: Json, bindings: ReadonlyMap<string, string> = new Map()) =>
   matchWireValue(expected, actual, bindings);
 
 describe("matchWireValue", () => {
@@ -73,11 +74,17 @@ describe("matchWireValue", () => {
     );
   });
 
-  it("lets 2 texts both be empty, and compares a non-string text binding as its JSON", () => {
-    expect(matches("<text:a>|<text:b>", "|")).toHaveProperty("bindings");
-    expect(matches("<text:a>|<text:b>", "x|x")).toHaveProperty("mismatch");
-    expect(matches("n=<text:n>", "n=5", new Map([["text:n", 5]]))).toHaveProperty("bindings");
-    expect(matches("n=<text:n>", "n=6", new Map([["text:n", 5]]))).toHaveProperty("mismatch");
+  it("keeps 2 empty texts apart, and refuses 2 unbound texts in one string", () => {
+    expect(matches(["<text:a>", "<text:b>"], ["", ""])).toHaveProperty("mismatch");
+    expect(matches("<text:a>|<text:b>", "x|y", new Map([["text:a", "x"]]))).toHaveProperty(
+      "bindings",
+    );
+    expect(() => matches("<text:a>|<text:b>", "x|y")).toThrow(/more than 1 unbound text/);
+  });
+
+  it("binds a placeholder to a string only", () => {
+    expect(matches("<session:main>", 5)).toHaveProperty("mismatch");
+    expect(matches("<text:n>", { n: 5 })).toHaveProperty("mismatch");
   });
 
   it("treats only the wire files' placeholder kinds as placeholders", () => {
@@ -96,7 +103,7 @@ describe("matchWireValue", () => {
 
 describe("fillWireValue", () => {
   it("fills bound values, binds fresh distinct ones, and keeps them for later lines", () => {
-    const bindings = new Map<string, Json>([["session:main", "s1"]]);
+    const bindings = new Map([["session:main", "s1"]]);
     const filled = fillWireValue(
       { session: "<session:main>", turn: "<turn:1>", other: "<turn:2>", path: "<any>/a.txt" },
       bindings,
@@ -117,13 +124,27 @@ describe("WirePlayer", () => {
   const cancelled = { jsonrpc: "2.0", id: 0, result: { outcome: { outcome: "cancelled" } } };
   const cancel = { jsonrpc: "2.0", method: "session/cancel", params: { sessionId: "s" } };
 
-  it("takes a run's response and notification in either order", () => {
+  it("takes a run's response after a later line", () => {
     const segment = wireLines(["agent", permission], ["client", cancelled], ["client", cancel]);
     const agent = new WirePlayer(segment, "agent", memoryStore(), "cancel");
     agent.takeOutbound();
     agent.receive(cancel);
     expect(agent.done).toBe(false);
     agent.receive(cancelled);
+    expect(agent.done).toBe(true);
+  });
+
+  it("keeps a notification after the request before it", () => {
+    const prompt = { jsonrpc: "2.0", id: 2, method: "session/prompt", params: {} };
+    const agent = new WirePlayer(
+      wireLines(["client", prompt], ["client", cancel]),
+      "agent",
+      memoryStore(),
+      "prompt-then-cancel",
+    );
+    expect(() => agent.receive(cancel)).toThrow(WireMismatch);
+    agent.receive(prompt);
+    agent.receive(cancel);
     expect(agent.done).toBe(true);
   });
 
@@ -169,9 +190,21 @@ describe("statusDocument", () => {
     });
   });
 
-  it("lists plan limits on a subscription route only", () => {
-    expect(document({})).toMatchObject({ usageLimits: { windows: [{ id: "session" }] } });
-    expect(document({}, "openai")).toMatchObject({ usageLimits: { windows: [] } });
+  it("lists plan limits on a subscription route only, and the usage link on chatgpt only", () => {
+    expect(document({})).toMatchObject({
+      usageLimits: {
+        windows: [{ id: "session" }],
+        externalUsage: { label: "Manage usage", url: "https://chatgpt.com/settings/usage" },
+      },
+    });
+    expect(document({}, "openai")).toEqual(
+      expect.objectContaining({ usageLimits: { checkedAt: expect.any(String), windows: [] } }),
+    );
+  });
+
+  it("throws on an environment value it cannot use", () => {
+    expect(() => document({ CIELR_STUB_STATUS_STATE: "gone" })).toThrow(/STATUS_STATE/);
+    expect(() => document({ CIELR_STUB_WIRE_VERSION: "0" })).toThrow(/WIRE_VERSION/);
   });
 });
 
@@ -274,7 +307,9 @@ describe("cielr-stub acp", () => {
     stub.send({ ...initialize, params: { protocolVersion: 2 } });
     const { code, stderr } = await stub.close();
     expect(code).toBe(1);
-    expect(stderr).toContain("new-and-prompt.ndjson:1 (client) does not match");
+    expect(stderr).toContain(
+      "new-and-prompt.ndjson segment 1/1 (state: none), line 1 (client) does not match",
+    );
     expect(stderr).toContain("at $.params");
   });
 
@@ -335,11 +370,33 @@ describe("cielr-stub acp", () => {
     }
   });
 
-  it("breaks a lock whose process died", () => {
+  it("breaks a lock whose process died, once, with 4 processes waiting on it", async () => {
     const state = freshState();
     const dead = NodeChildProcess.spawnSync(process.execPath, ["-e", "process.pid"]).pid;
     NodeFS.writeFileSync(NodePath.join(state, "wire-state.lock"), String(dead));
-    expect(folderStore(state, wireIdentity("case", "")).claimSegment()).toBe(0);
+    const claim = `import(${JSON.stringify(STUB)}).then((stub) => console.log(stub.folderStore(${JSON.stringify(state)}, stub.wireIdentity("case", "")).claimSegment()))`;
+    const claims = await Promise.all(
+      Array.from(
+        { length: 4 },
+        () =>
+          new Promise<number>((resolve, reject) =>
+            NodeChildProcess.execFile(process.execPath, ["-e", claim], (error, stdout) =>
+              error === null ? resolve(Number(stdout)) : reject(error),
+            ),
+          ),
+      ),
+    );
+    expect(claims.toSorted((a, b) => a - b)).toEqual([0, 1, 2, 3]);
+  });
+
+  it("runs through a symlink to the launcher", () => {
+    const link = NodePath.join(freshState(), "cielr");
+    NodeFS.symlinkSync(LAUNCHER, link);
+    const result = NodeChildProcess.spawnSync(link, ["--version"], {
+      env: { ...process.env, CIELR_STUB_NODE: process.execPath },
+      encoding: "utf8",
+    });
+    expect(result.stdout).toBe("cielr 0.1.0\n");
   });
 
   it("fails after the idle timeout only while a line is due", async () => {

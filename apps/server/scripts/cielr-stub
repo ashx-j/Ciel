@@ -1,4 +1,5 @@
 #!/bin/sh
 # Runs cielr-stub-agent.ts as an executable, so a provider's binaryPath can name it.
 # CIELR_STUB_NODE picks the Node binary; the default is the `node` on PATH.
-exec "${CIELR_STUB_NODE:-node}" --experimental-strip-types --no-warnings "$(dirname -- "$0")/cielr-stub-agent.ts" "$@"
+# readlink -f finds the script's folder when the launcher is reached through a symlink.
+exec "${CIELR_STUB_NODE:-node}" --experimental-strip-types --no-warnings "$(dirname -- "$(readlink -f -- "$0")")/cielr-stub-agent.ts" "$@"

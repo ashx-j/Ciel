@@ -24,6 +24,7 @@ import {
   ThreadId,
   WsRpcGroup,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Duration from "effect/Duration";
@@ -77,15 +78,38 @@ const decodeTicket = Schema.decodeEffect(
 );
 const decodeJsonValue = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 
+/** Decodes an id from the command line, so a bad one fails as JSON and names its argument. */
+const decodeId =
+  <A>(name: string, decode: (input: string) => Effect.Effect<A, Schema.SchemaError>) =>
+  (input: string) =>
+    decode(input).pipe(
+      Effect.mapError(
+        (error) =>
+          new DriverError({
+            message: `${name} ${JSON.stringify(input)} is not valid: ${error.message}`,
+          }),
+      ),
+    );
+const decodeThreadId = decodeId("thread", Schema.decodeEffect(ThreadId));
+const decodeRequestId = decodeId("request", Schema.decodeEffect(RuntimeRequestId));
+const decodeRunId = decodeId("--run", Schema.decodeEffect(RunId));
+
+/** Builds a URL, failing as JSON instead of throwing. */
+const makeUrl = (input: string, base?: URL) =>
+  Effect.try({
+    try: () => new URL(input, base),
+    catch: () => new DriverError({ message: `not a URL: ${input}` }),
+  });
+
 /** Opens the websocket RPC client the web client uses, in the current scope. */
 const connect = Effect.fn("cielrTestDriver.connect")(function* (input: {
   readonly url: string;
   readonly token: string;
 }) {
-  const origin = yield* Effect.try({
-    try: () => new URL(input.url),
-    catch: () => new DriverError({ message: `--url is not a URL: ${input.url}` }),
-  });
+  const origin = yield* makeUrl(input.url);
+  if (origin.protocol !== "http:" && origin.protocol !== "https:") {
+    return yield* new DriverError({ message: `--url must be http: or https:, got ${input.url}` });
+  }
   if (LIVE_PORTS.has(origin.port)) {
     return yield* new DriverError({
       message: `port ${origin.port} is a live server; use a scratch server`,
@@ -94,7 +118,7 @@ const connect = Effect.fn("cielrTestDriver.connect")(function* (input: {
   const http = yield* HttpClient.HttpClient;
   const response = yield* http
     .execute(
-      HttpClientRequest.post(new URL("/api/auth/websocket-ticket", origin).href).pipe(
+      HttpClientRequest.post((yield* makeUrl("/api/auth/websocket-ticket", origin)).href).pipe(
         HttpClientRequest.bearerToken(input.token),
       ),
     )
@@ -104,7 +128,7 @@ const connect = Effect.fn("cielrTestDriver.connect")(function* (input: {
   }
   const ticketText = yield* response.text;
   const { ticket } = yield* decodeTicket(ticketText);
-  const socketUrl = new URL("/ws", origin);
+  const socketUrl = yield* makeUrl("/ws", origin);
   socketUrl.protocol = origin.protocol === "https:" ? "wss:" : "ws:";
   socketUrl.searchParams.set("orchestrationProtocol", String(ORCHESTRATION_PROTOCOL_VERSION));
   socketUrl.searchParams.set("wsTicket", ticket);
@@ -124,8 +148,8 @@ const newId = Effect.gen(function* () {
   return yield* random.uuidV4();
 });
 
-const projectionOf = (client: Client, threadId: string) =>
-  client["orchestration.getThreadProjection"]({ threadId: ThreadId.make(threadId) });
+const projectionOf = (client: Client, threadId: ThreadId) =>
+  client["orchestration.getThreadProjection"]({ threadId });
 
 /** Pending requests with what they ask, so a caller can answer them by id. */
 function pendingRequests(projection: OrchestrationV2ThreadProjection) {
@@ -166,7 +190,56 @@ function pendingRequests(projection: OrchestrationV2ThreadProjection) {
     });
 }
 
-/** The thread's state as JSON: its runs, rollback points and pending requests. */
+/** The parts of a thread projection that rollback reads. */
+type RollbackSource<C extends RollbackCheckpoint> = {
+  readonly checkpointScopes: ReadonlyArray<
+    Pick<OrchestrationV2ThreadProjection["checkpointScopes"][number], "id" | "repositoryPath">
+  >;
+  readonly checkpoints: ReadonlyArray<C>;
+};
+type RollbackCheckpoint = Pick<
+  OrchestrationV2ThreadProjection["checkpoints"][number],
+  "scopeId" | "appRunOrdinal" | "ordinalWithinScope" | "status"
+>;
+
+/** The turn a checkpoint ends; 0 is the scope's first checkpoint, from before the first turn. */
+const turnOf = (checkpoint: RollbackCheckpoint) =>
+  checkpoint.appRunOrdinal ?? (checkpoint.ordinalWithinScope === 0 ? 0 : undefined);
+
+/**
+ * The checkpoint `rollback` restores for `turn`, if any. A tracked repository's checkpoints follow
+ * the thread's rewind and are never its target.
+ */
+function rollbackCheckpoint<C extends RollbackCheckpoint>(
+  projection: RollbackSource<C>,
+  turn: number,
+): C | undefined {
+  const repositoryScopes = new Set(
+    projection.checkpointScopes.flatMap((scope) =>
+      scope.repositoryPath === undefined ? [] : [scope.id],
+    ),
+  );
+  return projection.checkpoints.findLast(
+    (candidate) => !repositoryScopes.has(candidate.scopeId) && turnOf(candidate) === turn,
+  );
+}
+
+/**
+ * The turns `rollback` accepts, each with whether it needs `--keep-files`: a checkpoint that is not
+ * ready can rewind only the conversation, and a stale one not at all.
+ */
+export function rollbackTurns(projection: RollbackSource<RollbackCheckpoint>) {
+  const turns = new Set(projection.checkpoints.flatMap((checkpoint) => turnOf(checkpoint) ?? []));
+  return [...turns]
+    .toSorted((a, b) => a - b)
+    .flatMap((turn) => {
+      const checkpoint = rollbackCheckpoint(projection, turn);
+      if (checkpoint === undefined || checkpoint.status === "stale") return [];
+      return [{ turn, needsKeepFiles: checkpoint.status !== "ready" }];
+    });
+}
+
+/** The thread's state as JSON: its runs, rollback turns and pending requests. */
 function threadState(projection: OrchestrationV2ThreadProjection) {
   const { thread } = projection;
   const activeRun = projection.runs.findLast(isActiveRun);
@@ -181,9 +254,7 @@ function threadState(projection: OrchestrationV2ThreadProjection) {
     state: pending.length > 0 ? "pending" : activeRun === undefined ? "idle" : "running",
     activeRunId: activeRun?.id ?? null,
     runs: projection.runs.map((run) => ({ id: run.id, ordinal: run.ordinal, status: run.status })),
-    rollbackTurns: projection.checkpoints.flatMap((checkpoint) =>
-      checkpoint.appRunOrdinal === null ? [] : [checkpoint.appRunOrdinal],
-    ),
+    rollbackTurns: rollbackTurns(projection),
     pending,
   };
 }
@@ -208,6 +279,15 @@ const withClient = <A, E, R>(
   input: { readonly url: string; readonly token: string },
   body: (client: Client) => Effect.Effect<A, E, R>,
 ) => Effect.scoped(Effect.flatMap(connect(input), body));
+
+/** Decodes the thread argument, then connects and runs `body` with the client and the thread id. */
+const withThread = <A, E, R>(
+  input: { readonly url: string; readonly token: string; readonly thread: string },
+  body: (client: Client, threadId: ThreadId) => Effect.Effect<A, E, R>,
+) =>
+  Effect.flatMap(decodeThreadId(input.thread), (threadId) =>
+    withClient(input, (client) => body(client, threadId)),
+  );
 
 const requestArgument = Argument.String("request").pipe(
   Argument.withDescription("The request id; `show` lists them."),
@@ -239,8 +319,8 @@ const listCommand = Command.make("list", connectionFlags, (input) =>
 ).pipe(Command.withDescription("List the server's threads."));
 
 const showCommand = Command.make("show", { ...connectionFlags, thread: threadArgument }, (input) =>
-  withClient(input, (client) =>
-    projectionOf(client, input.thread).pipe(Effect.map(threadState), Effect.flatMap(printJson)),
+  withThread(input, (client, threadId) =>
+    projectionOf(client, threadId).pipe(Effect.map(threadState), Effect.flatMap(printJson)),
   ),
 ).pipe(
   Command.withDescription(
@@ -259,10 +339,10 @@ const waitCommand = Command.make(
     ),
   },
   (input) =>
-    withClient(input, (client) =>
+    withThread(input, (client, threadId) =>
       Effect.gen(function* () {
         for (;;) {
-          const state = threadState(yield* projectionOf(client, input.thread));
+          const state = threadState(yield* projectionOf(client, threadId));
           if (state.state !== "running") return yield* printJson(state);
           yield* Effect.sleep(Duration.millis(500));
         }
@@ -295,13 +375,13 @@ const approveCommand = Command.make(
     decision: Argument.Literals("decision", ["allow-once", "allow-session", "reject"]),
   },
   (input) =>
-    withClient(input, (client) =>
+    withThread(input, (client, threadId) =>
       Effect.gen(function* () {
         yield* dispatch(client, {
           type: "runtime-request.respond",
           commandId: CommandId.make(yield* newId),
-          threadId: ThreadId.make(input.thread),
-          requestId: RuntimeRequestId.make(input.request),
+          threadId: threadId,
+          requestId: yield* decodeRequestId(input.request),
           decision: DECISIONS[input.decision],
         });
       }),
@@ -332,14 +412,14 @@ const answerCommand = Command.make(
     answers: Argument.String("answer").pipe(Argument.variadic({ min: 1 })),
   },
   (input) =>
-    withClient(input, (client) =>
+    withThread(input, (client, threadId) =>
       Effect.gen(function* () {
         const entries = yield* Effect.forEach(input.answers, parseAnswer);
         yield* dispatch(client, {
           type: "runtime-request.respond",
           commandId: CommandId.make(yield* newId),
-          threadId: ThreadId.make(input.thread),
-          requestId: RuntimeRequestId.make(input.request),
+          threadId: threadId,
+          requestId: yield* decodeRequestId(input.request),
           answers: Object.fromEntries(entries),
         });
       }),
@@ -354,13 +434,13 @@ const dismissCommand = Command.make(
   "dismiss",
   { ...connectionFlags, thread: threadArgument, request: requestArgument },
   (input) =>
-    withClient(input, (client) =>
+    withThread(input, (client, threadId) =>
       Effect.gen(function* () {
         yield* dispatch(client, {
           type: "thread.user-input.dismiss",
           commandId: CommandId.make(yield* newId),
-          threadId: ThreadId.make(input.thread),
-          requestId: RuntimeRequestId.make(input.request),
+          threadId: threadId,
+          requestId: yield* decodeRequestId(input.request),
         });
       }),
     ),
@@ -379,15 +459,14 @@ const stopCommand = Command.make(
     ),
   },
   (input) =>
-    withClient(input, (client) =>
+    withThread(input, (client, threadId) =>
       Effect.gen(function* () {
         const commandId = CommandId.make(yield* newId);
-        const threadId = ThreadId.make(input.thread);
         if (Option.isNone(input.run)) {
           // Also stops background work, delegated tasks and idle orphans.
           return yield* dispatch(client, { type: "thread.stop", commandId, threadId });
         }
-        const runId = RunId.make(input.run.value);
+        const runId = yield* decodeRunId(input.run.value);
         yield* dispatch(
           client,
           { type: "run.interrupt", commandId, threadId, runId, holdQueue: true },
@@ -410,11 +489,11 @@ const forkCommand = Command.make(
     ),
   },
   (input) =>
-    withClient(input, (client) =>
+    withThread(input, (client, threadId) =>
       Effect.gen(function* () {
-        const projection = yield* projectionOf(client, input.thread);
+        const projection = yield* projectionOf(client, threadId);
         const runId = Option.isSome(input.run)
-          ? RunId.make(input.run.value)
+          ? yield* decodeRunId(input.run.value)
           : projection.runs.findLast((candidate) => candidate.status === "completed")?.id;
         if (runId === undefined) {
           return yield* new DriverError({ message: "the thread has no finished run to fork from" });
@@ -427,7 +506,7 @@ const forkCommand = Command.make(
             commandId: CommandId.make(yield* newId),
             createdBy: "user",
             creationSource: "web",
-            sourceThreadId: ThreadId.make(input.thread),
+            sourceThreadId: threadId,
             targetThreadId,
             sourcePoint: { type: "run", runId },
             title: `${projection.thread.title} fork`,
@@ -452,23 +531,11 @@ const rollbackCommand = Command.make(
     ),
   },
   (input) =>
-    withClient(input, (client) =>
+    withThread(input, (client, threadId) =>
       Effect.gen(function* () {
         const { turn, keepFiles } = input;
-        const projection = yield* projectionOf(client, input.thread);
-        // A tracked repository's checkpoints follow the thread's rewind and are never its target.
-        const repositoryScopes = new Set(
-          projection.checkpointScopes.flatMap((scope) =>
-            scope.repositoryPath === undefined ? [] : [scope.id],
-          ),
-        );
-        const checkpoint = projection.checkpoints.findLast(
-          (candidate) =>
-            !repositoryScopes.has(candidate.scopeId) &&
-            (turn === 0
-              ? candidate.ordinalWithinScope === 0 && candidate.appRunOrdinal === null
-              : candidate.appRunOrdinal === turn),
-        );
+        const projection = yield* projectionOf(client, threadId);
+        const checkpoint = rollbackCheckpoint(projection, turn);
         if (checkpoint === undefined) {
           return yield* new DriverError({ message: `turn ${turn} has no checkpoint` });
         }
@@ -483,7 +550,7 @@ const rollbackCommand = Command.make(
             type: "checkpoint.rollback",
             restoreFiles: !keepFiles,
             commandId: CommandId.make(yield* newId),
-            threadId: ThreadId.make(input.thread),
+            threadId: threadId,
             scopeId: CheckpointScopeId.make(checkpoint.scopeId),
             checkpointId: CheckpointId.make(checkpoint.id),
           },
@@ -497,10 +564,9 @@ const compactCommand = Command.make(
   "compact",
   { ...connectionFlags, thread: threadArgument },
   (input) =>
-    withClient(input, (client) =>
+    withThread(input, (client, threadId) =>
       Effect.gen(function* () {
-        const { thread } = yield* projectionOf(client, input.thread);
-        const threadId = ThreadId.make(input.thread);
+        const { thread } = yield* projectionOf(client, threadId);
         // The composer runs commands in the default interaction mode.
         const resetInteractionMode = thread.interactionMode !== DEFAULT_PROVIDER_INTERACTION_MODE;
         if (resetInteractionMode) {
@@ -545,12 +611,12 @@ const runtimeModeCommand = Command.make(
     mode: Argument.Literals("mode", RuntimeMode.literals),
   },
   (input) =>
-    withClient(input, (client) =>
+    withThread(input, (client, threadId) =>
       Effect.gen(function* () {
         yield* dispatch(client, {
           type: "thread.runtime-mode.set",
           commandId: CommandId.make(yield* newId),
-          threadId: ThreadId.make(input.thread),
+          threadId: threadId,
           runtimeMode: input.mode,
         });
       }),
@@ -565,12 +631,12 @@ const interactionModeCommand = Command.make(
     mode: Argument.Literals("mode", ProviderInteractionMode.literals),
   },
   (input) =>
-    withClient(input, (client) =>
+    withThread(input, (client, threadId) =>
       Effect.gen(function* () {
         yield* dispatch(client, {
           type: "thread.interaction-mode.set",
           commandId: CommandId.make(yield* newId),
-          threadId: ThreadId.make(input.thread),
+          threadId: threadId,
           interactionMode: input.mode,
         });
       }),
@@ -602,18 +668,24 @@ From apps/server, against a server started as docs/building.md says:
 
 if (import.meta.main) {
   Command.run(driver, { version: "0.0.0" }).pipe(
-    // The command line already printed its own usage errors.
-    Effect.catchIf(
-      (error) => !CliError.isCliError(error),
-      (error) =>
-        printJson({ ok: false, error: errorMessage(error) }).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              process.exitCode = 1;
-            }),
-          ),
+    // Prints every other failure and defect as JSON. The command line already printed its own
+    // usage errors, and an interrupt stays one.
+    Effect.catchCause((cause) => {
+      const error = Cause.findErrorOption(cause);
+      if (
+        Cause.hasInterruptsOnly(cause) ||
+        (Option.isSome(error) && CliError.isCliError(error.value))
+      ) {
+        return Effect.failCause(cause);
+      }
+      return printJson({ ok: false, error: errorMessage(Cause.squash(cause)) }).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            process.exitCode = 1;
+          }),
         ),
-    ),
+      );
+    }),
     Effect.provide(
       Layer.mergeAll(
         NodeServices.layer,
