@@ -535,7 +535,9 @@ export class WirePlayer {
 
   /**
    * The lines a received message may match, in file order. Agent lines: the next one only. Client
-   * lines: every response whose request went out, and the next request or notification.
+   * lines: every response whose request went out, and the next request or notification. While a
+   * response is late, the stub still plays its own lines as written, so the turn ids it sends in
+   * such an order can differ from a real cielR's (the contract allows this).
    */
   #candidates(): ReadonlyArray<number> {
     if (this.#side === "client") return [this.#cursor];
@@ -562,6 +564,20 @@ export class WirePlayer {
     failures: ReadonlyArray<readonly [WireLine, WireMismatch]>,
   ): WireMismatch {
     if (isResponse(message)) {
+      const answered = this.#segment.findIndex(
+        (line, index) =>
+          (index < this.#cursor || this.#arrived.has(index)) &&
+          line.from !== this.#side &&
+          isResponse(line.message) &&
+          line.message.id === message.id,
+      );
+      const answer = this.#segment[answered];
+      if (answer !== undefined) {
+        return new WireMismatch(
+          `${this.#source}: the answer to request id ${JSON.stringify(message.id)} arrived twice (wire line ${answer.line})\n` +
+            `  got: ${JSON.stringify(message)}`,
+        );
+      }
       const unsent = this.#segment.findIndex(
         (line, index) =>
           index >= this.#cursor &&

@@ -153,6 +153,25 @@ describe("WirePlayer", () => {
     expect(agent.done).toBe(true);
   });
 
+  it("takes 2 outstanding answers in reverse order, and refuses an answer sent twice", () => {
+    const second = { ...permission, id: 1 };
+    const secondCancelled = { ...cancelled, id: 1 };
+    const segment = wireLines(
+      ["agent", permission],
+      ["agent", second],
+      ["client", cancelled],
+      ["client", secondCancelled],
+      ["agent", update],
+    );
+    const agent = new WirePlayer(segment, "agent", memoryStore(), "reverse");
+    expect(agent.takeOutbound()).toEqual([permission, second]);
+    agent.receive(secondCancelled);
+    expect(agent.takeOutbound()).toEqual([]);
+    expect(() => agent.receive(secondCancelled)).toThrow(/request id 1 arrived twice/);
+    agent.receive(cancelled);
+    expect(agent.takeOutbound()).toEqual([update]);
+  });
+
   it("refuses a response before its request went out", () => {
     const segment = wireLines(["client", prompt], ["agent", permission], ["client", cancelled]);
     const agent = new WirePlayer(segment, "agent", memoryStore(), "too-early");
