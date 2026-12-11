@@ -1,0 +1,23 @@
+{
+  "id": "github-reply-snooze",
+  "name": "GitHub reply snooze",
+  "version": "0.1.0",
+  "description": "Snoozes a thread until someone else replies on its linked GitHub pull requests, or until they request changes.",
+  "engines": {
+    "ciel": ">=0.1.11"
+  },
+  "server": "./server.cjs",
+  "web": "./web.js",
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "token": {
+        "type": "string",
+        "format": "ciel-secret",
+        "title": "GitHub token",
+        "description": "Leave empty to use the GitHub CLI's sign-in on this machine."
+      }
+    },
+    "additionalProperties": false
+  }
+}
