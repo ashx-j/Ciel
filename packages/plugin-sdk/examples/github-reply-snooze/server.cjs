@@ -7,7 +7,7 @@ const github = require("./github.cjs");
 /** @typedef {import("./github.cjs").Activity} Activity */
 /** @typedef {import("@ciel/plugin-sdk/shared").JsonObject} JsonObject */
 /** @typedef {{ pullRequest: PullRequest; baseline: Baseline }} WatchedPullRequest */
-/** @typedef {{ threadId: string; condition: WakeCondition; viewer: string; pullRequests: Array<WatchedPullRequest>; failures: number; snoozedAt: string | null }} Watch */
+/** @typedef {{ threadId: string; condition: WakeCondition; viewer: string; pullRequests: Array<WatchedPullRequest>; failures: number; snoozedAt: string | null; noted?: boolean }} Watch */
 
 // Ciel's own wake time for "until I wake it", which the sidebar shows as ∞.
 const INDEFINITE = "9999-12-31T23:59:59.000Z";
@@ -108,17 +108,22 @@ module.exports = {
       });
 
     /**
-     * Ends the wait with a note in the thread and wakes it. A wake that fails keeps the watch, so
-     * the next check tries again.
+     * Ends the wait with a note in the thread and wakes it. A wake that fails keeps the watch marked
+     * `noted`, so the next check retries only the wake.
      * @param {Watch} watch
-     * @param {{ summary: string; detail: string; outcome: "updated" | "failed" }} note
+     * @param {{ summary: string; detail: string; outcome: "updated" | "failed" } | null} note
      */
     const finish = async (watch, note) => {
-      await api.threads
-        .notify({ threadId: watch.threadId, ...note })
-        .catch((error) => api.log.warn("could not add the note", { reason: messageOf(error) }));
-      // The user may have woken or snoozed the thread another way while the note was written.
-      if (watches.get(watch.threadId) !== watch) return;
+      if (note !== null) {
+        await api.threads
+          .notify({ threadId: watch.threadId, ...note })
+          .catch((error) => api.log.warn("could not add the note", { reason: messageOf(error) }));
+        // The user may have woken or snoozed the thread another way while the note was written.
+        if (watches.get(watch.threadId) !== watch) return;
+        watch = { ...watch, noted: true };
+        watches.set(watch.threadId, watch);
+        saveLater();
+      }
       try {
         // A timed snooze that runs out shows the thread as woken and unseen; unsnoozing does not.
         await api.threads
@@ -149,6 +154,7 @@ module.exports = {
       const thread = await readThread(watch.threadId);
       if (watches.get(watch.threadId) !== watch) return;
       if (thread === null || !stillWaiting(thread, watch)) return drop(watch);
+      if (watch.noted === true) return finish(watch, null);
       /** @type {Array<{ pullRequest: PullRequest; conversation: import("./github.cjs").Conversation; baseline: Baseline }>} */
       const read = [];
       try {
@@ -161,11 +167,11 @@ module.exports = {
           });
         }
       } catch (error) {
-        if (watches.get(watch.threadId) !== watch) return;
         if (error instanceof github.GitHubError && error.retryAt !== null) {
           pausedUntil = Math.max(pausedUntil, error.retryAt);
           return;
         }
+        if (watches.get(watch.threadId) !== watch) return;
         const failures = watch.failures + 1;
         if (failures < FAILURES_BEFORE_GIVING_UP) {
           watches.set(watch.threadId, { ...watch, failures });
@@ -230,31 +236,32 @@ module.exports = {
           if (error instanceof github.GitHubError) return { refused: error.message };
           throw error;
         }
-        // The client stops waiting at the host's deadline and shows a failure.
-        signal.throwIfAborted();
         if (organizedState(await api.threads.read(threadId)) !== organizedState(thread)) {
           return { refused: "The thread changed while GitHub was read. Try again." };
         }
+        // The client stops waiting at the host's deadline and shows a failure.
+        signal.throwIfAborted();
         if (isSettled(thread)) await api.threads.unsettle(threadId);
         await api.threads.snooze(threadId, INDEFINITE);
-        /** @type {Watch} */
-        const watch = {
-          threadId,
-          condition,
-          viewer: conversations[0]?.viewer ?? "",
-          pullRequests: pullRequests.map((pullRequest, index) => ({
-            pullRequest,
-            baseline: github.baselineOf(conversations[index]?.activity ?? []),
-          })),
-          failures: 0,
-          snoozedAt: stringOrNull((await api.threads.read(threadId)).snoozedAt),
-        };
-        watches.set(threadId, watch);
+        /** @type {Watch | undefined} */
+        let watch;
         try {
+          watch = {
+            threadId,
+            condition,
+            viewer: conversations[0]?.viewer ?? "",
+            pullRequests: pullRequests.map((pullRequest, index) => ({
+              pullRequest,
+              baseline: github.baselineOf(conversations[index]?.activity ?? []),
+            })),
+            failures: 0,
+            snoozedAt: stringOrNull((await api.threads.read(threadId)).snoozedAt),
+          };
+          watches.set(threadId, watch);
           await save();
         } catch (error) {
           // Without a saved watch, a restart would leave the thread hidden for good.
-          drop(watch);
+          if (watch !== undefined) drop(watch);
           await api.threads.unsnooze(threadId);
           throw error;
         }
