@@ -102,21 +102,23 @@ const resolveToken = (configured) =>
         );
       });
 
+// GitHub's secondary limits answer 403 or 429 with quota left; its docs say to wait a minute
+// when no retry-after comes with them.
 /** @param {Response} response */
 const rateLimitEnd = (response) => {
   const retryAfter = Number(response.headers.get("retry-after"));
   if (retryAfter > 0) return Date.now() + retryAfter * 1000;
   const reset = Number(response.headers.get("x-ratelimit-reset"));
-  return reset > 0 ? reset * 1000 : Date.now() + 60_000;
+  return response.headers.get("x-ratelimit-remaining") === "0" && reset > 0
+    ? reset * 1000
+    : Date.now() + 60_000;
 };
 
 /**
  * Reads a pull request's comments and submitted reviews as the token's account sees them.
- * @param {string} token
- * @param {PullRequest} pullRequest
- * @returns {Promise<Conversation>}
+ * @type {(token: string, pullRequest: PullRequest, signal?: AbortSignal) => Promise<Conversation>}
  */
-const readConversation = async (token, pullRequest) => {
+const readConversation = async (token, pullRequest, signal) => {
   const name = `${pullRequest.owner}/${pullRequest.name}#${pullRequest.number}`;
   /** @type {Response} */
   let response;
@@ -132,7 +134,7 @@ const readConversation = async (token, pullRequest) => {
         query: QUERY,
         variables: { owner: pullRequest.owner, name: pullRequest.name, number: pullRequest.number },
       }),
-      signal: AbortSignal.timeout(30_000),
+      signal: AbortSignal.any([AbortSignal.timeout(30_000), ...(signal ? [signal] : [])]),
     });
   } catch (error) {
     throw new GitHubError(
@@ -142,7 +144,10 @@ const readConversation = async (token, pullRequest) => {
   if (response.status === 401) throw new GitHubError("GitHub refused the sign-in.");
   if (
     response.status === 429 ||
-    (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0")
+    (response.status === 403 &&
+      (response.headers.get("x-ratelimit-remaining") === "0" ||
+        response.headers.has("retry-after") ||
+        /rate limit/i.test(await response.clone().text())))
   ) {
     throw new GitHubError("GitHub's rate limit is reached.", rateLimitEnd(response));
   }

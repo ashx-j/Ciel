@@ -23,6 +23,7 @@ const answer = (status: number, body: unknown, headers: Record<string, string> =
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("findReply", () => {
@@ -137,22 +138,33 @@ describe("readConversation", () => {
     ]);
   });
 
-  it("reports when GitHub's rate limit ends", async () => {
+  it("reports when GitHub's rate limit ends, for the primary and the secondary limit", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async () =>
         answer(
           403,
           { message: "rate limited" },
-          {
-            "x-ratelimit-remaining": "0",
-            "x-ratelimit-reset": "1800000000",
-          },
+          { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1800000000" },
         ),
       ),
     );
     await expect(github.readConversation("token", pullRequest)).rejects.toMatchObject({
       retryAt: 1_800_000_000_000,
+    });
+    vi.useFakeTimers({ now: Date.parse("2026-12-01T10:00:00Z") });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        answer(
+          403,
+          { message: "You have exceeded a secondary rate limit." },
+          { "x-ratelimit-remaining": "4000", "retry-after": "30" },
+        ),
+      ),
+    );
+    await expect(github.readConversation("token", pullRequest)).rejects.toMatchObject({
+      retryAt: Date.parse("2026-12-01T10:00:30Z"),
     });
   });
 });
