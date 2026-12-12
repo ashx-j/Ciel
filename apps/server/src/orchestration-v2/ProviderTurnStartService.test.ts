@@ -49,6 +49,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
+import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import {
@@ -201,6 +202,7 @@ function startWithMissingWorktree(
         } as never),
         layerWorktreeLocation(),
         layerNoTaskFolders,
+        BackgroundCompactionService.layer,
         Layer.mock(GitWorkflow.GitWorkflowService)({
           pruneWorktrees,
           createWorktree,
@@ -1391,6 +1393,7 @@ function makeLocalCommandHarness(input: {
         }),
         layerWorktreeLocation(input.worktreesDir),
         layerNoTaskFolders,
+        BackgroundCompactionService.layer,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
           : Layer.succeed(FileSystem.FileSystem, input.fileSystem),
