@@ -27,7 +27,7 @@ Read `AGENTS.md`, `docs/releasing.md` and the "Rules" of `docs/windows-test.md` 
 
 Record PASS, FAIL with the output, or NOT TESTED with the reason for each step.
 
-1. Setup. Check `git --version`, `node --version` (26.13.1, as in `docs/windows-test.md`), `gh auth status`, and that the signed-in account can write to the repository: `gh api repos/ashx-j/Ciel --jq .permissions.push` prints `true`. Clone with `gh repo clone ashx-j/Ciel <R>`, check out `feat/release-feed-desktop`, record `git rev-parse HEAD`, and run `pnpm install` in `<R>`.
+1. Setup. Check `git --version`, `node --version` (26.13.1, as in `docs/windows-test.md`), `gh auth status`, and that the signed-in account can write to the repository: `gh api repos/ashx-j/Ciel --jq .permissions.push` prints `true`. Clone with `gh repo clone ashx-j/Ciel <R>`, check out `fix/windows-release-findings`, record `git rev-parse HEAD`, and run `pnpm install` in `<R>`.
 2. Before anything changes, record: whether `%USERPROFILE%\.ciel` exists and the newest write time of anything in it, whether the app's Electron profile `%APPDATA%\ciel` exists, the user values of `CIEL_HOME`, `CIEL_PORT` and `Path` (`[Environment]::GetEnvironmentVariable('CIEL_HOME', 'User')`, the same for the others), whether `%LOCALAPPDATA%\ciel-updater` exists, and what listens on ports 3773, 4773 and 4952. If `%APPDATA%\ciel` exists or 4952 is taken, stop and report: the test would use or disturb them. Check that no Ciel app is installed: `Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like 'Ciel*'` prints nothing.
 3. Build the first installer, from `<R>`, and record how long it takes:
 
