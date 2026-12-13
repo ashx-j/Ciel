@@ -26,10 +26,7 @@ import {
 } from "./providerCompatibility.ts";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 
-/**
- * The copy on Ciel's newest published release. The release feed client reads it with the machine's
- * token; without one the fetch fails and the server keeps its own copy.
- */
+/** The copy on Ciel's newest published release. When the fetch fails the server keeps its own. */
 const MODEL_MANIFEST_URL = `https://github.com/${CIEL_RELEASE_REPOSITORY.owner}/${CIEL_RELEASE_REPOSITORY.repo}/releases/latest/download/model-manifest.json`;
 
 const MANIFEST_TTL_MS = 60 * 60 * 1000;

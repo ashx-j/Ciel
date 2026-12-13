@@ -9,9 +9,8 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient } from "effect/http";
 
-import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ReleaseFeed from "../ciel/releaseFeed.ts";
 import { UpdateChannelConfigured } from "../ciel/updateChannel.ts";
 
@@ -64,7 +63,4 @@ export const make = Effect.fn("NpmRelease.make")(function* () {
   });
 });
 
-export const layer = Layer.effect(NpmRelease, make()).pipe(
-  Layer.provide(ReleaseFeed.layer),
-  Layer.provide(ServerSecretStore.layer),
-);
+export const layer = Layer.effect(NpmRelease, make()).pipe(Layer.provide(FetchHttpClient.layer));

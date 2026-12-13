@@ -17,7 +17,6 @@ import * as Schema from "effect/Schema";
 
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 
-import { releaseFeedAccessErrorOf } from "../ciel/releaseFeed.ts";
 import { UpdateChannelConfigured } from "../ciel/updateChannel.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { acquireServiceSelectionLock } from "./serviceSelectionLock.ts";
@@ -648,12 +647,9 @@ export class BootServiceCommandError extends Schema.TaggedError<BootServiceComma
   },
 ) {
   override get message(): string {
-    const failure =
-      this.exitCode === undefined
-        ? `Background setup failed while ${this.step}.`
-        : `Background setup failed while ${this.step} (exit code ${this.exitCode}).`;
-    const access = releaseFeedAccessErrorOf(this.cause);
-    return access === undefined ? failure : `${failure} ${access.message}`;
+    return this.exitCode === undefined
+      ? `Background setup failed while ${this.step}.`
+      : `Background setup failed while ${this.step} (exit code ${this.exitCode}).`;
   }
 }
 

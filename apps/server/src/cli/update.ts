@@ -17,7 +17,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag, Prompt } from "effect/cli";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as ReleaseFeed from "../ciel/releaseFeed.ts";
@@ -272,7 +272,7 @@ export const updateCommand = Command.make("update", {
           Layer.mergeAll(
             CliService.layer(config),
             ProcessRunner.layer,
-            ReleaseFeed.layerCli(config),
+            FetchHttpClient.layer,
             ManagedPolicy.layer,
           ),
         ),

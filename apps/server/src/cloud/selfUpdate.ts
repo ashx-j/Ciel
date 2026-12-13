@@ -27,7 +27,6 @@ import {
 } from "@t3tools/shared/cliRelease";
 
 import packageJson from "../../package.json" with { type: "json" };
-import { releaseFeedAccessErrorOf } from "../ciel/releaseFeed.ts";
 import { UpdateChannelConfigured } from "../ciel/updateChannel.ts";
 import * as ServerConfig from "../config.ts";
 import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
@@ -249,10 +248,6 @@ export const make = Effect.fn("cloud.server_self_update.make")(function* () {
               `${mirror.organization}'s update mirror has no t3@${targetVersion} for this machine.`,
               error,
             );
-          }
-          const access = releaseFeedAccessErrorOf(error);
-          if (access !== undefined) {
-            return failWith(`Could not prepare t3@${targetVersion}. ${access.message}`, error);
           }
           const downloadFailure = [
             error.httpStatus === undefined ? undefined : `HTTP ${error.httpStatus}`,

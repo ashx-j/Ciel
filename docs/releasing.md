@@ -62,37 +62,21 @@ To ship a new model list without a release, upload it to the newest published re
 gh release upload v<version> apps/server/src/provider/model-manifest.json --clobber -R ashx-j/Ciel
 ```
 
-## The release token
+## Downloads
 
-The repository is private, so every machine downloads with its own GitHub token. Make it a fine-grained personal access token with:
-
-- Resource owner `ashx-j`.
-- Repository access "Only select repositories", with `ashx-j/Ciel` alone.
-- Repository permission Contents: Read-only. GitHub adds Metadata: Read-only. Nothing else.
-
-Make 1 token per machine, so a lost machine's token can be revoked alone.
-
-A machine keeps its token in its Ciel data folder's secret store, `<data folder>/userdata/secrets/release-feed-token.bin`, readable only by its user. The data folder is `~/.ciel` on Linux and `%USERPROFILE%\.ciel` on Windows. Save it with:
-
-```
-ciel release-token set
-```
-
-It asks for the token, or reads it from standard input when one is piped in, so the token never appears on a command line. It saves the token only after GitHub shows that the token can list the repository's releases. `ciel release-token remove` deletes it. On the PC, install the `ciel` command first from Settings in the desktop app.
-
-`ciel update`, `ciel service install`, a server's own update and the model list fetch read the token of their data folder on each request. A download without a token fails with a message that names `ciel release-token set`.
+The repository is public, so no machine needs a token. `ciel update`, `ciel service install`, a server's own update and the model list fetch download from the release URLs on `github.com`. `ciel update`, and a server that tells its clients which version is newest, list releases through GitHub's API without signing in. GitHub allows 60 such requests an hour per network address.
 
 ## Install the server on Linux
 
-Without Ciel on the machine yet, fetch the archive once with `gh` into a new private folder, check it, then let the archive's `ciel` install itself from the feed:
+Without Ciel on the machine yet, download the archive once into a new folder, check it, then let the archive's `ciel` install itself from the feed:
 
 ```
-dir=$(mktemp -d)
-gh release download v<version> -R ashx-j/Ciel -p 'ciel-<version>-linux-x64.tar.gz' -p SHA256SUMS -D "$dir"
-(cd "$dir" && sha256sum -c --ignore-missing SHA256SUMS)
-tar -xzf "$dir"/ciel-<version>-linux-x64.tar.gz -C "$dir"
-"$dir"/ciel-<version>-linux-x64/ciel release-token set
-"$dir"/ciel-<version>-linux-x64/ciel service install
+cd "$(mktemp -d)"
+curl -fLO https://github.com/ashx-j/Ciel/releases/download/v<version>/ciel-<version>-linux-x64.tar.gz
+curl -fLO https://github.com/ashx-j/Ciel/releases/download/v<version>/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+tar -xzf ciel-<version>-linux-x64.tar.gz
+./ciel-<version>-linux-x64/ciel service install
 ```
 
 `ciel service install` downloads its own version from the feed into `~/.ciel/runtime/versions/<version>` and installs the user service `ciel.service`, which runs that copy. Run `~/.ciel/runtime/versions/<version>/ciel install` to put `ciel` on the PATH, then delete the folder.
