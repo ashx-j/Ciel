@@ -54,6 +54,7 @@
     ; electron-updater's download cache, named after the package as electron-builder names it.
     ExpandEnvStrings $0 "%LOCALAPPDATA%"
     ${if} $0 != "%LOCALAPPDATA%"
+    ${andIf} $0 != ""
       RMDir /r "$0\${APP_PACKAGE_NAME}-updater"
     ${endIf}
     Pop $0
