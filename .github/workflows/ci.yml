@@ -94,7 +94,7 @@ jobs:
   server:
     name: Server tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -105,6 +105,25 @@ jobs:
           node-version-file: package.json
           cache: true
           run-install: true
+
+      - name: Resolve Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('./apps/server/node_modules/playwright-core/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Chromium
+        id: chromium_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+
+      - name: Install Chromium for the preview browser tests
+        run: |
+          cli=apps/server/node_modules/playwright-core/cli.js
+          if [[ "${{ steps.chromium_cache.outputs.cache-hit }}" != true ]]; then
+            node "$cli" install --only-shell chromium
+          fi
+          node "$cli" install-deps chromium
 
       - name: Test server
         run: vp run --filter t3 test
