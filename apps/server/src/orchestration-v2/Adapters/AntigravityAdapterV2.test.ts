@@ -1108,7 +1108,10 @@ describe("AntigravityAdapterV2 workspace changes", () => {
         yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-ag-links-" }),
         "linked",
       );
-      yield* linkPath(fileSystem, yield* HostProcess.Platform, linkTarget.folder, linkedFolder);
+      const platform = yield* HostProcess.Platform;
+      yield* linkPath(fileSystem, platform, linkTarget.folder, linkedFolder);
+      const escapingFolder = path.join(added.folder, "escape");
+      yield* linkPath(fileSystem, platform, unrelated.folder, escapingFolder);
       const escapingLink = path.join(added.folder, "escape.txt");
       // A hard link is the file itself, so only a symlink can escape the workspace.
       if (symlinksSupported) yield* fileSystem.symlink(unrelated.file, escapingLink);
@@ -1190,6 +1193,8 @@ describe("AntigravityAdapterV2 workspace changes", () => {
       assert.equal(yield* read(viaLinkedFolder), "from link-target");
       assert.equal(yield* read(linkTarget.file), "from link-target");
       if (symlinksSupported) assert.equal(yield* read(escapingLink), outside(escapingLink));
+      const viaEscapingFolder = path.join(escapingFolder, "note.txt");
+      assert.equal(yield* read(viaEscapingFolder), outside(viaEscapingFolder));
       assert.equal(yield* read(unrelated.file), outside(unrelated.file));
       assert.equal(yield* read(replacement.file), outside(replacement.file));
 

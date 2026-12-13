@@ -41,7 +41,6 @@ const threadId = ThreadId.make("thread:task-folders");
 const onWindows = HostProcess.Platform.defaultValue() === "win32";
 // The layout commands with no cmd.exe variant below are POSIX shell, and Windows runs them with cmd.exe.
 const layoutCommandsUseSh = !onWindows;
-/** Picks the layout command text for the shell this host runs it with: sh, or cmd.exe on Windows. */
 const layoutCommand = (posix: string, cmd: string) => (onWindows ? cmd : posix);
 
 const layerFor = (
@@ -1051,7 +1050,7 @@ it.live("adds a repository to an existing task folder on the thread's branch", (
       const unborn = path.join(shop, "unborn");
       yield* run(unborn, "init", "-b", "main");
       yield* taskFolders.addRepository({ threadId, repositoryPath: unborn }).pipe(Effect.flip);
-      assert.equal(path.resolve(yield* fileSystem.readLink(path.join(root, "unborn"))), unborn);
+      assert.equal(yield* fileSystem.readLink(path.join(root, "unborn")), unborn);
 
       // A copy of a checkout Git registered elsewhere is not the thread's worktree: it is not
       // restored over, nor resumed in.

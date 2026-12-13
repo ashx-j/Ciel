@@ -48,7 +48,7 @@ const fakeCli = (
   local: { version: string; appServerFails?: boolean; versionFails?: boolean },
 ) =>
   platform === "win32"
-    ? `@echo off\r\nset "args=%~1"\r\nif not "%~2"=="" set "args=%~1 %~2"\r\n>>"${probeLog}" echo %args%\r\nif "%~1"=="--version" ${local.versionFails ? "exit /b 1" : `echo codex-cli ${local.version}`}\r\nif "%~1"=="app-server" exit /b ${local.appServerFails ? "1" : "0"}\r\n`
+    ? `@echo off\r\nset "first=%~1"\r\nset "args="\r\n:collect\r\nif "%~1"=="" goto logged\r\nif defined args (set "args=%args% %~1") else (set "args=%~1")\r\nshift\r\ngoto collect\r\n:logged\r\n>>"${probeLog}" echo %args%\r\nif "%first%"=="--version" ${local.versionFails ? "exit /b 1" : `echo codex-cli ${local.version}`}\r\nif "%first%"=="app-server" exit /b ${local.appServerFails ? "1" : "0"}\r\n`
     : `#!/bin/sh\nprintf '%s\\n' "$*" >> '${probeLog}'\ncase "$1" in\n--version) ${local.versionFails ? "exit 1" : `printf '%s\\n' 'codex-cli ${local.version}'`};;\napp-server) exit ${local.appServerFails ? "1" : "0"};;\nesac\n`;
 const readProbes = (fs: FileSystem.FileSystem, probeLog: string) =>
   fs.readFileString(probeLog).pipe(Effect.map((log) => log.trim().split(/\r?\n/u)));
@@ -293,7 +293,9 @@ it.effect("rechecks compatibility after the local executable is replaced", () =>
     yield* h.fs.remove(h.localBinaryPath);
     yield* h.fs.writeFileString(
       h.localBinaryPath,
-      fakeCli(harnessPlatform, h.probeLog, { version: "0.128.9" }),
+      harnessPlatform === "win32"
+        ? "@echo off\r\necho codex-cli 0.128.9\r\n"
+        : "#!/bin/sh\nprintf 'codex-cli 0.128.9\\n'\n",
       { mode: 0o755 },
     );
     yield* h.installation.start;

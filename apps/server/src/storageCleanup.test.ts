@@ -2486,7 +2486,7 @@ describe("orphan worktree reports", () => {
           const loop = `${fixture.repo}/loop`;
           yield* fixture.fs.symlink(loop, loop);
           fixture.setProjectRoots([fixture.repo, loop]);
-          const orphan = `${fixture.config.worktreesDir}/repository/orphan`;
+          const orphan = fixture.path.join(fixture.config.worktreesDir, "repository", "orphan");
           yield* fixture.fs.makeDirectory(orphan, { recursive: true });
           yield* fixture.fs.utimes(orphan, 1, 1);
           expect((yield* fixture.service.runNow).entries).toEqual([
@@ -2504,7 +2504,11 @@ describe("orphan worktree reports", () => {
           if (!symlinksSupported) return ctx.skip();
           const fixture = yield* cleanupFixture();
           fixture.setThreads([]);
-          const orphan = `${fixture.config.worktreesDir}/${location === "nested" ? "repository/" : ""}orphan`;
+          const orphan = fixture.path.join(
+            fixture.config.worktreesDir,
+            ...(location === "nested" ? ["repository"] : []),
+            "orphan",
+          );
           yield* fixture.command(fixture.repo, ["worktree", "add", "-b", "orphan", orphan]);
           if (location === "annexed") yield* annexWorktree(fixture, orphan);
           const sizes = yield* Effect.forEach(
@@ -2682,6 +2686,9 @@ describe("orphan worktree reports", () => {
         fixture.setThreads([]);
         const outside = yield* fixture.fs.makeTempDirectoryScoped();
         yield* fixture.fs.makeDirectory(`${outside}/checkout`);
+        // Cleanup passes over folders younger than an hour, whatever its settings.
+        yield* fixture.fs.utimes(`${outside}/checkout`, 1, 1);
+        yield* fixture.fs.utimes(outside, 1, 1);
         const projectDirectory = `${fixture.config.worktreesDir}/repository`;
         yield* fixture.fs.makeDirectory(projectDirectory);
         if (symlinksSupported) {
@@ -2692,6 +2699,7 @@ describe("orphan worktree reports", () => {
         expect((yield* fixture.service.runNow).entries).toEqual([]);
         const orphan = `${projectDirectory}/orphan`;
         yield* fixture.fs.makeDirectory(orphan);
+        yield* fixture.fs.utimes(orphan, 1, 1);
         fixture.disable();
         expect((yield* fixture.service.runNow).entries).toEqual([]);
         expect(yield* fixture.fs.exists(orphan)).toBe(true);

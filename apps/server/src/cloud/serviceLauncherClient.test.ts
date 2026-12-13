@@ -57,7 +57,6 @@ const pointLauncher = (fs: FileSystem.FileSystem, executable: string, launcher: 
     ? fs.symlink(executable, launcher)
     : fs.writeFileString(launcher, posixLauncherScript(executable), { mode: 0o755 });
 
-/** The executable a launcher {@link pointLauncher} made runs. */
 const launcherTarget = (fs: FileSystem.FileSystem, launcher: string) =>
   symlinksSupported ? fs.readLink(launcher) : readPosixLauncherTarget(launcher);
 

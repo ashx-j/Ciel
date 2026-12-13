@@ -293,7 +293,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         restarts: 0,
         envAfter: "CIEL_LAN=true\n",
       },
-    ])("keeps service changes and access settings consistent: $label", (input, ctx) =>
+    ])("keeps service changes and access settings consistent: $label", (input) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-up-test-" });
@@ -302,10 +302,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         const bin = yield* fs.makeTempDirectoryScoped({ prefix: "t3-up-test-bin-" });
         const entry = `${bin}/bin.mjs`;
         yield* fs.writeFileString(entry, "", { mode: 0o755 });
-        // Windows quotes a hint's words for PowerShell, which the hint lines below do not expect.
-        if (windowsHost && input.prints?.some((line) => line.includes("<baseDir>")))
-          return ctx.skip();
-        // Only hints read the link, so Windows, which skips them above, may refuse it.
+        // Only hints read the link, and Windows skips them below, so it may refuse it.
         if (symlinksSupported) yield* fs.symlink(entry, `${bin}/ciel`);
         let installs = 0;
         let restarts = 0;
@@ -382,6 +379,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
           ),
         );
         for (const line of input.prints ?? []) {
+          // Windows quotes a hint's words for PowerShell, which these lines do not expect.
+          if (windowsHost && line.includes("<baseDir>")) continue;
           expect(lines.join("\n")).toContain(line.replace("<baseDir>", baseDir));
         }
         if (input.omits !== undefined) {
