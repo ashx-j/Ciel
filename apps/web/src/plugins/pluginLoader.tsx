@@ -538,7 +538,7 @@ function makeWebPluginApi({
         // Checked before anything is registered, so a plugin that catches the error is left with
         // nothing half added.
         const desktopCommand =
-          command.desktop === undefined
+          command.desktop === undefined || window.desktopBridge === undefined
             ? undefined
             : {
                 command: keybindingCommand,

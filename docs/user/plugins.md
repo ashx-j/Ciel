@@ -176,9 +176,10 @@ plugin can also add its commands to these places:
 - A **Plugins** menu in the macOS menu bar. Windows and Linux don't show Ciel's app menu.
 - A tray icon's menu, which shows only while a plugin uses it. Picking an item brings Ciel to the
   front.
-- Global shortcuts, which run the command while you work in another app and leave you there. They
-  need Ctrl, Alt, Command or Super, except for keys such as F13 to F24 and media keys. They don't
-  work in Linux Wayland sessions. When a shortcut can't be set, because another app, another
+- Global shortcuts, which run the command while you work in another app and leave you there,
+  unless Ciel has no window open. They need Ctrl or Alt, or Command on macOS, except for keys such
+  as F13 to F24 and media keys. Command and Super work only on macOS, and shortcuts don't work in
+  Linux Wayland sessions. When a shortcut can't be set, because another app, another
   plugin or your SnapShot shortcut uses it, Ciel tells you once.
 
 On Windows and Linux, closing Ciel's last window quits Ciel, and its tray icon and shortcuts go

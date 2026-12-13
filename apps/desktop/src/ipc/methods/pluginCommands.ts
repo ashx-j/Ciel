@@ -1,4 +1,5 @@
 import {
+  DESKTOP_PLUGIN_COMMANDS_MAX,
   DesktopPluginCommandSchema,
   DesktopPluginShortcutRefusalSchema,
   type DesktopPluginShortcutRefusal,
@@ -21,6 +22,10 @@ import * as DesktopIpc from "../DesktopIpc.ts";
 import { SET_PLUGIN_COMMANDS_CHANNEL } from "../channels.ts";
 
 type RefusalReason = DesktopPluginShortcutRefusal["reason"];
+
+// Chromium registers only Shift, Ctrl and Alt off macOS, so Super+F would bind bare F there and
+// crash Ciel when F's press comes back without the Super it was registered with.
+const MAC_ONLY_MODIFIERS = new Set(["command", "cmd", "super", "meta"]);
 
 // Shift and AltGr are left out: with a letter they type one.
 const TYPING_SAFE_MODIFIERS = new Set([
@@ -99,6 +104,16 @@ export const installPluginCommands = Effect.fn("desktop.ipc.installPluginCommand
     // Electron's shortcuts need the desktop portal on Wayland, which this app doesn't enable.
     wayland ??= isWaylandSession(platform, process.env);
     if (wayland) return "unsupported";
+    if (
+      platform !== "darwin" &&
+      accelerator
+        .toLowerCase()
+        .split("+")
+        .slice(0, -1)
+        .some((part) => MAC_ONLY_MODIFIERS.has(part))
+    ) {
+      return "invalid";
+    }
     try {
       if (Electron.globalShortcut.isRegistered(accelerator)) return "snap-shot";
     } catch {
@@ -122,7 +137,9 @@ export const installPluginCommands = Effect.fn("desktop.ipc.installPluginCommand
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: SET_PLUGIN_COMMANDS_CHANNEL,
-      payload: Schema.Array(DesktopPluginCommandSchema).check(Schema.isMaxLength(500)),
+      payload: Schema.Array(DesktopPluginCommandSchema).check(
+        Schema.isMaxLength(DESKTOP_PLUGIN_COMMANDS_MAX),
+      ),
       result: Schema.Array(DesktopPluginShortcutRefusalSchema),
       handler: Effect.fn("desktop.ipc.setPluginCommands")(function* (commands, event) {
         const electronWindow = yield* ElectronWindow.ElectronWindow;
@@ -182,14 +199,7 @@ export const installPluginCommands = Effect.fn("desktop.ipc.installPluginCommand
               })),
               { type: "separator" },
               {
-                label: m(
-                  msg("Show {appName}", {
-                    $context: "tray menu item, brings the app to the front",
-                  }),
-                  {
-                    appName: Electron.app.getName(),
-                  },
-                ),
+                label: m(msg("Show {appName}"), { appName: Electron.app.getName() }),
                 click: () =>
                   runFork(
                     Effect.flatMap(

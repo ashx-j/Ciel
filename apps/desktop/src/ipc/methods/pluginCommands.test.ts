@@ -175,3 +175,22 @@ it.effect("refuses plugin shortcuts on Wayland", () =>
     }),
   ),
 );
+
+it.effect("refuses Command and Super off macOS, where Chromium would bind the bare key", () =>
+  withPluginCommands("win32", ({ send }) =>
+    Effect.gen(function* () {
+      const refused = yield* Effect.promise(() =>
+        send([
+          shortcut("super", "Super+F"),
+          shortcut("command", "Command+Control+K"),
+          shortcut("control", "Control+Shift+K"),
+        ]),
+      );
+      assert.deepEqual(refused, [
+        { command: "plugin.timer.super", reason: "invalid" },
+        { command: "plugin.timer.command", reason: "invalid" },
+      ]);
+      assert.deepEqual([...native.shortcuts.keys()], ["Control+Shift+K"]);
+    }),
+  ),
+);

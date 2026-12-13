@@ -49,9 +49,9 @@ export interface WebPluginCommand {
     readonly tray?: boolean;
     /**
      * An Electron accelerator, such as `CommandOrControl+Shift+Y`, that runs the command from any
-     * app and leaves Ciel in the background. It needs Ctrl, Alt, Command or Super, except F13 to F24
-     * and media keys. Refused with a notice when another app, another command or SnapShot holds it,
-     * and on Wayland.
+     * app; Ciel stays in the background unless it has no window. Needs Ctrl or Alt, or Command on
+     * macOS, the only place Command and Super work. F13 to F24 and media keys need none. Refused
+     * with a notice when another app, another command or SnapShot holds it, and on Wayland.
      */
     readonly globalShortcut?: string;
   };

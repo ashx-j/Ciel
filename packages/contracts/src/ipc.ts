@@ -110,6 +110,9 @@ export const DesktopUpdateStatusSchema = Schema.Literals([
 export const DesktopRuntimeArchSchema = Schema.Literals(["arm64", "x64", "other"]);
 export const DesktopThemeSchema = Schema.Literals(["light", "dark", "system"]);
 
+/** The most plugin commands one `setPluginCommands` call takes. */
+export const DESKTOP_PLUGIN_COMMANDS_MAX = 500;
+
 /** A web plugin's command that the desktop app lists in its Plugins menu or binds to a global shortcut. */
 export const DesktopPluginCommandSchema = Schema.Struct({
   /** Sent back to the renderer as the menu action when the item or shortcut fires. */

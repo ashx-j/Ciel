@@ -130,7 +130,8 @@ and an unloaded plugin never leaves stale items. Clicks and shortcuts come back 
 existing menu-action channel as the `plugin.<pluginId>.<commandId>` command, and one that arrives
 before its plugin has registered waits up to 30 seconds in the dispatcher. A shortcut is refused
 when it is taken, held by SnapShot, invalid, has no modifier and would take a typing key, or the
-session is Wayland; the page shows each refusal once, remembered in localStorage across reloads
+session is Wayland. Off macOS a shortcut with Command or Super counts as invalid, because Chromium
+registers it without that modifier and crashes on the key's first press; the page shows each refusal once, remembered in localStorage across reloads
 and launches. On Windows and Linux, Ciel quits when its last window closes
 (`DesktopLifecycle.ts`), so the tray icon and shortcuts end with it.
 

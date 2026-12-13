@@ -1,4 +1,5 @@
 import {
+  DESKTOP_PLUGIN_COMMANDS_MAX,
   DesktopPluginCommandSchema,
   type DesktopPluginCommand,
   type DesktopPluginShortcutRefusal,
@@ -125,7 +126,7 @@ const refusalText = (
         title: m(msg("{shortcut} needs a modifier key", { shortcut })),
         description: m(
           msg(
-            "Without Ctrl, Alt, Command or Super it would take that key from every app, so {plugin}''s \"{command}\" has no global shortcut.",
+            "Without Ctrl or Alt, or Command on macOS, it would take that key from every app, so {plugin}''s \"{command}\" has no global shortcut.",
             names,
           ),
         ),
@@ -184,10 +185,10 @@ const queueSync = () => {
   queueMicrotask(() => {
     syncQueued = false;
     // In a fixed order, so the menu and tray don't reshuffle as plugins load in parallel, and a
-    // reload sends the same list.
-    const sent = [...commands.values()].toSorted((left, right) =>
-      left.command.localeCompare(right.command),
-    );
+    // reload sends the same list. Capped, since the desktop app refuses a longer list whole.
+    const sent = [...commands.values()]
+      .toSorted((left, right) => left.command.localeCompare(right.command))
+      .slice(0, DESKTOP_PLUGIN_COMMANDS_MAX);
     void window.desktopBridge
       ?.setPluginCommands(sent)
       // An older desktop app resolves with nothing.

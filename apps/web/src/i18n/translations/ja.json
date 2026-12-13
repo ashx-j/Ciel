@@ -2844,7 +2844,7 @@
   "24cd9634d274140a": "{shortcut} isn't a valid shortcut",
   "6026b856bc359e86": "The desktop app can't bind it, so {plugin}''s \"{command}\" has no global shortcut.",
   "f7086f2beafcdafc": "{shortcut} needs a modifier key",
-  "f44763d9aafa7523": "Without Ctrl, Alt, Command or Super it would take that key from every app, so {plugin}''s \"{command}\" has no global shortcut.",
+  "a4647ffaa31d572e": "Without Ctrl or Alt, or Command on macOS, it would take that key from every app, so {plugin}''s \"{command}\" has no global shortcut.",
   "76d23863b22783db": "{shortcut} doesn't work on Wayland",
   "33f7895f2ebf1b13": "Wayland doesn't let the desktop app bind global shortcuts, so {plugin}''s \"{command}\" has no global shortcut.",
   "5fb4c9e1733eeca9": "{name} has no {manifest}, so it is not a Ciel plugin.",
