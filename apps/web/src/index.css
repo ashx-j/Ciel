@@ -1378,6 +1378,15 @@ html[data-theme-id="ciel"] {
     --ciel-section-shadow: 0 1px 2px rgb(0 0 0 / 45%), 0 12px 28px -10px rgb(0 0 0 / 75%);
   }
 
+  /* The card's scroll area clips, so its bubbles use a shadow that fades out within the list's padding. */
+  & [data-slot="thread-details-card"] {
+    --ciel-section-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 14px -7px rgb(0 0 0 / 16%);
+
+    @variant dark {
+      --ciel-section-shadow: 0 1px 2px rgb(0 0 0 / 55%), 0 8px 14px -7px rgb(0 0 0 / 90%);
+    }
+  }
+
   /* Keeps Tailwind's ring layers so selected tiles still show their accent ring. */
   & [data-section-card] {
     box-shadow:

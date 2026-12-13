@@ -203,7 +203,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         return (
           <>
             {/* The padding keeps the bubbles' shadows inside the scroll area's clip. */}
-            <div className="group/details-items flex flex-col gap-2 px-1.5 pb-4">
+            <div className="group/details-items flex flex-col gap-2 px-2 pb-4">
               {show.environment || show.openIn || show.scripts ? (
                 <ThreadDetailsSection
                   headingId="thread-details-workspace-heading"

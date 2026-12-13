@@ -116,6 +116,7 @@ export function ThreadDetailsCard({
   ]);
   const card = (
     <div
+      data-slot="thread-details-card"
       className={cn(
         "isolate contain-paint grid max-h-full grid-rows-[minmax(0,1fr)] overflow-hidden rounded-2xl",
         mode === "popover" &&
