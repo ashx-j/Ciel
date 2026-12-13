@@ -3534,6 +3534,8 @@ const make = Effect.gen(function* () {
     let mayHaveDropped = false;
     const recentFrames: Array<number> = [];
     let screencastParams = Promise.resolve();
+    // This stream's format; the tab's still format can change while the stream runs.
+    let streamFormat: "png" | "jpeg" = "jpeg";
     const encoding = (next: typeof mode) =>
       next === "still"
         ? tab.stillFormat === "png"
@@ -3547,8 +3549,10 @@ const make = Effect.gen(function* () {
       if (next !== mode) generation += 1;
       mode = next;
       const scale = next === "motion" ? motionScale : 1;
+      const format = encoding(next);
+      streamFormat = format.format;
       const params = {
-        ...encoding(next),
+        ...format,
         maxWidth: Math.max(1, Math.round(input.maxWidth * scale)),
         maxHeight: Math.max(1, Math.round(input.maxHeight * scale)),
         // Chromium holds the newest paint while frames wait for acks, so the last one still arrives.
@@ -3759,7 +3763,7 @@ const make = Effect.gen(function* () {
       // overwrite newer ones.
       if (
         beforeRestart ||
-        png !== (mode === "still" && tab.stillFormat === "png") ||
+        png !== (streamFormat === "png") ||
         (monotonicTimestamp !== undefined && monotonicTimestamp < newestFrameAt)
       ) {
         void ack();

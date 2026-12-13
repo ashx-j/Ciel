@@ -1692,6 +1692,70 @@ it.effect("an oversized lossless frame is dropped for a sharp JPEG one", () =>
   ).pipe(Effect.provide(layer)),
 );
 
+const shownFrames = (viewer: { output: Queue.Dequeue<ServerBrowser.ServerBrowserViewerOutput> }) =>
+  Queue.clear(viewer.output as Queue.Queue<ServerBrowser.ServerBrowserViewerOutput>).pipe(
+    Effect.map((items) =>
+      items.flatMap((item) => (item._tag === "frame" ? [Buffer.from(item.data)] : [])),
+    ),
+  );
+
+it.effect("a navigation keeps a viewer on its sharp JPEG stream showing new frames", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* openStreamedTab;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      const session = screencastSession();
+      emitFrame(session, 1);
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(200));
+      yield* flushViewer;
+      emitFrame(session, 2, pngFrame(2 * 1024 * 1024));
+      yield* flushViewer;
+      expect(screencastStarts(session).at(-1)).toMatchObject({ format: "jpeg", quality: 92 });
+      emitFrame(session, 3);
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(2_000));
+      yield* flushViewer;
+      const page = contexts[0]!.page;
+      page.commit("https://example.com/next");
+      page.emit("framenavigated", page);
+      page.emit("load");
+      yield* flushViewer;
+      yield* shownFrames(viewer);
+      expect(screencastStarts(session).at(-1)).toMatchObject({ format: "jpeg" });
+      emitFrame(session, 4);
+      expect(yield* shownFrames(viewer)).toHaveLength(1);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("one viewer's oversized lossless frame leaves another viewer's stream showing", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* openStreamedTab;
+      const first = yield* browser.attachViewer(viewerInput(tabId, true));
+      const second = yield* browser.attachViewer(viewerInput(tabId, false));
+      const [firstSession, secondSession] = contexts[0]!.sessions.filter((session) =>
+        session.send.mock.calls.some(([method]) => method === "Page.startScreencast"),
+      );
+      emitFrame(firstSession!, 1);
+      emitFrame(secondSession!, 2);
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(200));
+      yield* flushViewer;
+      emitFrame(firstSession!, 3, pngFrame());
+      emitFrame(secondSession!, 4, pngFrame(2 * 1024 * 1024));
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(2_000));
+      yield* flushViewer;
+      yield* shownFrames(first);
+      yield* shownFrames(second);
+      expect(screencastStarts(firstSession!).at(-1)).toMatchObject({ format: "png" });
+      expect(screencastStarts(secondSession!).at(-1)).toMatchObject({ format: "jpeg" });
+      emitFrame(firstSession!, 5, pngFrame(32));
+      emitFrame(secondSession!, 6);
+      expect(yield* shownFrames(first)).toHaveLength(1);
+      expect(yield* shownFrames(second)).toHaveLength(1);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
 it.effect.each([
   { ratio: 2, motionWidth: 640 },
   { ratio: 1, motionWidth: undefined },
