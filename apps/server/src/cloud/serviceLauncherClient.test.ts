@@ -16,7 +16,7 @@ import {
   type ServiceLauncherChildMessage,
   type ServiceLauncherParentMessage,
 } from "./serviceProtocol.ts";
-import { posixLauncherScript } from "./pinnedRuntime.ts";
+import { posixLauncherScript, readPosixLauncherTarget } from "./pinnedRuntime.ts";
 import * as ServiceLauncherClient from "./serviceLauncherClient.ts";
 
 class FakeLauncherProcess {
@@ -51,6 +51,16 @@ class FakeLauncherProcess {
   }
 }
 
+// Windows refuses a symlink without Developer Mode, so a launcher there is the script `ciel update` writes.
+const pointLauncher = (fs: FileSystem.FileSystem, executable: string, launcher: string) =>
+  symlinksSupported
+    ? fs.symlink(executable, launcher)
+    : fs.writeFileString(launcher, posixLauncherScript(executable), { mode: 0o755 });
+
+/** The executable a launcher {@link pointLauncher} made runs. */
+const launcherTarget = (fs: FileSystem.FileSystem, launcher: string) =>
+  symlinksSupported ? fs.readLink(launcher) : readPosixLauncherTarget(launcher);
+
 const makeClient = (host: FakeLauncherProcess, currentVersion: string) =>
   ServiceLauncherClient.make({ currentVersion }).pipe(
     Effect.provideService(ServiceLauncherClient.ServiceLauncherHostProcess, host),
@@ -74,7 +84,7 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
         yield* fs.writeFileString(file, "");
       }
       yield* fs.makeDirectory(path.dirname(installed), { recursive: true });
-      yield* fs.symlink(exe("1.0.0"), installed);
+      yield* pointLauncher(fs, exe("1.0.0"), installed);
 
       const pending = {
         id: "update-1",
@@ -107,8 +117,9 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
       const sentPrepared = yield* Deferred.make<void>();
       const send = host.send;
       host.send = (message, callback) => {
+        const sent = send(message, callback);
         Deferred.doneUnsafe(sentPrepared, Effect.void);
-        return send(message, callback);
+        return sent;
       };
       const client = yield* makeClient(host, "1.1.0").pipe(
         Effect.provideService(HostProcess.Platform, "linux"),
@@ -117,12 +128,15 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
         startImmediately: true,
       });
       yield* Deferred.await(sentPrepared);
-      // Nothing runs systemctl after "prepared", so the log is what ran before it.
-      expect(yield* fs.readFileString(calls)).toContain(
-        "--user set-property --runtime -- -.slice ManagedOOMMemoryPressure=kill",
-      );
+      // Nothing runs systemctl after "prepared", so the log is what ran before it. Windows has no
+      // /bin/sh to run the fake.
+      if (HostProcess.Platform.defaultValue() !== "win32") {
+        expect(yield* fs.readFileString(calls)).toContain(
+          "--user set-property --runtime -- -.slice ManagedOOMMemoryPressure=kill",
+        );
+      }
       expect(host.sent).toEqual([{ type: "prepared", updateId: "update-1" }]);
-      assert.equal(yield* fs.readLink(installed), exe("1.0.0"));
+      assert.equal(yield* launcherTarget(fs, installed), exe("1.0.0"));
 
       const committed = {
         id: pending.id,
@@ -136,7 +150,7 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
 
       // A later start replays the stored outcome; user pins made since then stay put.
       yield* fs.remove(installed);
-      yield* fs.symlink(exe("1.0.0"), installed);
+      yield* pointLauncher(fs, exe("1.0.0"), installed);
       const restarted = new FakeLauncherProcess({
         protocol,
         childVersion: "1.1.0",
@@ -145,10 +159,8 @@ it.effect.each([3, SERVICE_LAUNCHER_PROTOCOL])(
       restarted.env["HOME"] = root;
       const restartedClient = yield* makeClient(restarted, "1.1.0");
       expect(yield* restartedClient.prepareTrial({ baseDir })).toEqual(committed);
-      assert.equal(yield* fs.readLink(installed), exe("1.0.0"));
+      assert.equal(yield* launcherTarget(fs, installed), exe("1.0.0"));
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-  // The trial runs a fake systemctl shell script, and its launcher is a symlink.
-  { skip: HostProcess.Platform.defaultValue() === "win32" },
 );
 
 it.effect("returns the launcher-generated ID only after update acceptance", () =>
@@ -244,7 +256,7 @@ it.effect("ignores launcher context inherited without an IPC channel", () =>
 );
 
 it.layer(NodeServices.layer)("self-update launchers", (it) => {
-  it.effect.skipIf(!symlinksSupported)(
+  it.effect(
     "updates custom install and PATH launchers, including versions older than fromVersion",
     () =>
       Effect.gen(function* () {
@@ -262,7 +274,7 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
         yield* fs.makeDirectory(path.dirname(installed), { recursive: true });
         yield* fs.writeFileString(installed, posixLauncherScript(exe("1.5.0")), { mode: 0o755 });
         yield* fs.makeDirectory(path.dirname(onPath), { recursive: true });
-        yield* fs.symlink(exe("1.0.0"), onPath);
+        yield* pointLauncher(fs, exe("1.0.0"), onPath);
 
         yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
           Effect.provideService(HostProcess.Environment, {
@@ -278,91 +290,87 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
       }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
-  it.effect.skipIf(!symlinksSupported)(
-    "still moves the PATH launcher when the install bin one cannot be rewritten",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
-        const baseDir = path.join(root, ".t3");
-        const exe = (version: string) => path.join(baseDir, "runtime/versions", version, "ciel");
-        const installed = path.join(root, ".local/bin/ciel");
-        const onPath = path.join(root, "bin/ciel");
-        for (const file of [exe("1.0.0"), exe("2.0.0")]) {
-          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-          yield* fs.writeFileString(file, "");
-        }
-        for (const link of [installed, onPath]) {
-          yield* fs.makeDirectory(path.dirname(link), { recursive: true });
-          yield* fs.symlink(exe("1.0.0"), link);
-        }
-        const warnings: unknown[] = [];
-        const logger = Logger.make(({ logLevel, message }) => {
-          if (logLevel === "Warn") warnings.push(message);
-        });
-        const failingFs = FileSystem.FileSystem.of({
-          ...fs,
-          rename: (source, destination) =>
-            destination === installed
-              ? Effect.fail(
-                  new PlatformError.PlatformError(
-                    new PlatformError.SystemError({
-                      _tag: "PermissionDenied",
-                      module: "FileSystem",
-                      method: "rename",
-                      pathOrDescriptor: destination,
-                    }),
-                  ),
-                )
-              : fs.rename(source, destination),
-        });
+  it.effect("still moves the PATH launcher when the install bin one cannot be rewritten", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
+      const baseDir = path.join(root, ".t3");
+      const exe = (version: string) => path.join(baseDir, "runtime/versions", version, "ciel");
+      const installed = path.join(root, ".local/bin/ciel");
+      const onPath = path.join(root, "bin/ciel");
+      for (const file of [exe("1.0.0"), exe("2.0.0")]) {
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+        yield* fs.writeFileString(file, "");
+      }
+      for (const link of [installed, onPath]) {
+        yield* fs.makeDirectory(path.dirname(link), { recursive: true });
+        yield* pointLauncher(fs, exe("1.0.0"), link);
+      }
+      const warnings: unknown[] = [];
+      const logger = Logger.make(({ logLevel, message }) => {
+        if (logLevel === "Warn") warnings.push(message);
+      });
+      const failingFs = FileSystem.FileSystem.of({
+        ...fs,
+        rename: (source, destination) =>
+          destination === installed
+            ? Effect.fail(
+                new PlatformError.PlatformError(
+                  new PlatformError.SystemError({
+                    _tag: "PermissionDenied",
+                    module: "FileSystem",
+                    method: "rename",
+                    pathOrDescriptor: destination,
+                  }),
+                ),
+              )
+            : fs.rename(source, destination),
+      });
 
-        yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
-          Effect.provideService(HostProcess.Environment, {
-            HOME: root,
-            PATH: path.dirname(onPath),
-          }),
-          Effect.provideService(FileSystem.FileSystem, failingFs),
-          Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
-        );
+      yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
+        Effect.provideService(HostProcess.Environment, {
+          HOME: root,
+          PATH: path.dirname(onPath),
+        }),
+        Effect.provideService(FileSystem.FileSystem, failingFs),
+        Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+      );
 
-        assert.lengthOf(warnings, 1);
-        assert.include(JSON.stringify(warnings), installed);
-        assert.equal(yield* fs.readLink(installed), exe("1.0.0"));
-        assert.equal(yield* fs.readFileString(onPath), posixLauncherScript(exe("2.0.0")));
-      }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+      assert.lengthOf(warnings, 1);
+      assert.include(JSON.stringify(warnings), JSON.stringify(installed));
+      assert.equal(yield* launcherTarget(fs, installed), exe("1.0.0"));
+      assert.equal(yield* fs.readFileString(onPath), posixLauncherScript(exe("2.0.0")));
+    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
-  it.effect.skipIf(!symlinksSupported)(
-    "leaves unowned install files and PATH symlinks untouched after self-update",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
-        const baseDir = path.join(root, ".t3");
-        const installed = path.join(root, ".local/bin/ciel");
-        const onPath = path.join(root, "bin/ciel");
-        const foreign = path.join(root, "other-home/runtime/versions/1.0.0/ciel");
-        const target = path.join(baseDir, "runtime/versions/2.0.0/ciel");
-        for (const file of [installed, foreign, target]) {
-          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-          yield* fs.writeFileString(file, "user-owned file");
-        }
-        yield* fs.makeDirectory(path.dirname(onPath), { recursive: true });
-        yield* fs.symlink(foreign, onPath);
+  it.effect("leaves unowned install files and PATH symlinks untouched after self-update", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
+      const baseDir = path.join(root, ".t3");
+      const installed = path.join(root, ".local/bin/ciel");
+      const onPath = path.join(root, "bin/ciel");
+      const foreign = path.join(root, "other-home/runtime/versions/1.0.0/ciel");
+      const target = path.join(baseDir, "runtime/versions/2.0.0/ciel");
+      for (const file of [installed, foreign, target]) {
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+        yield* fs.writeFileString(file, "user-owned file");
+      }
+      yield* fs.makeDirectory(path.dirname(onPath), { recursive: true });
+      yield* pointLauncher(fs, foreign, onPath);
 
-        yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
-          Effect.provideService(HostProcess.Environment, {
-            HOME: root,
-            PATH: path.dirname(onPath),
-          }),
-        );
+      yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
+        Effect.provideService(HostProcess.Environment, {
+          HOME: root,
+          PATH: path.dirname(onPath),
+        }),
+      );
 
-        assert.equal(yield* fs.readFileString(installed), "user-owned file");
-        assert.equal(yield* fs.readLink(onPath), foreign);
-      }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+      assert.equal(yield* fs.readFileString(installed), "user-owned file");
+      assert.equal(yield* launcherTarget(fs, onPath), foreign);
+    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
   it.effect.each([
@@ -374,71 +382,66 @@ it.layer(NodeServices.layer)("self-update launchers", (it) => {
           { name: "trailing", searchPath: (missing: string) => `${missing}:`, moved: true },
         ]),
     { name: "whole", searchPath: () => "", moved: false },
-  ])(
-    "treats a $name empty PATH entry like the shell does",
-    ({ searchPath, moved }) =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
-        const baseDir = path.join(root, ".t3");
-        const exe = (version: string) => path.join(baseDir, "runtime/versions", version, "ciel");
-        const cwd = path.join(root, "work");
-        const inCwd = path.join(cwd, "ciel");
-        for (const file of [exe("1.0.0"), exe("2.0.0")]) {
-          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-          yield* fs.writeFileString(file, "", { mode: 0o755 });
-        }
-        yield* fs.makeDirectory(cwd);
-        yield* fs.symlink(exe("1.0.0"), inCwd);
+  ])("treats a $name empty PATH entry like the shell does", ({ searchPath, moved }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
+      const baseDir = path.join(root, ".t3");
+      const exe = (version: string) => path.join(baseDir, "runtime/versions", version, "ciel");
+      const cwd = path.join(root, "work");
+      const inCwd = path.join(cwd, "ciel");
+      for (const file of [exe("1.0.0"), exe("2.0.0")]) {
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+        yield* fs.writeFileString(file, "", { mode: 0o755 });
+      }
+      yield* fs.makeDirectory(cwd);
+      yield* pointLauncher(fs, exe("1.0.0"), inCwd);
 
-        yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
-          Effect.provideService(HostProcess.Environment, {
-            HOME: root,
-            PATH: searchPath(path.join(root, "missing")),
-          }),
-          Effect.provideService(HostProcess.WorkingDirectory, cwd),
-        );
+      yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
+        Effect.provideService(HostProcess.Environment, {
+          HOME: root,
+          PATH: searchPath(path.join(root, "missing")),
+        }),
+        Effect.provideService(HostProcess.WorkingDirectory, cwd),
+      );
 
-        // A nonempty PATH searches the working directory there; an empty PATH searches nothing.
-        if (moved) {
-          assert.equal(yield* fs.readFileString(inCwd), posixLauncherScript(exe("2.0.0")));
-        } else {
-          assert.equal(yield* fs.readLink(inCwd), exe("1.0.0"));
-        }
-      }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
-    { skip: !symlinksSupported },
+      // A nonempty PATH searches the working directory there; an empty PATH searches nothing.
+      if (moved) {
+        assert.equal(yield* fs.readFileString(inCwd), posixLauncherScript(exe("2.0.0")));
+      } else {
+        assert.equal(yield* launcherTarget(fs, inCwd), exe("1.0.0"));
+      }
+    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
-  it.effect.skipIf(!symlinksSupported)(
-    "passes over a working-directory t3 the shell cannot run",
-    () =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
-        const baseDir = path.join(root, ".t3");
-        const exe = (version: string) => path.join(baseDir, "runtime/versions", version, "ciel");
-        const cwd = path.join(root, "work");
-        const onPath = path.join(root, "bin/ciel");
-        for (const file of [exe("1.0.0"), exe("2.0.0")]) {
-          yield* fs.makeDirectory(path.dirname(file), { recursive: true });
-          yield* fs.writeFileString(file, "", { mode: 0o755 });
-        }
-        // A directory named t3 in the working directory, which the shell skips.
-        yield* fs.makeDirectory(path.join(cwd, "ciel"), { recursive: true });
-        yield* fs.makeDirectory(path.dirname(onPath), { recursive: true });
-        yield* fs.symlink(exe("1.0.0"), onPath);
+  it.effect("passes over a working-directory t3 the shell cannot run", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
+      const baseDir = path.join(root, ".t3");
+      const exe = (version: string) => path.join(baseDir, "runtime/versions", version, "ciel");
+      const cwd = path.join(root, "work");
+      const onPath = path.join(root, "bin/ciel");
+      for (const file of [exe("1.0.0"), exe("2.0.0")]) {
+        yield* fs.makeDirectory(path.dirname(file), { recursive: true });
+        yield* fs.writeFileString(file, "", { mode: 0o755 });
+      }
+      // A directory named t3 in the working directory, which the shell skips.
+      yield* fs.makeDirectory(path.join(cwd, "ciel"), { recursive: true });
+      yield* fs.makeDirectory(path.dirname(onPath), { recursive: true });
+      yield* pointLauncher(fs, exe("1.0.0"), onPath);
 
-        yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
-          Effect.provideService(HostProcess.Environment, {
-            HOME: root,
-            PATH: `:${path.dirname(onPath)}`,
-          }),
-          Effect.provideService(HostProcess.WorkingDirectory, cwd),
-        );
+      yield* ServiceLauncherClient.repointLaunchers({ baseDir, targetVersion: "2.0.0" }).pipe(
+        Effect.provideService(HostProcess.Environment, {
+          HOME: root,
+          PATH: `:${path.dirname(onPath)}`,
+        }),
+        Effect.provideService(HostProcess.WorkingDirectory, cwd),
+      );
 
-        assert.equal(yield* fs.readFileString(onPath), posixLauncherScript(exe("2.0.0")));
-      }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
+      assert.equal(yield* fs.readFileString(onPath), posixLauncherScript(exe("2.0.0")));
+    }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 });

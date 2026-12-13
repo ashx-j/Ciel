@@ -525,7 +525,7 @@ it.layer(NodeServices.layer)("ciel update launcher", (it) => {
     { skip: !symlinksSupported },
   );
 
-  it.effect.skipIf(!symlinksSupported)("leaves a plain copy or a foreign symlink alone", () =>
+  it.effect("leaves a plain copy or a foreign symlink alone", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -540,12 +540,18 @@ it.layer(NodeServices.layer)("ciel update launcher", (it) => {
         yield* fs.makeDirectory(path.dirname(file), { recursive: true });
         yield* fs.writeFileString(file, "");
       }
-      yield* fs.makeDirectory(path.dirname(foreign), { recursive: true });
-      yield* fs.symlink(elsewhere, foreign);
-      yield* fs.makeDirectory(path.dirname(otherLauncher), { recursive: true });
-      yield* fs.symlink(otherHome, otherLauncher);
+      const links = symlinksSupported
+        ? [
+            { link: foreign, target: elsewhere },
+            { link: otherLauncher, target: otherHome },
+          ]
+        : [];
+      for (const { link, target } of links) {
+        yield* fs.makeDirectory(path.dirname(link), { recursive: true });
+        yield* fs.symlink(target, link);
+      }
 
-      for (const launchedAs of [copy, foreign, otherLauncher, undefined]) {
+      for (const launchedAs of [copy, ...links.map(({ link }) => link), undefined]) {
         const repointed = yield* repointLauncher({
           launchedAs,
           baseDir: root,
@@ -553,8 +559,9 @@ it.layer(NodeServices.layer)("ciel update launcher", (it) => {
         });
         assert.equal(repointed._tag, "None", launchedAs ?? "undefined");
       }
-      assert.equal(yield* fs.readLink(foreign), elsewhere);
-      assert.equal(yield* fs.readLink(otherLauncher), otherHome);
+      for (const { link, target } of links) {
+        assert.equal(yield* fs.readLink(link), target);
+      }
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
