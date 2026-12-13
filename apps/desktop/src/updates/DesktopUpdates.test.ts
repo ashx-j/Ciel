@@ -1447,7 +1447,7 @@ describe("DesktopUpdates from Ciel's private release feed", () => {
         yield* updates.configure;
         assert.equal((yield* updates.getState).status, "idle");
         assert.deepEqual(harness.feedUrls(), [
-          { provider: "github", owner: "ashx-j", repo: "Ciel", private: true, token: "token" },
+          { provider: "github", owner: "ashx-j", repo: "Ciel", token: "token" },
         ]);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));

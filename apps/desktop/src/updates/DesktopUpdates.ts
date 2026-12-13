@@ -1363,12 +1363,12 @@ export const make = Effect.gen(function* () {
           url: policy.feedUrl,
         } as ElectronUpdater.ElectronUpdaterFeedUrl);
       } else if (Option.isSome(releaseToken)) {
-        // The repository is private, so its releases are read through the API with the token.
+        // A token makes electron-updater read the private repository through the API. Without
+        // `private`, it ignores GH_TOKEN and GITHUB_TOKEN from the environment.
         yield* electronUpdater.setFeedURL({
           provider: "github",
           owner: CIEL_RELEASE_REPOSITORY.owner,
           repo: CIEL_RELEASE_REPOSITORY.repo,
-          private: true,
           token: releaseToken.value,
         } as ElectronUpdater.ElectronUpdaterFeedUrl);
       }

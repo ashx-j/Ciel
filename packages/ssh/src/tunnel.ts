@@ -477,6 +477,8 @@ ensure_remote_node_path() {
 
 const REMOTE_RUNNER_SCRIPT = `#!/bin/sh
 set -eu
+# Tracing would print the release token.
+set +xv
 # The launch passes the desktop's release token to the run that installs, in the environment and
 # never in this file. Unset, so the server this runner execs does not inherit it.
 T3_RELEASE_TOKEN="\${CIEL_RELEASE_TOKEN:-}"
@@ -573,10 +575,10 @@ if ! t3_runtime_ready; then
       if ! command -v curl >/dev/null 2>&1; then
         printf 'Remote host needs curl to download %s.\\n' "$T3_ARCHIVE" >&2; exit 1
       fi
-      # The token reaches curl on stdin, never on a command line. curl drops the header when GitHub
-      # redirects the download to its storage host.
+      # The token reaches curl on stdin, never on a command line. -q skips .curlrc, which could trace
+      # headers. curl drops the header when GitHub redirects the download to its storage host.
       printf 'header = "Authorization: Bearer %s"\\n' "$T3_RELEASE_TOKEN" |
-        curl -fsSL --config - --connect-timeout 30 --max-time "$3" -H "Accept: $4" "$1" -o "$2" && return 0
+        curl -q -fsSL --config - --connect-timeout 30 --max-time "$3" -H "Accept: $4" "$1" -o "$2" && return 0
       printf 'Could not download ciel %s from %s. Check that the release exists and that the release token on the computer you connect from can read @@T3_RELEASE_REPOSITORY@@.\\n' "$T3_ARCHIVE_VERSION" "$1" >&2
       exit 1
     fi
@@ -681,6 +683,8 @@ if T3_REAL_HOME="$(cd -P "$HOME/.ciel" 2>/dev/null && pwd -P)"; then
 fi`;
 
 const REMOTE_LAUNCH_SCRIPT = `set -eu
+# Tracing would print the release token below.
+set +xv
 @@T3_NODE_ENV_SCRIPT@@
 STATE_KEY="$1"
 LAUNCHER_ID="\${2:-}"
