@@ -61,3 +61,16 @@ diff --git a/templates/nsis/include/allowOnlyOneInstallerInstance.nsh b/template
            Quit
          ${else}
            Goto loop
+diff --git a/out/util/resEdit.js b/out/util/resEdit.js
+index 7a5cbc1..8998087 100644
+--- a/out/util/resEdit.js
++++ b/out/util/resEdit.js
+@@ -19,6 +19,8 @@ async function editWindowsResources(opts) {
+     vi.setProductVersion(opts.productVersion);
+     // resedit normalizes the string to 4-part numeric; restore the original (e.g. "1.1.0" or "3.0.0-beta.2")
+     vi.setStringValues(lang, { FileVersion: opts.fileVersion });
++    // Ciel restores ProductVersion too, so a prerelease's exe shows its full version.
++    vi.setStringValues(lang, { ProductVersion: opts.fileVersion });
+     vi.outputToResourceEntries(res.entries);
+     if (opts.iconPath) {
+         const iconBuf = await (0, promises_1.readFile)(opts.iconPath);
