@@ -195,7 +195,7 @@ Not ported from that range: `82a879acd97` (#47244), a feature that prefers a PAT
 
 Idle memory:
 
-- `ca82379a01` (#50119): the server bundle is minified with ASCII output, so V8 keeps less module source in memory. Its change to the desktop artifact's inlined-package scan is left out, since Ciel has no such scan.
+- `ca82379a01` (#50119): the server bundle is minified with ASCII output, so V8 keeps less module source in memory. The desktop artifact's inlined-package scan reads the server bundle's source maps, since minifying drops the region comments it read before.
 
 Pull requests:
 
