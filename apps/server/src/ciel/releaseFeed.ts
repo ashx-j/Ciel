@@ -32,6 +32,7 @@ export const RELEASE_REPOSITORY_NAME = `${owner}/${repo}`;
 const API_ORIGIN = "https://api.github.com";
 const API_REPOSITORY_PATH = `/repos/${owner}/${repo}`;
 const API_REPOSITORY_URL = `${API_ORIGIN}${API_REPOSITORY_PATH}`;
+const ASSET_URL_PREFIX = `${API_REPOSITORY_URL}/releases/assets/`;
 const DOWNLOAD_PATH = new RegExp(
   `^/${owner}/${repo}/releases/(?:download/([^/]+)|latest/download)/([^/]+)$`,
   "i",
@@ -181,6 +182,11 @@ export const withReleaseFeed = (
       );
       const asset = assets.find((candidate) => candidate.name === decodeURIComponent(fileName));
       if (asset === undefined) return notFound;
+      // The token goes only to this repository's asset endpoint, whatever the metadata says.
+      const assetId = asset.url.startsWith(ASSET_URL_PREFIX)
+        ? asset.url.slice(ASSET_URL_PREFIX.length)
+        : "";
+      if (!/^\d+$/.test(assetId)) return notFound;
       // A Range header from a resumed download carries over to the asset request.
       return yield* execute(
         request.pipe(
@@ -207,7 +213,11 @@ const lookupFailure = (fallback: string) => (cause: unknown) =>
   });
 
 const ReleaseIndex = Schema.Array(
-  Schema.Struct({ tag_name: Schema.String, draft: Schema.optional(Schema.Boolean) }),
+  Schema.Struct({
+    tag_name: Schema.String,
+    draft: Schema.optional(Schema.Boolean),
+    prerelease: Schema.optional(Schema.Boolean),
+  }),
 );
 const decodeReleaseIndex = Schema.decodeUnknownEffect(Schema.fromJsonString(ReleaseIndex));
 const RELEASE_INDEX_TIMEOUT = Duration.seconds(30);

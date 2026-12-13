@@ -84,15 +84,17 @@ It asks for the token, or reads it from standard input when one is piped in, so 
 
 ## Install the server on Linux
 
-Without Ciel on the machine yet, fetch the archive once with `gh`, then let the archive's `ciel` install itself from the feed:
+Without Ciel on the machine yet, fetch the archive once with `gh` into a new private folder, check it, then let the archive's `ciel` install itself from the feed:
 
 ```
-gh release download v<version> -R ashx-j/Ciel -p 'ciel-<version>-linux-x64.tar.gz' -D /tmp/ciel-install
-tar -xzf /tmp/ciel-install/ciel-<version>-linux-x64.tar.gz -C /tmp/ciel-install
-/tmp/ciel-install/ciel-<version>-linux-x64/ciel release-token set
-/tmp/ciel-install/ciel-<version>-linux-x64/ciel service install
+dir=$(mktemp -d)
+gh release download v<version> -R ashx-j/Ciel -p 'ciel-<version>-linux-x64.tar.gz' -p SHA256SUMS -D "$dir"
+(cd "$dir" && sha256sum -c --ignore-missing SHA256SUMS)
+tar -xzf "$dir"/ciel-<version>-linux-x64.tar.gz -C "$dir"
+"$dir"/ciel-<version>-linux-x64/ciel release-token set
+"$dir"/ciel-<version>-linux-x64/ciel service install
 ```
 
-`ciel service install` downloads its own version from the feed into `~/.ciel/runtime/versions/<version>` and installs the user service `ciel.service`, which runs that copy. Run `~/.ciel/runtime/versions/<version>/ciel install` to put `ciel` on the PATH, then delete `/tmp/ciel-install`.
+`ciel service install` downloads its own version from the feed into `~/.ciel/runtime/versions/<version>` and installs the user service `ciel.service`, which runs that copy. Run `~/.ciel/runtime/versions/<version>/ciel install` to put `ciel` on the PATH, then delete the folder.
 
 A service updates when a client asks it to, as the desktop app does for a server older than itself, or when `ciel update` runs on the machine. Either way the machine downloads the newer release, checks it, and restarts the service on it.

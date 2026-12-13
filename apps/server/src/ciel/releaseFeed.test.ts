@@ -30,7 +30,12 @@ const github = (seen: Array<Seen>) =>
     if (!allowed) return respond(404);
     if (request.url === API) return respond(200, {});
     if (request.url === `${API}/releases/tags/v1.2.3` || request.url === `${API}/releases/latest`) {
-      return respond(200, { assets: [{ name: "SHA256SUMS", url: ASSET_URL }] });
+      return respond(200, {
+        assets: [
+          { name: "SHA256SUMS", url: ASSET_URL },
+          { name: "elsewhere.txt", url: "https://example.com/repos/ashx-j/Ciel/releases/assets/8" },
+        ],
+      });
     }
     if (request.url === ASSET_URL) return respond(200, "sums");
     return respond(404);
@@ -82,6 +87,14 @@ it.effect("answers 404 for a file the release does not have", () =>
       "https://github.com/ashx-j/Ciel/releases/download/v9.9.9/SHA256SUMS",
     );
     assert.equal(missingTag.status, 404);
+  }),
+);
+
+it.effect("sends the token to no asset URL outside the repository", () =>
+  Effect.gen(function* () {
+    const seen: Array<Seen> = [];
+    assert.equal((yield* feed(seen, "token").get(`${DOWNLOAD}/elsewhere.txt`)).status, 404);
+    assert.isFalse(seen.some(({ url }) => url.startsWith("https://example.com")));
   }),
 );
 
