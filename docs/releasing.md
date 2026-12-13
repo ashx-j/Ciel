@@ -11,6 +11,7 @@ Release `v<version>` holds:
 - `Ciel-<version>-x64.exe`, its `.blockmap`, and `latest.yml`: the Windows desktop app with its local server. The desktop updater reads `latest.yml`.
 - `ciel-<version>-linux-x64.tar.gz`: the server for Linux.
 - `SHA256SUMS`: the checksums of the server archives. An install refuses an archive that does not match.
+- `model-manifest.json`: the model list. Servers fetch it from the newest published Stable release about once an hour, so new models reach them without a server release.
 
 A version like `0.2.0-preview.20261213.1` is a preview, a test build. Publish it as a prerelease. A Stable install never sees it.
 
@@ -45,7 +46,7 @@ vp run release:publish --version <version> release/ciel-<version>-linux-x64.tar.
 vp run release:publish --version <version> release/Ciel-<version>-x64.exe release/Ciel-<version>-x64.exe.blockmap release/latest.yml
 ```
 
-Every upload adds its server archives to `SHA256SUMS`. Add `--prerelease` for a preview. Add `--publish` to the last upload, since installs see only published releases. Pass flags straight after `vp run release:publish`, without `--`.
+Every upload adds its server archives to `SHA256SUMS` and uploads the commit's `apps/server/src/provider/model-manifest.json`. Add `--prerelease` for a preview. Add `--publish` to the last upload, since installs see only published releases. Pass flags straight after `vp run release:publish`, without `--`.
 
 ## Left out of the ported scripts
 
@@ -54,3 +55,44 @@ Every upload adds its server archives to `SHA256SUMS`. Add `--prerelease` for a 
 - The `.deb` package, the KDE and Hyprland capture helpers, and the WSL runtime archive.
 - The resource monitor, the Cursor SDK, the Clerk natives and the relay config, which Ciel removed.
 - The mock update server and the web brand swap, whose scripts were not copied.
+
+To ship a new model list without a release, upload it to the newest published release:
+
+```
+gh release upload v<version> apps/server/src/provider/model-manifest.json --clobber -R ashx-j/Ciel
+```
+
+## The release token
+
+The repository is private, so every machine downloads with its own GitHub token. Make it a fine-grained personal access token with:
+
+- Resource owner `ashx-j`.
+- Repository access "Only select repositories", with `ashx-j/Ciel` alone.
+- Repository permission Contents: Read-only. GitHub adds Metadata: Read-only. Nothing else.
+
+Make 1 token per machine, so a lost machine's token can be revoked alone.
+
+A machine keeps its token in its Ciel data folder's secret store, `<data folder>/userdata/secrets/release-feed-token.bin`, readable only by its user. The data folder is `~/.ciel` on Linux and `%USERPROFILE%\.ciel` on Windows. Save it with:
+
+```
+ciel release-token set
+```
+
+It asks for the token, or reads it from standard input when one is piped in, so the token never appears on a command line. It saves the token only after GitHub shows that the token can list the repository's releases. `ciel release-token remove` deletes it. On the PC, install the `ciel` command first from Settings in the desktop app.
+
+`ciel update`, `ciel service install`, a server's own update and the model list fetch read the token of their data folder on each request. A download without a token fails with a message that names `ciel release-token set`.
+
+## Install the server on Linux
+
+Without Ciel on the machine yet, fetch the archive once with `gh`, then let the archive's `ciel` install itself from the feed:
+
+```
+gh release download v<version> -R ashx-j/Ciel -p 'ciel-<version>-linux-x64.tar.gz' -D /tmp/ciel-install
+tar -xzf /tmp/ciel-install/ciel-<version>-linux-x64.tar.gz -C /tmp/ciel-install
+/tmp/ciel-install/ciel-<version>-linux-x64/ciel release-token set
+/tmp/ciel-install/ciel-<version>-linux-x64/ciel service install
+```
+
+`ciel service install` downloads its own version from the feed into `~/.ciel/runtime/versions/<version>` and installs the user service `ciel.service`, which runs that copy. Run `~/.ciel/runtime/versions/<version>/ciel install` to put `ciel` on the PATH, then delete `/tmp/ciel-install`.
+
+A service updates when a client asks it to, as the desktop app does for a server older than itself, or when `ciel update` runs on the machine. Either way the machine downloads the newer release, checks it, and restarts the service on it.
