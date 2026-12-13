@@ -85,8 +85,8 @@ A service updates when a client asks it to, as the desktop app does for a server
 
 ## The desktop app and SSH hosts
 
-The desktop app reads the feed with the token in its local server's data folder. It reads the token at startup, so restart the app after saving one. Without a token, Settings > About says updates need one. A Stable build follows published releases, and a preview build follows prereleases.
+The desktop app reads the feed from the `app-update.yml` the build puts in its resources, without a token. A Stable build follows published releases, and a preview build follows prereleases.
 
-When the app connects to an SSH host that has no `ciel` at the app's version, the host downloads it from the release of that version. The app sends its own token in the launch script on the SSH session's standard input, and the host hands it to `curl` on standard input. The token is never written on the host, never put on a command line, and never passed to the server the host starts. The host needs `curl`, `tar` and `gzip`.
+When the app connects to an SSH host that has no `ciel` at the app's version, the host downloads it from the release of that version, checks it against `SHA256SUMS`, and installs it. The host needs `curl` or `wget`, `tar` and `gzip`.
 
 `docs/windows-release-test.md` is the task for a session on the PC that tests the installer and its updates.

@@ -1425,51 +1425,33 @@ describe("DesktopUpdates without an update channel", () => {
   });
 });
 
-describe("DesktopUpdates from Ciel's private release feed", () => {
-  const home = `/tmp/t3-desktop-updates-test-${process.pid}`;
-  const tokenPath = `${home}/userdata/secrets/release-feed-token.bin`;
+describe("DesktopUpdates from Ciel's release feed", () => {
   const appUpdateYml = {
     "/missing/resources/app-update.yml": "provider: github\nowner: ashx-j\nrepo: Ciel\n",
   };
-  const feed = (files: Readonly<Record<string, string>>, appVersion?: string) =>
+  const feed = (appVersion?: string) =>
     makeHarness({
       env: { CIEL_DESKTOP_MOCK_UPDATES: "false" },
-      files: { ...appUpdateYml, ...files },
+      files: appUpdateYml,
       ...(appVersion === undefined ? {} : { appVersion }),
     });
 
-  it.effect("reads the repository's releases with the saved token", () => {
-    const harness = feed({ [tokenPath]: "token\n" });
+  it.effect("reads the feed that app-update.yml names, with no token", () => {
+    const harness = feed();
 
     return Effect.scoped(
       Effect.gen(function* () {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
         assert.equal((yield* updates.getState).status, "idle");
-        assert.deepEqual(harness.feedUrls(), [
-          { provider: "github", owner: "ashx-j", repo: "Ciel", token: "token" },
-        ]);
-      }),
-    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
-  });
-
-  it.effect("says how to save a token when none is saved", () => {
-    const harness = feed({});
-
-    return Effect.scoped(
-      Effect.gen(function* () {
-        const updates = yield* DesktopUpdates.DesktopUpdates;
-        yield* updates.configure;
-        const state = yield* updates.getState;
-        assert.equal(state.status, "disabled");
-        assert.include(state.message ?? "", "ciel release-token set");
+        // electron-updater reads app-update.yml itself, so nothing replaces its feed.
         assert.deepEqual(harness.feedUrls(), []);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
 
   it.effect("follows prereleases from a preview build", () => {
-    const harness = feed({ [tokenPath]: "token" }, "0.0.1-preview.20261213.1");
+    const harness = feed("0.0.1-preview.20261213.1");
 
     return Effect.scoped(
       Effect.gen(function* () {

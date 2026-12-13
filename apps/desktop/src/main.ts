@@ -16,7 +16,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Path from "effect/Path";
 
 import * as Electron from "electron";
 
@@ -84,7 +83,6 @@ import * as DesktopWslBackend from "./wsl/DesktopWslBackend.ts";
 import * as DesktopWslEnvironment from "./wsl/DesktopWslEnvironment.ts";
 import * as DesktopWslServerTree from "./wsl/DesktopWslServerTree.ts";
 import { isolateFromT3Code } from "./ciel/t3CodeIsolation.ts";
-import { readReleaseToken } from "./ciel/releaseToken.ts";
 import { UpdateChannelConfigured } from "./ciel/updateChannel.ts";
 import { isDevelopmentEnvironment } from "./app/DesktopEarlyElectronStartup.ts";
 
@@ -147,16 +145,8 @@ const layerDesktopSshEnvironment = Layer.unwrap(
     const updateChannelConfigured = yield* UpdateChannelConfigured;
     return DesktopSshEnvironment.layer({
       // Per connect: the login shell's environment is installed after this layer is built.
-      resolveCliRunner: readReleaseToken(environment.stateDir).pipe(
-        Effect.map((releaseToken) =>
-          DesktopSshEnvironment.resolveDesktopSshCliRunner(
-            environment,
-            env,
-            updateChannelConfigured,
-            releaseToken,
-          ),
-        ),
-        Effect.provide(yield* Effect.context<FileSystem.FileSystem | Path.Path>()),
+      resolveCliRunner: Effect.sync(() =>
+        DesktopSshEnvironment.resolveDesktopSshCliRunner(environment, env, updateChannelConfigured),
       ),
       resolveLauncherId: yield* Effect.cached(
         DesktopSshEnvironment.readOrCreateLauncherId(

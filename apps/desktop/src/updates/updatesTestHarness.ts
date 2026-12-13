@@ -47,7 +47,7 @@ export interface UpdatesHarnessOptions {
   readonly wslBackend?: boolean;
   /** Turns the update channel switch off. */
   readonly withoutUpdateChannel?: boolean;
-  /** Files the updater reads, by path, such as `app-update.yml` and the release token. */
+  /** Files the updater reads, by path, such as `app-update.yml`. */
   readonly files?: Readonly<Record<string, string>>;
 }
 

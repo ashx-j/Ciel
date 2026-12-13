@@ -6,8 +6,9 @@ import type {
   DesktopSshEnvironmentBootstrap,
   DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts";
-import { CIEL_DEFAULT_PORT, CIEL_RELEASE_REPOSITORY } from "@t3tools/shared/cielIdentity";
+import { CIEL_DEFAULT_PORT } from "@t3tools/shared/cielIdentity";
 import { waitForHttpReady as waitForHttpReadyShared } from "@t3tools/shared/httpReadiness";
+import { cliReleaseDownloadBaseUrl } from "@t3tools/shared/cliRelease";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NetService from "@t3tools/shared/Net";
 import { extractJsonObject, fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -52,8 +53,6 @@ import {
   SshPasswordPromptError,
   SshReadinessError,
 } from "./errors.ts";
-
-const CIEL_RELEASE_REPOSITORY_NAME = `${CIEL_RELEASE_REPOSITORY.owner}/${CIEL_RELEASE_REPOSITORY.repo}`;
 
 const DEFAULT_REMOTE_PORT = CIEL_DEFAULT_PORT;
 const REMOTE_PORT_SCAN_WINDOW = 200;
@@ -115,10 +114,7 @@ export interface RemoteT3RunnerOptions {
   readonly nodeScriptPath?: string | null;
   readonly nodeEngineRange?: string | null;
   readonly archiveVersion?: string | null;
-  /** A mirror laid out as GitHub's release downloads. Without one the host downloads from Ciel's private GitHub releases. */
   readonly releaseBaseUrl?: string | null;
-  /** The desktop's read-only token for Ciel's GitHub releases, sent to the host on SSH's stdin for the install only. */
-  readonly releaseToken?: string | null;
   /** False requires `ciel` at `archiveVersion` on the host already, and never downloads it. */
   readonly downloadArchive?: boolean;
 }
@@ -477,12 +473,6 @@ ensure_remote_node_path() {
 
 const REMOTE_RUNNER_SCRIPT = `#!/bin/sh
 set -eu
-# Tracing would print the release token.
-set +xv
-# The launch passes the desktop's release token to the run that installs, in the environment and
-# never in this file. Unset, so the server this runner execs does not inherit it.
-T3_RELEASE_TOKEN="\${CIEL_RELEASE_TOKEN:-}"
-unset CIEL_RELEASE_TOKEN
 @@T3_NODE_ENV_SCRIPT@@
 T3_NODE_SCRIPT_PATH=@@T3_NODE_SCRIPT_PATH@@
 if [ -n "$T3_NODE_SCRIPT_PATH" ]; then
@@ -508,9 +498,7 @@ if [ -n "$T3_SYSTEM_EXECUTABLE" ] && T3_SYSTEM_VERSION="$("$T3_SYSTEM_EXECUTABLE
 fi
 # Self-contained release archive: no Node, npm, or compiler on the remote.
 # Unpacked into the pinned-runtime layout so \`ciel service install\` reuses it.
-# A mirror laid out as GitHub's release downloads, or empty for Ciel's private GitHub releases.
 T3_RELEASE_BASE_URL=@@T3_RELEASE_BASE_URL@@
-T3_RELEASE_API=@@T3_RELEASE_API@@
 T3_RUNTIME_DIR="$HOME/.ciel/runtime/versions/$T3_ARCHIVE_VERSION"
 t3_runtime_ready() {
   [ -x "$T3_RUNTIME_DIR/ciel" ] && [ "$(cat "$T3_RUNTIME_DIR/.install-complete" 2>/dev/null)" = "$T3_ARCHIVE_VERSION" ]
@@ -563,25 +551,9 @@ if ! t3_runtime_ready; then
     printf 'Remote host needs tar to unpack %s. Install tar on it and try again.\\n' "$T3_ARCHIVE" >&2
     exit 1
   fi
-  if [ -z "$T3_RELEASE_BASE_URL" ] && [ -z "$T3_RELEASE_TOKEN" ]; then
-    printf 'Downloading ciel %s needs a release token on the computer you connect from. Save one there with \`ciel release-token set\`, then connect again.\\n' "$T3_ARCHIVE_VERSION" >&2
-    exit 1
-  fi
   T3_STAGING="$(mktemp -d "$HOME/.ciel/runtime/versions/.staging-XXXXXX")"
   trap 'rm -rf "$T3_STAGING" "$T3_LOCK"' EXIT
-  # $1 URL, $2 output file, $3 seconds, $4 Accept header.
   t3_fetch() {
-    if [ -z "$T3_RELEASE_BASE_URL" ]; then
-      if ! command -v curl >/dev/null 2>&1; then
-        printf 'Remote host needs curl to download %s.\\n' "$T3_ARCHIVE" >&2; exit 1
-      fi
-      # The token reaches curl on stdin, never on a command line. -q skips .curlrc, which could trace
-      # headers. curl drops the header when GitHub redirects the download to its storage host.
-      printf 'header = "Authorization: Bearer %s"\\n' "$T3_RELEASE_TOKEN" |
-        curl -q -fsSL --config - --connect-timeout 30 --max-time "$3" -H "Accept: $4" "$1" -o "$2" && return 0
-      printf 'Could not download ciel %s from %s. Check that the release exists and that the release token on the computer you connect from can read @@T3_RELEASE_REPOSITORY@@.\\n' "$T3_ARCHIVE_VERSION" "$1" >&2
-      exit 1
-    fi
     if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 30 --max-time "$3" "$1" -o "$2"
     elif command -v wget >/dev/null 2>&1; then wget -q --timeout=30 --tries=1 "$1" -O "$2"
     else printf 'Remote host needs curl or wget to download %s.\\n' "$T3_ARCHIVE" >&2; exit 1
@@ -590,26 +562,8 @@ if ! t3_runtime_ready; then
       exit 1
     }
   }
-  # $1 file name in the release, $2 output file, $3 seconds.
-  t3_release_file() {
-    if [ -n "$T3_RELEASE_BASE_URL" ]; then
-      t3_fetch "$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/$1" "$2" "$3" "*/*"
-      return
-    fi
-    if [ ! -f "$T3_STAGING/release.json" ]; then
-      t3_fetch "$T3_RELEASE_API/releases/tags/v$T3_ARCHIVE_VERSION" "$T3_STAGING/release.json" @@T3_ARCHIVE_CHECKSUMS_SECONDS@@ "application/vnd.github+json"
-    fi
-    # In GitHub's JSON an asset's API URL comes before its name, and its uploader's URLs after it.
-    T3_ASSET_URL="$(grep -oE '"url": *"[^"]*/releases/assets/[0-9]+"|"name": *"[^"]*"' "$T3_STAGING/release.json" |
-      awk -v name="$1" '/^"url"/ { sub(/^"url": *"/, ""); sub(/"$/, ""); url = $0; next } { sub(/^"name": *"/, ""); sub(/"$/, ""); if ($0 == name && url != "") { print url; exit } }')"
-    if [ -z "$T3_ASSET_URL" ]; then
-      printf 'The ciel %s release has no %s.\\n' "$T3_ARCHIVE_VERSION" "$1" >&2
-      exit 1
-    fi
-    t3_fetch "$T3_ASSET_URL" "$2" "$3" "application/octet-stream"
-  }
-  t3_release_file SHA256SUMS "$T3_STAGING/SHA256SUMS" @@T3_ARCHIVE_CHECKSUMS_SECONDS@@
-  t3_release_file "$T3_ARCHIVE" "$T3_STAGING/$T3_ARCHIVE" @@T3_ARCHIVE_DOWNLOAD_SECONDS@@
+  t3_fetch "$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/SHA256SUMS" "$T3_STAGING/SHA256SUMS" @@T3_ARCHIVE_CHECKSUMS_SECONDS@@
+  t3_fetch "$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/$T3_ARCHIVE" "$T3_STAGING/$T3_ARCHIVE" @@T3_ARCHIVE_DOWNLOAD_SECONDS@@
   T3_EXPECTED="$(grep " \\*\\{0,1\\}$T3_ARCHIVE$" "$T3_STAGING/SHA256SUMS" | cut -d' ' -f1)"
   if command -v sha256sum >/dev/null 2>&1; then
     T3_ACTUAL="$(sha256sum < "$T3_STAGING/$T3_ARCHIVE" | cut -d' ' -f1)"
@@ -626,7 +580,7 @@ if ! t3_runtime_ready; then
     fi
     exit 1
   fi
-  rm -f "$T3_STAGING/$T3_ARCHIVE" "$T3_STAGING/SHA256SUMS" "$T3_STAGING/release.json"
+  rm -f "$T3_STAGING/$T3_ARCHIVE" "$T3_STAGING/SHA256SUMS"
   # Prove the binary runs here (libc, arch) before marking it ready, or every
   # later launch would exec a broken install instead of retrying.
   if ! "$T3_STAGING/ciel" --version >/dev/null 2>&1; then
@@ -683,8 +637,6 @@ if T3_REAL_HOME="$(cd -P "$HOME/.ciel" 2>/dev/null && pwd -P)"; then
 fi`;
 
 const REMOTE_LAUNCH_SCRIPT = `set -eu
-# Tracing would print the release token below.
-set +xv
 @@T3_NODE_ENV_SCRIPT@@
 STATE_KEY="$1"
 LAUNCHER_ID="\${2:-}"
@@ -720,13 +672,11 @@ cat >"$RUNNER_NEXT" <<'SH'
 SH
 chmod 700 "$RUNNER_NEXT"
 T3_ARCHIVE_MODE=@@T3_ARCHIVE_MODE@@
-# Sent in this script on stdin, which is never written to the host's disk.
-T3_RELEASE_TOKEN=@@T3_RELEASE_TOKEN@@
 if [ "$T3_ARCHIVE_MODE" = "1" ]; then
   # The archive ships the helpers below inside the executable; the remote
   # needs no Node at all. Resolving the runner once here also downloads the
   # archive before the port and readiness probes rely on it.
-  CIEL_RELEASE_TOKEN="$T3_RELEASE_TOKEN" "$RUNNER_NEXT" --version >/dev/null
+  "$RUNNER_NEXT" --version >/dev/null
 elif ! ensure_remote_node_path; then
   if ! command -v node >/dev/null 2>&1; then
     printf 'Remote host is missing node on PATH. Install Node or configure a supported version manager for non-interactive shells.\\n' >&2
@@ -1240,16 +1190,15 @@ export function buildRemoteT3RunnerScript(input?: RemoteT3RunnerOptions): string
   if (archiveVersion !== "" && !EXACT_ARCHIVE_VERSION.test(archiveVersion)) {
     throw new SshInvalidArchiveVersionError({ archiveVersion });
   }
-  const releaseBaseUrl = input?.releaseBaseUrl?.trim().replace(/\/+$/u, "") ?? "";
+  const releaseBaseUrl = cliReleaseDownloadBaseUrl("", input?.releaseBaseUrl ?? undefined).replace(
+    /\/v$/u,
+    "",
+  );
   return stripTrailingNewlines(
     applyScriptPlaceholders(REMOTE_RUNNER_SCRIPT, {
       T3_NODE_SCRIPT_PATH: shellSingleQuote(nodeScriptPath),
       T3_ARCHIVE_VERSION: shellSingleQuote(archiveVersion),
       T3_RELEASE_BASE_URL: shellSingleQuote(releaseBaseUrl),
-      T3_RELEASE_API: shellSingleQuote(
-        `https://api.github.com/repos/${CIEL_RELEASE_REPOSITORY_NAME}`,
-      ),
-      T3_RELEASE_REPOSITORY: CIEL_RELEASE_REPOSITORY_NAME,
       T3_ARCHIVE_DOWNLOAD: input?.downloadArchive === false ? "0" : "1",
       T3_ARCHIVE_LOCK_WAIT_SECONDS: String(REMOTE_ARCHIVE_LOCK_WAIT_SECONDS),
       T3_ARCHIVE_DOWNLOAD_SECONDS: String(REMOTE_ARCHIVE_DOWNLOAD_SECONDS),
@@ -1274,7 +1223,6 @@ export function buildRemoteLaunchScript(input?: RemoteT3RunnerOptions): string {
     T3_UPDATE_TTL_MS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS),
     T3_UPDATE_TTL_SECONDS: String(DESKTOP_UPDATE_IN_PROGRESS_TTL_MS / 1000),
     T3_ARCHIVE_MODE: isNodeScriptRunner(input) ? "0" : "1",
-    T3_RELEASE_TOKEN: shellSingleQuote(input?.releaseToken?.trim() ?? ""),
     T3_NODE_ENV_SCRIPT: buildRemoteNodeEnvScript(input),
     T3_RUNNER_SCRIPT: stripTrailingNewlines(buildRemoteT3RunnerScript(input)),
     T3_PICK_PORT_SCRIPT: stripTrailingNewlines(REMOTE_PICK_PORT_SCRIPT),
