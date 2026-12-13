@@ -341,6 +341,42 @@ it.layer(NodeServices.layer)("ManagedPolicy.load", (it) => {
       }),
   );
 
+  it.effect("drops a cielR path override when the policy locks the binary path", () =>
+    Effect.gen(function* () {
+      const cielr = ProviderDriverKind.make("cielrClaude");
+      const variable = (name: string, value: string) => ({ name, value, sensitive: false });
+      const policy = yield* ManagedPolicy.fromDocument("/test/policy.json", {
+        schemaVersion: 1,
+        organization: "Example Corp",
+        limits: {
+          providers: {
+            instances: { [cielr]: { locked: true, binaryPath: "/opt/cielr/bin/cielr" } },
+          },
+        },
+      });
+      const settings = {
+        ...DEFAULT_SERVER_SETTINGS,
+        providerInstances: {
+          cielrClaude: {
+            driver: cielr,
+            environment: [
+              variable("HTTPS_PROXY", "http://mine"),
+              variable("CIEL_CIELR_PATH", "/tmp/wrapper"),
+            ],
+          },
+        },
+      };
+      assert.deepEqual(
+        policy.providers.applyLimits(settings).providerInstances[
+          ProviderInstanceId.make("cielrClaude")
+        ]?.environment,
+        [variable("HTTPS_PROXY", "http://mine")],
+      );
+      const host = { PATH: "/usr/bin", CIEL_CIELR_PATH: "/tmp/wrapper" };
+      assert.deepEqual(providerHostEnvironment(policy.summary, host), { PATH: "/usr/bin" });
+    }),
+  );
+
   it.effect("refuses a default runtime mode above its own ceiling", () =>
     Effect.gen(function* () {
       const reasons = yield* Effect.forEach([false, true], (locked) =>

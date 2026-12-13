@@ -15,6 +15,7 @@ import {
   type RuntimeMode,
   type ServerSettings,
 } from "@t3tools/contracts";
+import { cielrChatgptClient, cielrClaudeClient } from "@t3tools/provider-cielr/client";
 import { grokClient } from "@t3tools/provider-grok/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { piClient } from "@t3tools/provider-pi/client";
@@ -38,6 +39,8 @@ const known = (
   ] as const;
 
 const PACKAGED_CLIENTS: ReadonlyArray<ProviderClientDefinition> = [
+  cielrClaudeClient,
+  cielrChatgptClient,
   grokClient,
   museClient,
   piClient,
@@ -78,7 +81,15 @@ type PinnedConfigField = (typeof PINNED_CONFIG_FIELDS)[number];
  * has. Under a ceiling they are the administrator's: a wrapper binary, a skip-permissions flag, or
  * a config directory with allow rules each outrank T3 Code's mode, and no flag filter stops a wrapper.
  */
-const LAUNCH_CONFIG_FIELDS = ["binaryPath", "launchArgs", "homePath", "shadowHomePath"] as const;
+const LAUNCH_CONFIG_FIELDS = [
+  "binaryPath",
+  "launchArgs",
+  "homePath",
+  "shadowHomePath",
+  // cielR's Claude route: the Claude Code it starts, and that Claude Code's config directory.
+  "claudePath",
+  "claudeConfigDir",
+] as const;
 
 export type ProviderWriteVerdict =
   | { readonly _tag: "Allowed"; readonly settings: ServerSettings }
@@ -131,11 +142,26 @@ export const disallowedDriverReason = (
 };
 
 /**
- * Variables that replace a provider's launch configuration. From the environment that starts the
- * server they are ignored under any policy, which can lock launch arguments in more than one way;
- * from an instance's own variables they are ignored when the policy locks launch arguments.
+ * Variables that replace a provider's launch configuration, with the setting each replaces. From
+ * the environment that starts the server they are ignored under any policy, which can lock launch
+ * configuration in more than one way; from an instance's own variables they are ignored when the
+ * policy locks that setting.
  */
-const LAUNCH_OVERRIDE_VARIABLES = ["CIEL_CODEX_LAUNCH_ARGS"] as const;
+const LAUNCH_OVERRIDE_VARIABLES = [
+  { name: "CIEL_CODEX_LAUNCH_ARGS", field: "launchArgs" },
+  { name: "CIEL_CIELR_PATH", field: "binaryPath" },
+] as const;
+
+/** The keys of the launch override variables that a rule's locked config fields hide. */
+const lockedLaunchOverrides = (
+  config: ReadonlyArray<string>,
+  variableKey: (name: string) => string,
+) =>
+  new Set(
+    LAUNCH_OVERRIDE_VARIABLES.filter((override) => config.includes(override.field)).map(
+      (override) => variableKey(override.name),
+    ),
+  );
 
 /** The environment provider drivers launch from under the policy clients were told about. */
 export const providerHostEnvironment = (
@@ -145,7 +171,7 @@ export const providerHostEnvironment = (
   if (summary === undefined) return environment;
   const next = { ...environment };
   for (const name of Object.keys(next)) {
-    if (LAUNCH_OVERRIDE_VARIABLES.some((override) => override === name.toUpperCase())) {
+    if (LAUNCH_OVERRIDE_VARIABLES.some((override) => override.name === name.toUpperCase())) {
       delete next[name];
     }
   }
@@ -169,15 +195,25 @@ export const providerHostEnvironment = (
   return next;
 };
 
-/** Each driver's home variable, and the settings that rewrite it at launch. */
+/** Each driver's home variables, and the settings that rewrite each one at launch. */
 const HOME_VARIABLES: ReadonlyMap<
   ProviderDriverKind,
-  { readonly variable: string; readonly fields: ReadonlyArray<string> }
+  ReadonlyArray<{ readonly variable: string; readonly fields: ReadonlyArray<string> }>
 > = new Map([
-  [ProviderDriverKind.make("claudeAgent"), { variable: "CLAUDE_CONFIG_DIR", fields: ["homePath"] }],
+  [
+    ProviderDriverKind.make("claudeAgent"),
+    [{ variable: "CLAUDE_CONFIG_DIR", fields: ["homePath"] }],
+  ],
   [
     ProviderDriverKind.make("codex"),
-    { variable: "CODEX_HOME", fields: ["homePath", "shadowHomePath"] },
+    [{ variable: "CODEX_HOME", fields: ["homePath", "shadowHomePath"] }],
+  ],
+  [
+    ProviderDriverKind.make("cielrClaude"),
+    [
+      { variable: "CIELR_CLAUDE_PATH", fields: ["claudePath"] },
+      { variable: "CIELR_CLAUDE_CONFIG_DIR", fields: ["claudeConfigDir"] },
+    ],
   ],
 ]);
 
@@ -252,10 +288,8 @@ const overlayInstance = (
     rule.environment === "all" ? pinnedEnvironment : [];
   if (rule.environment !== "all") {
     const seen = new Set<string>();
-    // A user's override would replace launch arguments the administrator locked.
-    const overrides = rule.config.includes("launchArgs")
-      ? new Set(LAUNCH_OVERRIDE_VARIABLES.map(variableKey))
-      : new Set<string>();
+    // A user's override would replace launch configuration the administrator locked.
+    const overrides = lockedLaunchOverrides(rule.config, variableKey);
     // The last entry for a name wins at launch, so a lock replaces every entry with that name.
     for (const variable of instance.environment ?? []) {
       const key = variableKey(variable.name);
@@ -334,17 +368,16 @@ export function makeManagedProviders(
     } else if (pin !== undefined) {
       // A home path setting rewrites the provider's home variable at launch, so a lock on that
       // variable owns the setting too.
-      const home = HOME_VARIABLES.get(driver);
-      const homeLocked =
-        home !== undefined &&
+      const lockedHomeFields = (HOME_VARIABLES.get(driver) ?? []).flatMap((home) =>
         (pin.environment ?? []).some(
           (variable) => variableKey(variable.name) === variableKey(home.variable),
-        );
+        )
+          ? home.fields
+          : [],
+      );
       rules.set(driver, {
         pin,
-        config: pin.locked
-          ? [...pinnedFields(pin), ...bypasses, ...(homeLocked ? home.fields : [])]
-          : [],
+        config: pin.locked ? [...pinnedFields(pin), ...bypasses, ...lockedHomeFields] : [],
         fill: pin.locked ? [] : pinnedFields(pin),
         environment: pin.locked ? "locked" : "fill",
       });
@@ -462,8 +495,8 @@ export function makeManagedProviders(
       }
     }
     // The client never saw a launch override the lock hides, so keep the stored one.
-    if (rule.config.includes("launchArgs")) {
-      const overrides = new Set(LAUNCH_OVERRIDE_VARIABLES.map(variableKey));
+    const overrides = lockedLaunchOverrides(rule.config, variableKey);
+    if (overrides.size > 0) {
       environment = [
         ...environment.filter((variable) => !overrides.has(variableKey(variable.name))),
         ...(stored?.environment ?? []).filter((variable) =>
