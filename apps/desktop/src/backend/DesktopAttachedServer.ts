@@ -50,6 +50,7 @@ const decodeEnvironmentId = Schema.decodeUnknownOption(
 // A dead server's record can name a port another process owns now. Only this home's server answers with its environment id.
 const answersAsHome = Effect.fn("desktop.attachedServer.answersAsHome")(
   function* (owner: DesktopHomeOwner.HomeOwner) {
+    if (!URL.canParse(owner.origin)) return false;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const expectedId = yield* (yield* FileSystem.FileSystem)
       .readFileString(environment.path.join(environment.stateDir, "environment-id"))
@@ -78,27 +79,33 @@ const answersAsHome = Effect.fn("desktop.attachedServer.answersAsHome")(
  */
 export const findHomeServer = Effect.gen(function* () {
   const state = yield* DesktopState.DesktopState;
+  // Checked before each probe, after a successful one, and when time runs out.
+  const ended = Effect.gen(function* () {
+    if (yield* Ref.get(state.quitting)) return { _tag: "Quitting" } as const;
+    if (!(yield* DesktopHomeOwner.isHomeOwnershipLocked())) return { _tag: "Released" } as const;
+    return undefined;
+  });
   let lastOwner = Option.none<DesktopHomeOwner.HomeOwner>();
   return yield* Effect.gen(function* () {
     while (true) {
-      if (yield* Ref.get(state.quitting)) return { _tag: "Quitting" } as const;
-      if (!(yield* DesktopHomeOwner.isHomeOwnershipLocked())) return { _tag: "Released" } as const;
+      const end = yield* ended;
+      if (end !== undefined) return end;
       lastOwner = yield* DesktopHomeOwner.readLiveHomeOwner();
       if (Option.isSome(lastOwner) && (yield* answersAsHome(lastOwner.value))) {
-        return { _tag: "Found", owner: lastOwner.value } as const;
+        return (yield* ended) ?? ({ _tag: "Found", owner: lastOwner.value } as const);
       }
       yield* Effect.sleep(SEARCH_POLL_INTERVAL);
     }
   }).pipe(
     Effect.timeoutOrElse({
       duration: SEARCH_TIMEOUT,
-      orElse: () => Effect.succeed({ _tag: "NotFound", owner: lastOwner } as const),
+      orElse: () =>
+        ended.pipe(
+          Effect.map((end): HomeServerSearch => end ?? { _tag: "NotFound", owner: lastOwner }),
+        ),
     }),
   );
-}).pipe(
-  Effect.map((search): HomeServerSearch => search),
-  Effect.withSpan("desktop.attachedServer.findHomeServer"),
-);
+}).pipe(Effect.withSpan("desktop.attachedServer.findHomeServer"));
 
 /** Issues this app a bearer session through the bundled CLI, which writes it into the home's database as `ciel auth session issue` does. */
 export const issueSession = Effect.gen(function* () {

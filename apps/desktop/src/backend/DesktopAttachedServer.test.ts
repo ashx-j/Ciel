@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpClient, HttpClientResponse } from "effect/http";
@@ -29,9 +30,10 @@ const searchHome = (input: {
     const userdata = `${home}/userdata`;
     yield* fs.makeDirectory(userdata, { recursive: true });
     // In memory, so every wait in the search runs on the test clock.
+    const path = yield* Path.Path;
     const files = new Map([
-      [`${userdata}/environment-id`, "home-environment\n"],
-      [`${userdata}/server-runtime.json`, JSON.stringify(owner)],
+      [path.join(userdata, "environment-id"), "home-environment\n"],
+      [path.join(userdata, "server-runtime.json"), JSON.stringify(owner)],
     ]);
     const lock = new NodeSqlite.DatabaseSync(`${userdata}/server-owner.sqlite`);
     if (input.lockHeld !== false) lock.exec("BEGIN EXCLUSIVE;");
