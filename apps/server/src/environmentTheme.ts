@@ -16,9 +16,9 @@ import {
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
 import { themeCssLoadsRemoteFiles } from "@t3tools/shared/themeCss";
 import {
-  MOBILE_DEFAULT_THEME_ID,
+  STOCK_THEME_ID,
   MOBILE_THEME_IDS,
-  UNPUBLISHABLE_THEME_IDS,
+  RESERVED_THEME_IDS,
 } from "@t3tools/shared/themePalettes";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -265,7 +265,7 @@ const readPublishedThemes = Effect.fn(function* (
     if (!entry.endsWith(THEME_FILE_SUFFIX)) continue;
     const id = entry.slice(0, -THEME_FILE_SUFFIX.length);
     // Reserved ids shadow built-ins or capture clients that never chose them.
-    if (!isEnvironmentThemeId(id) || UNPUBLISHABLE_THEME_IDS.has(id)) continue;
+    if (!isEnvironmentThemeId(id) || RESERVED_THEME_IDS.has(id)) continue;
     if (budget.taken.has(id)) continue;
 
     // Cap examined files, not accepted themes, to bound work on malformed directories.
@@ -423,7 +423,7 @@ const make = Effect.gen(function* () {
   /** Callers hold `publishSemaphore`. Succeeds with the effect that undoes this publish. */
 
   const publish = Effect.fnUntraced(function* (themeId: string, file: EnvironmentThemeFile) {
-    if (UNPUBLISHABLE_THEME_IDS.has(themeId)) {
+    if (RESERVED_THEME_IDS.has(themeId)) {
       return yield* new EnvironmentThemeRefusedError({ themeId, problem: INVALID_ID });
     }
     if (!environmentThemeFileHasColors(file)) {
@@ -518,7 +518,7 @@ const make = Effect.gen(function* () {
     // Timestamps make clients apply a set again when its value did not change. Theme and
     // appearance have one each, so setting one does not undo a later local choice of the other.
     // The stock theme is an empty default with a set time, which clients adopt as stock.
-    const defaultTheme = themeId === MOBILE_DEFAULT_THEME_ID ? "" : themeId;
+    const defaultTheme = themeId === STOCK_THEME_ID ? "" : themeId;
     const select = Effect.gen(function* () {
       const setAt = DateTime.formatIso(yield* DateTime.now);
       yield* settings

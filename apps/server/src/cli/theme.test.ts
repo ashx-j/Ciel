@@ -72,10 +72,10 @@ describe("ciel theme", () => {
         somethingFromANewerBuild: { nested: true },
       });
 
-      yield* runCli(["theme", "set", "ocean", "--base-dir", baseDir]);
+      yield* runCli(["theme", "set", "ciel-flat", "--base-dir", baseDir]);
 
       const settings = readSettings(baseDir);
-      assert.equal(settings.defaultTheme, "ocean");
+      assert.equal(settings.defaultTheme, "ciel-flat");
       assert.equal(settings.enableProviderUpdateChecks, false);
       assert.deepEqual(settings.somethingFromANewerBuild, { nested: true });
     }),
@@ -86,7 +86,7 @@ describe("ciel theme", () => {
       const baseDir = makeBaseDir();
       writeSettings(baseDir, { enableProviderUpdateChecks: false });
 
-      yield* runCli(["theme", "set", "ocean", "--base-dir", baseDir]);
+      yield* runCli(["theme", "set", "ciel-flat", "--base-dir", baseDir]);
       yield* runCli(["theme", "clear", "--base-dir", baseDir]);
 
       const settings = readSettings(baseDir);
@@ -172,7 +172,7 @@ describe("ciel theme", () => {
         })}\n`,
       );
 
-      const result = yield* runCli(["theme", "set", "ocean"]).pipe(
+      const result = yield* runCli(["theme", "set", "ciel-flat"]).pipe(
         Effect.provideService(HostProcess.HomeDirectory, home),
         Effect.provide(ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} }))),
         Effect.result,
@@ -184,7 +184,10 @@ describe("ciel theme", () => {
       );
       if (result._tag === "Success") {
         const devSettings = NodePath.join(devStateDir, "settings.json");
-        assert.equal(JSON.parse(NodeFS.readFileSync(devSettings, "utf8")).defaultTheme, "ocean");
+        assert.equal(
+          JSON.parse(NodeFS.readFileSync(devSettings, "utf8")).defaultTheme,
+          "ciel-flat",
+        );
       }
     }),
   );
@@ -441,7 +444,7 @@ describe("ciel theme", () => {
       writeSettings(baseDir, { enableProviderUpdateChecks: false });
       NodeFS.chmodSync(settingsPathFor(baseDir), 0o000);
 
-      const failure = yield* runCli(["theme", "set", "ocean", "--base-dir", baseDir]).pipe(
+      const failure = yield* runCli(["theme", "set", "ciel-flat", "--base-dir", baseDir]).pipe(
         Effect.flip,
       );
 

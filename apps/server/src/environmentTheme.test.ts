@@ -756,8 +756,8 @@ describe("environment theme", () => {
         assert.match(reserved.message, /not a valid theme id/);
         const unknown = yield* themes.apply({ themeId: "missing" }).pipe(Effect.flip);
         assert.match(unknown.message, /not a built-in or published theme/);
-        yield* themes.apply({ themeId: "grove" });
-        yield* themes.apply({ themeId: "grove", appearance: "dark" });
+        yield* themes.apply({ themeId: "ciel" });
+        yield* themes.apply({ themeId: "ciel", appearance: "dark" });
         yield* themes.apply({ appearance: "light" });
 
         assert.deepEqual(
@@ -767,8 +767,8 @@ describe("environment theme", () => {
         // Only a theme that was published or already exists becomes the environment theme.
         assert.deepEqual(selected, [
           { theme: "agent-look" },
-          { theme: "grove" },
-          { theme: "grove", appearance: "dark" },
+          { theme: "ciel" },
+          { theme: "ciel", appearance: "dark" },
           { appearance: "light" },
         ]);
       }),
@@ -783,7 +783,7 @@ describe("environment theme", () => {
       Effect.gen(function* () {
         const themes = yield* EnvironmentTheme.EnvironmentThemeService;
         yield* themes.apply({ themeId: "agent-look", theme: NIGHTFALL_THEME });
-        yield* themes.apply({ themeId: "t3-code" });
+        yield* themes.apply({ themeId: "black-and-white" });
         assert.deepEqual(selected, [{ theme: "agent-look" }, { theme: "" }]);
       }),
       { selected },
