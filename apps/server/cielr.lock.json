@@ -1,0 +1,15 @@
+{
+  "version": "0.1.0",
+  "wireVersion": 1,
+  "commit": "998b376efa244e06a5bafa1d96a35a0e3b2ee106",
+  "platforms": {
+    "linux-x64": {
+      "path": "linux-x64/cielr",
+      "sha256": "7ceb8a95878c6a6071feae12b4bbc2a492d5e72b5b3f8b9ecfe2ec0c4835ebf8"
+    },
+    "win32-x64": {
+      "path": "win32-x64/cielr.exe",
+      "sha256": "f9a5a14fa207a9c3054cbec0c593b2e67a84b0ccf3753d75dfdcfeb6b2c7c3cc"
+    }
+  }
+}

@@ -6,6 +6,8 @@ node_modules
 *.tsbuildinfo
 apps/*/dist
 apps/*/dist-exe
+# cielR binaries copied by apps/server/scripts/sync-cielr.ts; cielr.lock.json pins them.
+apps/server/cielr/
 infra/*/dist
 .astro
 packages/*/dist
