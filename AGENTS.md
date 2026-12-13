@@ -16,6 +16,7 @@ The code is a copy of T3 Code `v0.1.12`: its server, cut down to what Ciel keeps
 - `docs/user/`: T3 Code's user docs for the features Ciel keeps. They describe how each feature behaves. They still say `t3`, `~/.t3`, `T3CODE_`, `T3_PROJECT_ROOT`, `T3_WORKTREE_*`, `t3_` tool names, and `t3.json` where Ciel has `ciel`, `~/.ciel`, `CIEL_`, `CIEL_PROJECT_ROOT`, `CIEL_WORKTREE_*`, `ciel_`, and `ciel.json`, and they describe a UI Ciel does not have yet. Never run a `t3` command from them: it acts on Ash's live T3 Code. Read before testing a feature.
 - `docs/releasing.md`: how releases are built and published, what a release holds, and where each machine reads it from. Read before changing packaging or the update feed, or cutting a release.
 - `docs/windows-test.md`: the task for the session that tests Ciel on a Windows PC. Read only when running or updating that test.
+- `docs/windows-release-test.md`: the task for the session that tests the Windows installer and its updates on a Windows PC. Read only when running or updating that test.
 - `docs/brand.md`: the logo, its files, and how to regenerate them. Read before changing the logo or making an icon.
 - `docs/open-questions.md`: undecided items with the current recommendation. Read before making a choice the other docs leave open.
 - `docs/todo.md`: work Ash has decided on that is not done yet. Read before planning what to build next, and delete an item in the change that does it.
