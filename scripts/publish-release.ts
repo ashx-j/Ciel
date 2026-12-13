@@ -19,6 +19,8 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { CLI_RELEASE_CHECKSUMS_FILE, parseChecksums } from "@t3tools/shared/cliRelease";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 
+import { requireReleaseVersion } from "./lib/release-version.ts";
+
 export const RELEASE_REPOSITORY = "ashx-j/Ciel";
 
 const RepoRoot = Effect.service(Path.Path).pipe(
@@ -42,6 +44,16 @@ export class PublishReleaseInputError extends Schema.TaggedError<PublishReleaseI
     return this.reason;
   }
 }
+
+const decodeReleaseView = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      isDraft: Schema.Boolean,
+      targetCommitish: Schema.String,
+      assets: Schema.Array(Schema.Struct({ name: Schema.String })),
+    }),
+  ),
+);
 
 /** Server archives are the files installs verify against SHA256SUMS. */
 export const isChecksummedReleaseFile = (fileName: string): boolean =>
@@ -104,7 +116,7 @@ export const publishRelease = Effect.fn("publishRelease")(function* (input: {
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const tag = `v${input.version}`;
+  const tag = `v${yield* requireReleaseVersion(input.version)}`;
   const repo = ["--repo", RELEASE_REPOSITORY];
 
   const files = input.files.map((file) => path.resolve(file));
@@ -119,11 +131,31 @@ export const publishRelease = Effect.fn("publishRelease")(function* (input: {
     }
   }
 
-  const existing = yield* run("gh", ["release", "view", tag, ...repo, "--json", "isDraft"], {
-    allowFailure: true,
-  });
-  if (existing.exitCode !== 0) {
-    const head = (yield* run("git", ["rev-parse", "HEAD"])).stdout.trim();
+  // Hashed before the upload, so a file rebuilt meanwhile cannot get another file's checksum.
+  const checksummed = new Map<string, string>();
+  for (const file of files) {
+    const name = path.basename(file);
+    if (isChecksummedReleaseFile(name)) checksummed.set(name, yield* sha256File(file));
+  }
+
+  const head = (yield* run("git", ["rev-parse", "HEAD"])).stdout.trim();
+  const view = yield* run(
+    "gh",
+    ["release", "view", tag, ...repo, "--json", "isDraft,targetCommitish,assets"],
+    { allowFailure: true },
+  );
+  const existing = view.exitCode === 0 ? yield* decodeReleaseView(view.stdout) : undefined;
+  if (existing !== undefined && !existing.isDraft) {
+    return yield* new PublishReleaseInputError({
+      reason: `${tag} is already published, and installs may be reading it. Publish a new version instead.`,
+    });
+  }
+  if (existing !== undefined && existing.targetCommitish !== head) {
+    return yield* new PublishReleaseInputError({
+      reason: `The draft ${tag} was started at ${existing.targetCommitish}, but this checkout is at ${head}. Build every file of a release from the same commit.`,
+    });
+  }
+  if (existing === undefined) {
     yield* Effect.log(`[publish-release] Creating draft release ${tag} at ${head}...`);
     yield* run("gh", [
       "release",
@@ -146,35 +178,28 @@ export const publishRelease = Effect.fn("publishRelease")(function* (input: {
     yield* run("gh", ["release", "upload", tag, ...repo, "--clobber", ...files]);
   }
 
-  const checksummed = new Map<string, string>();
-  for (const file of files) {
-    const name = path.basename(file);
-    if (isChecksummedReleaseFile(name)) checksummed.set(name, yield* sha256File(file));
-  }
   if (checksummed.size > 0) {
     const scratch = yield* fs.makeTempDirectoryScoped({ prefix: "ciel-publish-" });
-    const download = yield* run(
-      "gh",
-      [
-        "release",
-        "download",
-        tag,
-        ...repo,
-        "--pattern",
-        CLI_RELEASE_CHECKSUMS_FILE,
-        "--dir",
-        scratch,
-      ],
-      { allowFailure: true },
-    );
     const checksumsPath = path.join(scratch, CLI_RELEASE_CHECKSUMS_FILE);
-    const previous = download.exitCode === 0 ? yield* fs.readFileString(checksumsPath) : "";
+    // A failed download must not replace the other machine's lines with this machine's alone.
+    const previous = existing?.assets.some((asset) => asset.name === CLI_RELEASE_CHECKSUMS_FILE)
+      ? yield* run("gh", [
+          "release",
+          "download",
+          tag,
+          ...repo,
+          "--pattern",
+          CLI_RELEASE_CHECKSUMS_FILE,
+          "--dir",
+          scratch,
+        ]).pipe(Effect.andThen(fs.readFileString(checksumsPath)))
+      : "";
     yield* fs.writeFileString(checksumsPath, mergeChecksums(previous, checksummed));
     yield* Effect.log(`[publish-release] Updating ${CLI_RELEASE_CHECKSUMS_FILE}...`);
     yield* run("gh", ["release", "upload", tag, ...repo, "--clobber", checksumsPath]);
   }
 
-  if (existing.exitCode === 0 && input.prerelease) {
+  if (existing !== undefined && input.prerelease) {
     yield* run("gh", ["release", "edit", tag, ...repo, "--prerelease"]);
   }
   if (input.publish) {

@@ -26,6 +26,7 @@ import {
   STAGE_INSTALL_ARGS,
 } from "./build-desktop-artifact.ts";
 import { assertLinuxArm64PageCompatibility } from "./lib/linux-arm64-sea.ts";
+import { requireReleaseVersion } from "./lib/release-version.ts";
 import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-packages.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
@@ -87,6 +88,8 @@ export class CliArchiveInputMissingError extends Schema.TaggedError<CliArchiveIn
     return `Missing ${this.inputPath}. ${this.hint}`;
   }
 }
+
+const THIRD_PARTY_NOTICES_FILE = "THIRD_PARTY_NOTICES.md";
 
 export function cliArchivePlatformKey(platform: BuildPlatform, arch: BuildArch): string {
   return `${platform === "win" ? "win32" : "linux"}-${arch}`;
@@ -350,6 +353,11 @@ export const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
 
   yield* Effect.log(`[cli-archive] Staging ${stem}...`);
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
+  // T3 Code's MIT license requires its notice in every copy.
+  yield* fs.copyFile(
+    path.join(repoRoot, THIRD_PARTY_NOTICES_FILE),
+    path.join(contentDir, THIRD_PARTY_NOTICES_FILE),
+  );
   yield* stageRuntimeExternals({
     repoRoot,
     stageDir: contentDir,
@@ -452,8 +460,10 @@ const command = Command.make(
   (input) =>
     Effect.gen(function* () {
       const repoRoot = yield* RepoRoot;
-      const version = Option.getOrElse(input.version, () =>
-        resolveTaggedSourceVersion(repoRoot, serverPackageJson.version),
+      const version = yield* requireReleaseVersion(
+        Option.getOrElse(input.version, () =>
+          resolveTaggedSourceVersion(repoRoot, serverPackageJson.version),
+        ),
       );
       const hostArch = yield* HostProcess.Architecture;
       const platform = Option.isSome(input.platform)
