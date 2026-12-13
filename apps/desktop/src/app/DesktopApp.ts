@@ -220,6 +220,10 @@ const attachToHomeOwner = Effect.fn("desktop.attachToHomeOwner")(function* (
   yield* (yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth).useBearerToken(
     token.value,
   );
+  // WSL backends pick their port after the primary's, so the exposure state needs the real port.
+  yield* (yield* DesktopServerExposure.DesktopServerExposure).configureFromSettings({
+    port: owner.port,
+  });
   const primary = yield* (yield* DesktopBackendPool.DesktopBackendPool).attachPrimary(server);
   yield* logBootstrapInfo("bootstrap attached to the server owning the Ciel home", { owner });
   // The spawned backend's config installs the CLI shim; an attached server has no such config.
@@ -268,7 +272,7 @@ const startLocalBackend = Effect.gen(function* () {
     !(settings.wslOnly && settings.wslBackendEnabled) &&
     !(yield* DesktopHomeOwner.awaitHomeOwnershipRelease())
   ) {
-    const owner = yield* DesktopHomeOwner.readLiveHomeOwner();
+    const owner = yield* DesktopAttachedServer.awaitLiveHomeOwner;
     if (Option.isSome(owner) && (yield* attachToHomeOwner(owner.value))) {
       return true;
     }
