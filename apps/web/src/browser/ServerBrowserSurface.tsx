@@ -340,7 +340,7 @@ export function ServerBrowserSurface(props: {
     [pdfUrl, send],
   );
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes the canvas container's size, sends resizes to the stream and grows the frame cap
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- observes the canvas container's size and screen density, sends resizes to the stream and grows the frame cap
   useEffect(() => {
     const element = canvasRef.current?.parentElement;
     if (!element) return;
@@ -353,18 +353,17 @@ export function ServerBrowserSurface(props: {
       const ratio = window.devicePixelRatio || 1;
       const width = Math.round(size.width * ratio);
       const height = Math.round(size.height * ratio);
-      setCap((current) =>
-        current !== null &&
-        current.width >= width &&
-        current.height >= height &&
-        current.ratio === ratio
-          ? current
+      setCap((current) => {
+        // A new screen density resets the cap, so a lower one stops streaming extra pixels.
+        const kept = current?.ratio === ratio ? current : null;
+        return kept !== null && kept.width >= width && kept.height >= height
+          ? kept
           : {
-              width: Math.max(width, current?.width ?? 0),
-              height: Math.max(height, current?.height ?? 0),
+              width: Math.max(width, kept?.width ?? 0),
+              height: Math.max(height, kept?.height ?? 0),
               ratio,
-            },
-      );
+            };
+      });
     };
     const measure = () => {
       timer = null;
@@ -383,8 +382,21 @@ export function ServerBrowserSurface(props: {
       if (timer !== null) return;
       timer = setTimeout(measure, sizeRef.current === null ? 0 : RESIZE_THROTTLE_MS);
     });
+    // Moving to another screen can change its density without resizing the panel.
+    let stopWatchingRatio = () => {};
+    const watchRatio = () => {
+      const query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      const changed = () => {
+        growCap();
+        watchRatio();
+      };
+      query.addEventListener("change", changed, { once: true });
+      stopWatchingRatio = () => query.removeEventListener("change", changed);
+    };
+    watchRatio();
     return () => {
       stopObserving();
+      stopWatchingRatio();
       if (timer !== null) clearTimeout(timer);
       if (capTimer !== null) clearTimeout(capTimer);
     };

@@ -118,6 +118,8 @@ const SCREENCAST_MOTION_MIN_SCALE = 0.5;
 /** A settled page streams lossless frames unless one is larger than this. */
 const SCREENCAST_STILL_PNG_MAX_BYTES = 1.5 * 1024 * 1024;
 const SCREENCAST_STILL_JPEG_QUALITY = 92;
+/** The PNG signature, base64-encoded, as screencast frames arrive. */
+const PNG_BASE64_SIGNATURE = "iVBORw0KGgo";
 /** How long a capture's screencast frame may take, a lossless 2x one included, before a full still replaces it. */
 const SCREENCAST_PAINT_WAIT_MS = 600;
 const HOST_RECONNECT_DELAY = "1 second";
@@ -3490,10 +3492,12 @@ const make = Effect.gen(function* () {
     const quality = Math.min(100, Math.max(1, Math.round(input.quality)));
     // Scrolling never streams below 1 device pixel per CSS pixel of the viewer's screen.
     const motionScale = Math.max(SCREENCAST_MOTION_MIN_SCALE, 1 / input.ratio);
-    const frameWaiters = new Set<() => void>();
+    const frameWaiters = new Set<(framed: true) => void>();
     let nextAckAt = 0;
     // `still` is a settled page: lossless frames until it moves again.
     let mode: "live" | "motion" | "still" = "live";
+    // Counts mode changes, so a capture that finishes after one is dropped.
+    let generation = 0;
     let stillFormat: "png" | "jpeg" = "png";
     const recentFrames: Array<number> = [];
     let screencastParams = Promise.resolve();
@@ -3508,6 +3512,7 @@ const make = Effect.gen(function* () {
           } as const);
     const startScreencast = (next: typeof mode) => {
       mode = next;
+      generation += 1;
       const scale = next === "motion" ? motionScale : 1;
       const params = {
         ...encoding(next),
@@ -3608,6 +3613,7 @@ const make = Effect.gen(function* () {
         }
       }).catch(() => null);
     const pushStill = async (): Promise<void> => {
+      const started = generation;
       const still = mode === "still";
       const data = await withStillTimeout(() =>
         ServerBrowserPage.captureViewport(
@@ -3615,36 +3621,34 @@ const make = Effect.gen(function* () {
           still ? { ...encoding("still"), optimizeForSpeed: true } : { format: "jpeg", quality },
         ),
       );
-      if (!data) return;
-      const bytes = Buffer.from(data, "base64");
-      if (still && stillFormat === "png" && bytes.byteLength > SCREENCAST_STILL_PNG_MAX_BYTES) {
+      if (!data || generation !== started) return;
+      if (still && stillFormat === "png" && data.length * 0.75 > SCREENCAST_STILL_PNG_MAX_BYTES) {
         stillFormat = "jpeg";
         await startScreencast("still");
         return pushStill();
       }
-      viewer.push({ _tag: "frame", data: bytes, ack: Effect.void });
+      viewer.push({ _tag: "frame", data: Buffer.from(data, "base64"), ack: Effect.void });
     };
+    /** Resolves on the next frame in the current mode's format. */
+    const nextFrame = () => new Promise<true>((resolve) => frameWaiters.add(resolve));
+    const frameWithin = (framed: Promise<true>, ms: number) =>
+      Promise.race([framed, sleepUntil(Date.now() + ms).then(() => false as const)]);
     // Any capture makes the screencast send a frame, sized for this viewer and in its format, so the
     // cheapest one stands in for a full still. A clipped capture would shrink that frame to the clip.
     // A full capture is the fallback when no frame arrives.
     const refreshFrame = async () => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      let waiter = () => {};
-      const arrived = new Promise<boolean>((resolve) => {
-        waiter = () => resolve(true);
-        timer = setTimeout(() => resolve(false), SCREENCAST_PAINT_WAIT_MS);
+      const framed = nextFrame();
+      let triggeredAt = 0;
+      await withStillTimeout(() => {
+        triggeredAt = Date.now();
+        return session.send("Page.captureScreenshot", { format: "jpeg", quality: 1 });
       });
-      frameWaiters.add(waiter);
-      await withStillTimeout(() =>
-        session.send("Page.captureScreenshot", { format: "jpeg", quality: 1 }),
-      );
-      const framed = await arrived;
-      clearTimeout(timer);
-      frameWaiters.delete(waiter);
-      if (!framed) await pushStill();
+      const wait = (triggeredAt || Date.now()) + SCREENCAST_PAINT_WAIT_MS - Date.now();
+      if (!(await frameWithin(framed, wait))) await pushStill();
     };
+    // Starting at scroll size skips a restart once the scroll's frames pile up.
     const leaveStill = () => {
-      if (mode === "still") void startScreencast("live");
+      if (mode === "still") void startScreencast(motionScale < 1 ? "motion" : "live");
     };
     const nextAckSlot = () => {
       const now = Date.now();
@@ -3657,13 +3661,22 @@ const make = Effect.gen(function* () {
     };
     let settleTimer: ReturnType<typeof setTimeout> | null = null;
     // Settling also replaces a final frame Chromium may have dropped during a burst.
+    const settle = () => {
+      settleTimer = null;
+      // Frames that stall on a slow link mid-scroll are not a settled page.
+      if (Date.now() - viewer.scrolledAt < SCREENCAST_SETTLE_MS) return armSettle();
+      recentFrames.length = 0;
+      // A desktop tab's viewers and recording share one native screencast, so it stays JPEG.
+      if (tab.desktop) {
+        if (mode === "motion") void startScreencast("live").then(refreshFrame);
+        return;
+      }
+      // Capturing right after the restart lets Chromium paint once for both.
+      if (mode !== "still") void startScreencast("still").then(refreshFrame);
+    };
     const armSettle = () => {
       if (settleTimer !== null) clearTimeout(settleTimer);
-      settleTimer = setTimeout(() => {
-        settleTimer = null;
-        recentFrames.length = 0;
-        if (mode !== "still") void startScreencast("still").then(refreshFrame);
-      }, SCREENCAST_SETTLE_MS);
+      settleTimer = setTimeout(settle, SCREENCAST_SETTLE_MS);
     };
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
@@ -3673,20 +3686,23 @@ const make = Effect.gen(function* () {
     let screencastStarted = false;
     session.on("Page.screencastFrame", (frame) => {
       screencastStarted = true;
-      for (const waiter of frameWaiters) waiter();
       const ack = () =>
         session.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(constVoid);
-      const data = Buffer.from(frame.data, "base64");
-      if (
-        mode === "still" &&
-        stillFormat === "png" &&
-        data.byteLength > SCREENCAST_STILL_PNG_MAX_BYTES
-      ) {
+      const png = frame.data.startsWith(PNG_BASE64_SIGNATURE);
+      if (png && frame.data.length * 0.75 > SCREENCAST_STILL_PNG_MAX_BYTES) {
         stillFormat = "jpeg";
         void ack();
-        void startScreencast("still").then(refreshFrame);
+        if (mode === "still") void startScreencast("still").then(refreshFrame);
         return;
       }
+      // A frame from the stream a restart is replacing would overwrite the new mode's frames.
+      if (png !== (mode === "still" && stillFormat === "png")) {
+        void ack();
+        return;
+      }
+      for (const resolve of frameWaiters) resolve(true);
+      frameWaiters.clear();
+      const data = Buffer.from(frame.data, "base64");
       const arrivedAt = Date.now();
       recentFrames.push(arrivedAt);
       while (recentFrames[0]! < arrivedAt - SCREENCAST_MOTION_WINDOW_MS) recentFrames.shift();

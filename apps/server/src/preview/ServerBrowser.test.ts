@@ -1603,6 +1603,11 @@ const screenshots = (session: ReturnType<typeof screencastSession>) =>
 const flushViewer = Effect.promise(async () => {
   for (let turn = 0; turn < 20; turn++) await vi.advanceTimersByTimeAsync(0);
 });
+const pngFrame = (bytes = 16) =>
+  Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.alloc(bytes),
+  ]).toString("base64");
 const emitFrame = (
   session: ReturnType<typeof screencastSession>,
   sessionId: number,
@@ -1613,7 +1618,8 @@ it.effect("a settled page streams lossless frames from a cheap capture's screenc
   Effect.scoped(
     Effect.gen(function* () {
       const { browser, tabId } = yield* openStreamedTab;
-      yield* browser.attachViewer({ ...viewerInput(tabId, true), ratio: 1 });
+      const viewer = yield* browser.attachViewer({ ...viewerInput(tabId, true), ratio: 1 });
+      const output = viewer.output as Queue.Queue<ServerBrowser.ServerBrowserViewerOutput>;
       const session = screencastSession();
       expect(screencastStarts(session).at(-1)).toMatchObject({ format: "jpeg", quality: 70 });
       emitFrame(session, 1);
@@ -1627,10 +1633,19 @@ it.effect("a settled page streams lossless frames from a cheap capture's screenc
       });
       expect(screenshots(session).at(-1)).toEqual({ format: "jpeg", quality: 1 });
       const captures = screenshots(session).length;
-      // The capture's screencast frame arrives, so no full still follows.
+      yield* Queue.clear(output);
+      // A late frame from the JPEG stream is dropped rather than covering the lossless one.
       emitFrame(session, 2);
+      expect(session.send).toHaveBeenCalledWith("Page.screencastFrameAck", { sessionId: 2 });
+      // The capture's screencast frame arrives, so no full still follows.
+      emitFrame(session, 3, pngFrame());
       yield* Effect.promise(() => vi.advanceTimersByTimeAsync(600));
       expect(screenshots(session)).toHaveLength(captures);
+      expect(
+        (yield* Queue.clear(output)).flatMap((item) =>
+          item._tag === "frame" ? [item.data[0]] : [],
+        ),
+      ).toEqual([0x89]);
     }),
   ).pipe(Effect.provide(layer)),
 );
@@ -1662,9 +1677,10 @@ it.effect("an oversized lossless frame is dropped for a sharp JPEG one", () =>
       const session = screencastSession();
       emitFrame(session, 1);
       yield* Effect.promise(() => vi.advanceTimersByTimeAsync(200));
+      yield* flushViewer;
       const output = viewer.output as Queue.Queue<ServerBrowser.ServerBrowserViewerOutput>;
       yield* Queue.clear(output);
-      emitFrame(session, 2, Buffer.alloc(2 * 1024 * 1024).toString("base64"));
+      emitFrame(session, 2, pngFrame(2 * 1024 * 1024));
       yield* Effect.promise(() => vi.advanceTimersByTimeAsync(0));
       expect(screencastStarts(session).at(-1)).toMatchObject({ format: "jpeg", quality: 92 });
       expect(session.send).toHaveBeenCalledWith("Page.screencastFrameAck", { sessionId: 2 });

@@ -158,7 +158,15 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
         Effect.flatMap((output) => {
           switch (output._tag) {
             case "frame": {
-              if (canSend()) return sendFrame(output);
+              if (canSend()) {
+                // A frame that waited while the socket was busy is older than this one.
+                const superseded = pending;
+                pending = null;
+                return Effect.andThen(
+                  superseded ? Effect.forkScoped(superseded.ack) : Effect.void,
+                  sendFrame(output),
+                );
+              }
               const superseded = pending;
               pending = output;
               // Never sent, but Chromium still waits for its ack.
