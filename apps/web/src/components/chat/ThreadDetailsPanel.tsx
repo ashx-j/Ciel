@@ -183,7 +183,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
       }}
     >
       {(density) => {
-        // Section flags follow the rows that will render, so no empty section steals the divider rule.
+        // Section flags follow the rows that will render, so no empty bubble shows.
         const show = {
           environment: density === "full" && visible.environment,
           openIn: density !== "essential" && visible.openIn && props.showOpenInPicker,
@@ -202,12 +202,11 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
-            <div className="group/details-items">
+            <div className="group/details-items flex flex-col gap-2">
               {show.environment || show.openIn || show.scripts ? (
                 <ThreadDetailsSection
                   headingId="thread-details-workspace-heading"
                   title={gt("Workspace")}
-                  separated={false}
                   showHeading={false}
                 >
                   <div className="flex flex-col">
@@ -260,7 +259,6 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                   headingId="thread-details-version-control-heading"
                   title={gt("Version Control")}
                   showHeading={false}
-                  separated={density === "full"}
                 >
                   <div className="flex flex-col">
                     {show.branch ? (
@@ -333,7 +331,10 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
               ) : null}
 
               {/* Shown only when no section above has content, so an emptied card can be refilled. */}
-              <div className="p-2 group-has-[>section>:last-child:not(:empty)]/details-items:hidden">
+              <div
+                data-section-card
+                className="dropdown-glass rounded-2xl p-2 group-has-[>section>:last-child:not(:empty)]/details-items:hidden"
+              >
                 <ThreadDetailsControl
                   size="xs"
                   variant="ghost"
