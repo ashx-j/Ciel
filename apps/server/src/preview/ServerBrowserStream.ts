@@ -32,12 +32,15 @@ const TAB_GONE_CODE = 4404;
 
 const DEFAULT_QUALITY = 70;
 const MAX_SOCKET_BUFFER_BYTES = 8 * 1024 * 1024;
+const MAX_FRAMES_IN_FLIGHT = 2;
 const textDecoder = new TextDecoder();
 
-const intParam = (params: URLSearchParams, name: string, fallback: number, max: number) => {
+const numberParam = (params: URLSearchParams, name: string, fallback: number, max: number) => {
   const value = Number(params.get(name));
-  return Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), max) : fallback;
+  return Number.isFinite(value) && value > 0 ? Math.min(value, max) : fallback;
 };
+const intParam = (params: URLSearchParams, name: string, fallback: number, max: number) =>
+  Math.round(numberParam(params, name, fallback, max));
 
 type Frame = Extract<ServerBrowser.ServerBrowserViewerOutput, { readonly _tag: "frame" }>;
 
@@ -91,6 +94,8 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           maxWidth: intParam(params, "maxWidth", 1280, 7680),
           maxHeight: intParam(params, "maxHeight", 800, 4320),
           quality: intParam(params, "quality", DEFAULT_QUALITY, 100),
+          // Older clients send no ratio; 2 keeps their scroll frames at half size.
+          ratio: numberParam(params, "ratio", 2, 8),
         })
         .pipe(
           Effect.map((viewer) => ({ _tag: "attached" as const, viewer })),
@@ -126,12 +131,14 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
         return HttpServerResponse.empty();
       }
       const viewer = attached.viewer;
-      // `write` returns once the frame is queued, so Chromium's ack for each
-      // frame waits for the viewer's `ack` message instead. Only one frame
-      // is on the wire and only the newest waits behind it, so replies never
-      // queue behind stale images on a slow link.
-      let inFlight: Effect.Effect<void> | null = null;
+      // Chromium's ack for each frame waits for the viewer's `ack`, since `write` returns once queued.
+      // A second frame goes out only once the socket has flushed, so replies never queue behind
+      // stale images on a slow link. Only the newest frame waits.
+      const inFlight: Array<Effect.Effect<void>> = [];
       let pending: Frame | null = null;
+      const canSend = () =>
+        inFlight.length === 0 ||
+        (inFlight.length < MAX_FRAMES_IN_FLIGHT && transport.writableLength === 0);
       const disconnectSlowViewer = Effect.sync(() => transport.destroy()).pipe(
         Effect.andThen(Effect.interrupt),
       );
@@ -144,14 +151,14 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           return writer.write(data);
         });
       const sendFrame = (frame: Frame) => {
-        inFlight = frame.ack;
+        inFlight.push(frame.ack);
         return write(frame.data);
       };
       const sendOutput = Queue.take(viewer.output).pipe(
         Effect.flatMap((output) => {
           switch (output._tag) {
             case "frame": {
-              if (inFlight === null) return sendFrame(output);
+              if (canSend()) return sendFrame(output);
               const superseded = pending;
               pending = output;
               // Never sent, but Chromium still waits for its ack.
@@ -189,10 +196,9 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           return yield* canOperate
             ? viewer.input(message).pipe(Effect.forkScoped, Effect.asVoid)
             : Effect.void;
-        const ack = inFlight;
-        const next = pending;
-        inFlight = null;
-        pending = null;
+        const ack = inFlight.shift();
+        const next = pending !== null && canSend() ? pending : null;
+        if (next) pending = null;
         // Forked: Chromium acks are paced and must not hold up input.
         return yield* Effect.andThen(
           ack ? Effect.forkScoped(ack) : Effect.void,

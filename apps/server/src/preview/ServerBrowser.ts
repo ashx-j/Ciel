@@ -1,5 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off globalDate:off globalTimers:off - Playwright callbacks run outside the Effect runtime.
-// Screencasts ignore emulated device scale; real 2x keeps captures sharp.
+// Screencasts ignore emulated device scale, so Chrome launches at the render scale setting.
 // --disable-gpu uses cheaper software compositing while preserving SwiftShader WebGL.
 import {
   BrowserProfile,
@@ -7,6 +7,7 @@ import {
   BUILT_IN_BROWSER_PROFILES,
   DEFAULT_BROWSER_PROFILE_ID,
   DEFAULT_BROWSER_RECORDING_FRAME_RATE,
+  DEFAULT_PREVIEW_RENDER_SCALE,
   FILL_PREVIEW_VIEWPORT,
   findBrowserProfile,
   INCOGNITO_BROWSER_PROFILE_ID,
@@ -87,6 +88,7 @@ import { PENDING_ATTACHMENT_THREAD_SEGMENT } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { resolveRootCliCommand } from "../cli/invocation.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as PreviewAutomationBroker from "../mcp/PreviewAutomationBroker.ts";
 import * as DesktopBrowserChannel from "./DesktopBrowserChannel.ts";
 import * as PreviewAgentActivity from "./PreviewAgentActivity.ts";
@@ -105,13 +107,19 @@ const SavedProfilesJson = Schema.fromJsonString(
 );
 const decodeSavedProfiles = Schema.decodeUnknownEffect(SavedProfilesJson);
 const encodeSavedProfiles = Schema.encodeSync(SavedProfilesJson);
-const RENDER_SCALE = 2;
-// Chromium allows three unacked frames, so 100 ms pacing caps viewers near 30 fps.
-const SCREENCAST_ACK_PACE_MS = 100;
+// Acks go out evenly at these spacings, so Chromium sends frames evenly instead of in bursts.
+const SCREENCAST_FRAME_MS = 1000 / 30;
+const SCREENCAST_SCROLL_FRAME_MS = 1000 / 60;
 const SCREENCAST_SETTLE_MS = 200;
 const SCREENCAST_MOTION_FRAMES = 4;
 const SCREENCAST_MOTION_WINDOW_MS = 300;
 const SCREENCAST_MOTION_QUALITY = 50;
+const SCREENCAST_MOTION_MIN_SCALE = 0.5;
+/** A settled page streams lossless frames unless one is larger than this. */
+const SCREENCAST_STILL_PNG_MAX_BYTES = 1.5 * 1024 * 1024;
+const SCREENCAST_STILL_JPEG_QUALITY = 92;
+/** How long a capture's screencast frame may take, a lossless 2x one included, before a full still replaces it. */
+const SCREENCAST_PAINT_WAIT_MS = 600;
 const HOST_RECONNECT_DELAY = "1 second";
 const DESKTOP_ATTACH_TIMEOUT = "10 seconds";
 // A viewer still is best-effort; a capture Chromium never answers must not hold the capture lock.
@@ -378,6 +386,8 @@ export class ServerBrowser extends Context.Service<
       readonly maxWidth: number;
       readonly maxHeight: number;
       readonly quality: number;
+      /** The viewer's device pixels per CSS pixel. */
+      readonly ratio: number;
       readonly canOperate: boolean;
     }) => Effect.Effect<
       ServerBrowserViewer,
@@ -705,6 +715,16 @@ const make = Effect.gen(function* () {
   const serveCommand = yield* PreviewBrowserHost.resolveServeCommand(config);
   const agentScope = yield* AgentScope;
   const launchersDir = NodePath.join(config.stateDir, "server-browser", "launchers");
+  const serverSettings = yield* ServerSettingsService;
+  // Read once, so every browser this server launches and every tab in it share one scale.
+  let renderScaleRead: Promise<number> | undefined;
+  const renderScale = () =>
+    (renderScaleRead ??= runPromise(
+      serverSettings.getSettings.pipe(
+        Effect.map((settings) => settings.previewRenderScale),
+        Effect.orElseSucceed(() => DEFAULT_PREVIEW_RENDER_SCALE),
+      ),
+    ));
 
   const tabs = new Map<string, ServerTab>();
   const pendingTabs = new Map<
@@ -721,6 +741,7 @@ const make = Effect.gen(function* () {
   const contexts = new ServerBrowserContexts({
     profilesDir: NodePath.join(config.stateDir, "server-browser", "profiles"),
     idleBrowserMs: 5 * 60_000,
+    renderScale,
     executable: () => runPromise(previewBrowser.executable),
     chrome: { version: PreviewBrowser.VERSION, platform: host.platform },
     // An agent scope keeps Chrome out of the server's memory protection and OOM score.
@@ -1027,7 +1048,7 @@ const make = Effect.gen(function* () {
     await tab.cdp.send("Emulation.setDeviceMetricsOverride", {
       width: layout.width,
       height: layout.height,
-      deviceScaleFactor: RENDER_SCALE * tab.zoomFactor,
+      deviceScaleFactor: (await renderScale()) * tab.zoomFactor,
       mobile: false,
     });
   };
@@ -3022,7 +3043,7 @@ const make = Effect.gen(function* () {
         const snapshotInput = input as PreviewAutomationSnapshotInput | undefined;
         const rendering = {
           ...tab,
-          renderScale: tab.desktop ? "display" : RENDER_SCALE,
+          renderScale: tab.desktop ? "display" : await renderScale(),
           fullScreenshot: snapshotInput?.fullScreenshot,
         } as const;
         const snapshot = await withScreencastsPaused(tab, () =>
@@ -3467,26 +3488,38 @@ const make = Effect.gen(function* () {
         ),
     );
     const quality = Math.min(100, Math.max(1, Math.round(input.quality)));
-    // Chromium may drop the final frame during a burst; send a still when it settles.
-    let framesInFlight = 0;
-    let mayHaveDropped = false;
-    let motion = false;
+    // Scrolling never streams below 1 device pixel per CSS pixel of the viewer's screen.
+    const motionScale = Math.max(SCREENCAST_MOTION_MIN_SCALE, 1 / input.ratio);
+    const frameWaiters = new Set<() => void>();
+    let nextAckAt = 0;
+    // `still` is a settled page: lossless frames until it moves again.
+    let mode: "live" | "motion" | "still" = "live";
+    let stillFormat: "png" | "jpeg" = "png";
     const recentFrames: Array<number> = [];
     let screencastParams = Promise.resolve();
-    let screencastScale = 1;
-    const startScreencast = (scale: number) => {
-      screencastScale = scale;
+    const encoding = (next: typeof mode) =>
+      next === "still"
+        ? stillFormat === "png"
+          ? ({ format: "png" } as const)
+          : ({ format: "jpeg", quality: Math.max(quality, SCREENCAST_STILL_JPEG_QUALITY) } as const)
+        : ({
+            format: "jpeg",
+            quality: next === "motion" ? Math.min(quality, SCREENCAST_MOTION_QUALITY) : quality,
+          } as const);
+    const startScreencast = (next: typeof mode) => {
+      mode = next;
+      const scale = next === "motion" ? motionScale : 1;
+      const params = {
+        ...encoding(next),
+        maxWidth: Math.max(1, Math.round(input.maxWidth * scale)),
+        maxHeight: Math.max(1, Math.round(input.maxHeight * scale)),
+        // Chromium holds the newest paint while frames wait for acks, so the last one still arrives.
+        sendLastFrame: true,
+      };
       screencastParams = screencastParams.then(async () => {
         if (tab.capturing > 0) return;
         await session.send("Page.stopScreencast").catch(constVoid);
-        await session
-          .send("Page.startScreencast", {
-            format: "jpeg",
-            quality: screencastScale < 1 ? Math.min(quality, SCREENCAST_MOTION_QUALITY) : quality,
-            maxWidth: Math.max(1, Math.round(input.maxWidth * screencastScale)),
-            maxHeight: Math.max(1, Math.round(input.maxHeight * screencastScale)),
-          })
-          .catch(constVoid);
+        await session.send("Page.startScreencast", params).catch(constVoid);
       });
       return screencastParams;
     };
@@ -3536,7 +3569,7 @@ const make = Effect.gen(function* () {
         );
         return screencastParams;
       },
-      resume: () => startScreencast(screencastScale),
+      resume: () => startScreencast(mode),
       scrolledAt: 0,
       requestedSize: null,
     };
@@ -3560,12 +3593,12 @@ const make = Effect.gen(function* () {
     }
     broadcastControl(tab);
     pushFileChooser(tab);
-    const pushStill = async () => {
-      const data = await withCaptureLock(tab, async () => {
+    const withStillTimeout = <A>(capture: () => Promise<A>) =>
+      withCaptureLock(tab, async () => {
         let timer: ReturnType<typeof setTimeout> | undefined;
         try {
           return await Promise.race([
-            ServerBrowserPage.captureViewport(session, { format: "jpeg", quality }),
+            capture(),
             new Promise<null>((resolve) => {
               timer = setTimeout(() => resolve(null), VIEWER_STILL_TIMEOUT_MS);
             }),
@@ -3574,9 +3607,64 @@ const make = Effect.gen(function* () {
           clearTimeout(timer);
         }
       }).catch(() => null);
-      if (data) viewer.push({ _tag: "frame", data: Buffer.from(data, "base64"), ack: Effect.void });
+    const pushStill = async (): Promise<void> => {
+      const still = mode === "still";
+      const data = await withStillTimeout(() =>
+        ServerBrowserPage.captureViewport(
+          session,
+          still ? { ...encoding("still"), optimizeForSpeed: true } : { format: "jpeg", quality },
+        ),
+      );
+      if (!data) return;
+      const bytes = Buffer.from(data, "base64");
+      if (still && stillFormat === "png" && bytes.byteLength > SCREENCAST_STILL_PNG_MAX_BYTES) {
+        stillFormat = "jpeg";
+        await startScreencast("still");
+        return pushStill();
+      }
+      viewer.push({ _tag: "frame", data: bytes, ack: Effect.void });
+    };
+    // Any capture makes the screencast send a frame, sized for this viewer and in its format, so the
+    // cheapest one stands in for a full still. A clipped capture would shrink that frame to the clip.
+    // A full capture is the fallback when no frame arrives.
+    const refreshFrame = async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let waiter = () => {};
+      const arrived = new Promise<boolean>((resolve) => {
+        waiter = () => resolve(true);
+        timer = setTimeout(() => resolve(false), SCREENCAST_PAINT_WAIT_MS);
+      });
+      frameWaiters.add(waiter);
+      await withStillTimeout(() =>
+        session.send("Page.captureScreenshot", { format: "jpeg", quality: 1 }),
+      );
+      const framed = await arrived;
+      clearTimeout(timer);
+      frameWaiters.delete(waiter);
+      if (!framed) await pushStill();
+    };
+    const leaveStill = () => {
+      if (mode === "still") void startScreencast("live");
+    };
+    const nextAckSlot = () => {
+      const now = Date.now();
+      const spacing =
+        now - viewer.scrolledAt < SCREENCAST_MOTION_WINDOW_MS
+          ? SCREENCAST_SCROLL_FRAME_MS
+          : SCREENCAST_FRAME_MS;
+      nextAckAt = Math.max(now, nextAckAt + spacing);
+      return nextAckAt;
     };
     let settleTimer: ReturnType<typeof setTimeout> | null = null;
+    // Settling also replaces a final frame Chromium may have dropped during a burst.
+    const armSettle = () => {
+      if (settleTimer !== null) clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => {
+        settleTimer = null;
+        recentFrames.length = 0;
+        if (mode !== "still") void startScreencast("still").then(refreshFrame);
+      }, SCREENCAST_SETTLE_MS);
+    };
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         if (settleTimer !== null) clearTimeout(settleTimer);
@@ -3585,53 +3673,51 @@ const make = Effect.gen(function* () {
     let screencastStarted = false;
     session.on("Page.screencastFrame", (frame) => {
       screencastStarted = true;
-      if (framesInFlight > 0) mayHaveDropped = true;
-      framesInFlight += 1;
+      for (const waiter of frameWaiters) waiter();
+      const ack = () =>
+        session.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(constVoid);
+      const data = Buffer.from(frame.data, "base64");
+      if (
+        mode === "still" &&
+        stillFormat === "png" &&
+        data.byteLength > SCREENCAST_STILL_PNG_MAX_BYTES
+      ) {
+        stillFormat = "jpeg";
+        void ack();
+        void startScreencast("still").then(refreshFrame);
+        return;
+      }
       const arrivedAt = Date.now();
       recentFrames.push(arrivedAt);
       while (recentFrames[0]! < arrivedAt - SCREENCAST_MOTION_WINDOW_MS) recentFrames.shift();
-      if (
-        !motion &&
-        recentFrames.length >= SCREENCAST_MOTION_FRAMES &&
-        arrivedAt - viewer.scrolledAt < SCREENCAST_MOTION_WINDOW_MS
-      ) {
-        motion = true;
-        void startScreencast(0.5);
-      } else if (motion && arrivedAt - viewer.scrolledAt > SCREENCAST_SETTLE_MS) {
-        motion = false;
+      const scrolling = arrivedAt - viewer.scrolledAt < SCREENCAST_MOTION_WINDOW_MS;
+      const next =
+        mode === "motion"
+          ? arrivedAt - viewer.scrolledAt > SCREENCAST_SETTLE_MS
+            ? "live"
+            : mode
+          : recentFrames.length >= SCREENCAST_MOTION_FRAMES
+            ? scrolling && motionScale < 1
+              ? "motion"
+              : "live"
+            : mode;
+      if (next !== mode) {
         recentFrames.length = 0;
-        void startScreencast(1);
+        void startScreencast(next);
       }
-      if (settleTimer !== null) clearTimeout(settleTimer);
-      settleTimer = setTimeout(() => {
-        settleTimer = null;
-        if (!motion && !mayHaveDropped) return;
-        mayHaveDropped = false;
-        if (motion) {
-          motion = false;
-          recentFrames.length = 0;
-          void startScreencast(1);
-        }
-        void pushStill();
-      }, SCREENCAST_SETTLE_MS);
+      armSettle();
       viewer.push({
         _tag: "frame",
-        data: Buffer.from(frame.data, "base64"),
-        ack: Effect.promise(() =>
-          sleepUntil(arrivedAt + SCREENCAST_ACK_PACE_MS).then(() => {
-            framesInFlight -= 1;
-            return session
-              .send("Page.screencastFrameAck", { sessionId: frame.sessionId })
-              .catch(constVoid);
-          }),
-        ),
+        data,
+        ack: Effect.promise(() => sleepUntil(nextAckSlot()).then(ack)),
       });
     });
     void broadcastViewport(tab).catch(constVoid);
-    yield* Effect.promise(() => startScreencast(1));
+    yield* Effect.promise(() => startScreencast("live"));
     // An idle page does not repaint for a new screencast, so the viewer
-    // starts from a still unless a live frame beat it.
-    if (!screencastStarted) yield* Effect.forkScoped(Effect.promise(pushStill));
+    // starts from a refreshed frame unless a live one beat it.
+    if (!screencastStarted)
+      yield* Effect.forkScoped(Effect.promise(() => refreshFrame().then(armSettle)));
     return {
       output,
       input: (raw: unknown) =>
@@ -3679,6 +3765,8 @@ const make = Effect.gen(function* () {
                   dispatch,
                 );
               } else if (message.type === "wheel") {
+                // A scroll repaints every frame; waiting for the burst would send lossless ones first.
+                leaveStill();
                 // A reversal stays separate so scrolling clamped at an edge behaves as if unmerged.
                 await tab.control.humanLatest(
                   viewer.id,

@@ -57,6 +57,7 @@ export interface ServerBrowserHandle {
 }
 
 const RESIZE_THROTTLE_MS = 150;
+const WHEEL_GESTURE_GAP_MS = 100;
 // Reuse nearby probes when a slow link would return the tap's answer after it ends.
 const PROBE_REUSE_PX = 24;
 const PROBE_REUSE_MS = 10_000;
@@ -213,6 +214,7 @@ export function ServerBrowserSurface(props: {
   const [hostSetup, setHostSetup] = useState<PreviewStreamHostSetup | null>(null);
   const pendingMoveRef = useRef<MouseInput | null>(null);
   const pendingWheelRef = useRef<WheelInput | null>(null);
+  const lastWheelAtRef = useRef(0);
   const inputFrameRef = useRef<number | null>(null);
   const mouseButtonsRef = useRef(0);
   const mouseClicksRef = useRef({ left: 1, middle: 1, right: 1, none: 1 });
@@ -234,7 +236,7 @@ export function ServerBrowserSurface(props: {
   );
   const controlChanged = useEffectEvent((next: PreviewStreamControl | null) => onControl?.(next));
   const popupOpened = useEffectEvent((popupTabId: string) => onPopup?.(popupTabId));
-  const [cap, setCap] = useState<{ width: number; height: number } | null>(null);
+  const [cap, setCap] = useState<{ width: number; height: number; ratio: number } | null>(null);
 
   // Keep clearInput stable: a new identity reconnects the stream.
   const send = (input: PreviewStreamInput) => {
@@ -271,6 +273,10 @@ export function ServerBrowserSurface(props: {
 
   const queueWheel = (point: PagePoint, deltaX: number, deltaY: number, modifiers: number) => {
     const pending = pendingWheelRef.current;
+    const now = performance.now();
+    // The first event of a gesture goes at once; later ones merge into one per animation frame.
+    const startsGesture = pending === null && now - lastWheelAtRef.current > WHEEL_GESTURE_GAP_MS;
+    lastWheelAtRef.current = now;
     pendingWheelRef.current = {
       type: "wheel",
       x: point.x,
@@ -279,7 +285,8 @@ export function ServerBrowserSurface(props: {
       deltaY: (pending?.deltaY ?? 0) + deltaY,
       modifiers,
     };
-    scheduleFlush();
+    if (startsGesture) flushInput();
+    else scheduleFlush();
   };
 
   const pagePoint = (clientX: number, clientY: number, clamp: boolean): PagePoint | null => {
@@ -347,11 +354,15 @@ export function ServerBrowserSurface(props: {
       const width = Math.round(size.width * ratio);
       const height = Math.round(size.height * ratio);
       setCap((current) =>
-        current !== null && current.width >= width && current.height >= height
+        current !== null &&
+        current.width >= width &&
+        current.height >= height &&
+        current.ratio === ratio
           ? current
           : {
               width: Math.max(width, current?.width ?? 0),
               height: Math.max(height, current?.height ?? 0),
+              ratio,
             },
       );
     };
@@ -397,11 +408,11 @@ export function ServerBrowserSurface(props: {
       firstFrame();
     });
     const client = createPreviewStreamClient(
-      { access, threadId, tabId, maxWidth: cap.width, maxHeight: cap.height },
+      { access, threadId, tabId, maxWidth: cap.width, maxHeight: cap.height, ratio: cap.ratio },
       {
-        onFrame: (jpeg) => {
+        onFrame: (frame) => {
           unauthorizedRef.current = 0;
-          painter.paint(jpeg);
+          painter.paint(frame);
         },
         onProbe: (result) => {
           if (controlRef.current?.controller !== "you") return;
