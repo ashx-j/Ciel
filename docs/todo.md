@@ -26,10 +26,6 @@ macOS uses the id as the name of the background service and of the settings doma
 
 Settings → Plugins turns the `ciel_plugins_*` agent tools (`agentTools` in `plugins.json`) on and off. A server without a client, such as a headless one, has no way to do it yet.
 
-## Plugin commands in the desktop menu, tray and global shortcuts
-
-The fork let a plugin command appear in the macOS menu bar and a tray menu, and run from a global shortcut (`desktop` on a command, `apps/desktop/src/ipc/methods/pluginCommands.ts`, `apps/web/src/plugins/desktopPluginCommands.ts`). Ash moved it to its own pull request after the client port. In-app keybindings and the command palette already run plugin commands. The SDK does not offer `desktop` until then.
-
 ## Narrow the Windows test skips
 
 An earlier change made the unit tests pass on Windows without Developer Mode by skipping whole tests that need a symlink or a POSIX fixture. A review found that some of those tests also check things that work on Windows, so Windows runs lose that coverage. Linux runs every test it ran before.

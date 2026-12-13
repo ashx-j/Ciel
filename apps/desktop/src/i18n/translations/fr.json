@@ -84,6 +84,7 @@
   "b37aca07d3c644d9": "Une erreur inconnue s’est produite. Veuillez réessayer plus tard.",
   "c8c23435e780a60c": "Mises à jour indisponibles",
   "aecf7c98b81bef7a": "Les mises à jour automatiques ne sont pas disponibles pour le moment.",
+  "35e74f77abefd86a": "Plugins",
   "835247f842c92bc9": "À propos de {appName}",
   "959e09151d75e25b": "Rechercher des mises à jour...",
   "0c753e71e2dca0d0": "Paramètres...",
@@ -126,6 +127,7 @@
   "202e13f15a3dcd30": "Copier le lien",
   "8af79268f2349f4c": "Copier l’adresse e-mail",
   "a9f9254d458e49fe": "Copier l’image",
+  "b7e479202353996c": "Show {appName}",
   "9c1b20fbc881de5d": "Configuration du bureau",
   "1b14230874f19eb9": "Images"
 }

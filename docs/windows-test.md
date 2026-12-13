@@ -250,7 +250,12 @@ The desktop app runs from the clone in development mode. It starts the web dev s
 37. Expand the turn's work log. The row "Got orchestration capabilities" shows Ciel's logo, not T3's.
 38. Settings > About says "Ciel is an unofficial fork of T3 Code and is not affiliated with T3 Tools Inc.", and no page you open says "T3 Code" except that sentence. A linked environment's revoke button may say "T3 Code · …", the name the server gives link sessions. This test has none.
 39. The taskbar icon and the window icon are Ciel's logo, sharp at the PC's display scaling.
-40. Close the window. Within 10 seconds nothing listens on the server port from step 34. Then stop the dev runner with Ctrl+C and check that the web port is free too.
+40. Copy the folder `packages\plugin-sdk\fixtures\desktop-commands` from the clone to `<S>\desktop-home\userdata\plugins\desktop-commands`. Open Settings > Plugins and turn on "Desktop commands". Within 10 seconds Ciel's icon shows in the notification area, perhaps in the hidden icons behind the ^ arrow, and 2 warning toasts appear: "CmdOrCtrl+Alt+Y is taken", which names Desktop commands' "Ping" as the holder, and "F needs a modifier key".
+41. Right-click the tray icon. The menu lists "Ping", "Ping again", a line, and "Show" with the app's name. Click "Ping": Ciel comes to the front and shows a "Pinged" toast. Then minimize Ciel and left-click the tray icon once. Record what the left click does. Nothing happening is the expected result.
+42. Open Notepad beside Ciel so both show, click into Notepad and press Ctrl+Alt+Y. Ciel shows a "Pinged" toast, and Notepad keeps the focus. Type F in Notepad: the letter appears and Ciel does nothing.
+43. Back in Ciel, reload the window with Ctrl+R. The tray icon stays through the reload, and the 2 toasts from step 40 do not show again. Ctrl+Alt+Y in Notepad still shows "Pinged".
+44. In Settings > Plugins, turn "Desktop commands" off. The tray icon goes away within 5 seconds, and Ctrl+Alt+Y in Notepad no longer makes Ciel show a toast. Turn it on again: the tray icon comes back and no toast from step 40 shows again.
+45. Close the window. Within 10 seconds the tray icon is gone and nothing listens on the server port from step 34. Then stop the dev runner with Ctrl+C and check that the web port is free too.
 
 If you cannot see the screen, take a screenshot after each step and describe it in the report.
 
@@ -258,7 +263,7 @@ If you cannot see the screen, take a screenshot after each step and describe it 
 
 Write the report as your final message:
 
-1. A table of checks 1 to 40 from sections 3, 4 and 5, each with PASS, FAIL or NOT TESTED.
+1. A table of checks 1 to 45 from sections 3, 4 and 5, each with PASS, FAIL or NOT TESTED.
 2. For each FAIL: the exact command, the output, and whether it is a Windows-only problem. Say how you know.
 3. The static check and unit test results from section 2, with failures grouped by cause.
 4. Anything that surprised you: prompts from Windows, slow steps, text that still says "T3 Code" where a user or agent sees it, files left behind outside the scratch folder.

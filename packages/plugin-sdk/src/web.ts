@@ -31,6 +31,30 @@ export interface WebPluginCommand {
   readonly title: string;
   /** Extra words the command palette matches. */
   readonly keywords?: ReadonlyArray<string>;
+  /**
+   * Desktop app only; ignored in a browser. On Windows and Linux, Ciel quits when its last window
+   * closes, and the tray icon and global shortcuts go with it. On macOS they stay.
+   */
+  readonly desktop?: {
+    /**
+     * Lists the command under Plugins in the macOS menu bar. Windows and Linux show no app menu, so
+     * there the tray, a global shortcut or the command palette is the way in.
+     */
+    readonly menu?: boolean;
+    /**
+     * Lists the command in a tray icon's menu, which brings Ciel to the front when picked. The
+     * icon shows only while some command asks for it. The plugin's name joins the title only when
+     * 2 commands share a title.
+     */
+    readonly tray?: boolean;
+    /**
+     * An Electron accelerator, such as `CommandOrControl+Shift+Y`, that runs the command from any
+     * app and leaves Ciel in the background. It needs Ctrl, Alt, Command or Super, except F13 to F24
+     * and media keys. Refused with a notice when another app, another command or SnapShot holds it,
+     * and on Wayland.
+     */
+    readonly globalShortcut?: string;
+  };
   readonly run: () => void | Promise<void>;
 }
 

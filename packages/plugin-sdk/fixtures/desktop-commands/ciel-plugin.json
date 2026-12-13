@@ -1,0 +1,8 @@
+{
+  "id": "desktop-commands",
+  "name": "Desktop commands",
+  "version": "0.1.0",
+  "description": "Test fixture with commands in the desktop tray, the macOS menu and global shortcuts, two of which the desktop app refuses.",
+  "engines": { "ciel": ">=0.1.0" },
+  "web": "./web.js"
+}

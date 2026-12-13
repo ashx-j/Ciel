@@ -82,6 +82,11 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/ui/tooltip"
 import { m } from "../i18n/messages";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { registerCommands, type CommandHandlers } from "../shortcuts/dispatcher";
+import {
+  isDesktopPluginCommand,
+  registerDesktopPluginCommand,
+  releaseDesktopPluginCommands,
+} from "./desktopPluginCommands";
 import { useThreadShell } from "../state/entities";
 import { pluginEnvironment } from "../state/plugins";
 import { PluginActionButton, PluginSidebarSection } from "./PluginContributions";
@@ -530,6 +535,26 @@ function makeWebPluginApi({
         }
         const keybindingCommand = `plugin.${pluginId}.${command.id}` as const;
         const run = () => runReportingFailure(command.title, command.run);
+        // Checked before anything is registered, so a plugin that catches the error is left with
+        // nothing half added.
+        const desktopCommand =
+          command.desktop === undefined
+            ? undefined
+            : {
+                command: keybindingCommand,
+                title: command.title,
+                pluginName: plugin.name,
+                menu: command.desktop.menu === true,
+                ...(command.desktop.tray === true ? { tray: true } : {}),
+                ...(command.desktop.globalShortcut === undefined
+                  ? {}
+                  : { globalShortcut: command.desktop.globalShortcut }),
+              };
+        if (desktopCommand !== undefined && !isDesktopPluginCommand(desktopCommand)) {
+          throw new TypeError(
+            `Command "${command.id}" can't go in the desktop menus: it needs a title of up to 200 characters and a shortcut such as CommandOrControl+Shift+Y.`,
+          );
+        }
         track(
           registerPluginCommand({
             environmentId,
@@ -541,6 +566,9 @@ function makeWebPluginApi({
             run,
           }),
         );
+        if (desktopCommand !== undefined) {
+          track(registerDesktopPluginCommand(desktopCommand, run));
+        }
         const handlers = shortcutHandlers();
         handlers[keybindingCommand] = (event) => {
           event.preventDefault();
@@ -876,6 +904,7 @@ export function createPluginLoader(environmentId: EnvironmentId, navigate: (path
   // Plugins whose failure this loader recorded, so it can clear them however they leave.
   const failed = new Set<string>();
   let stopped = false;
+  let firstRoundStarted = false;
 
   const setFailure = (pluginId: string, message: string | undefined) => {
     if (message === undefined) failed.delete(pluginId);
@@ -989,7 +1018,12 @@ export function createPluginLoader(environmentId: EnvironmentId, navigate: (path
       for (const pluginId of failed) {
         if (!wanted.has(pluginId)) setFailure(pluginId, undefined);
       }
-      return [...wanted.values()].filter((plugin) => !loaded.has(plugin.id)).map(load);
+      const loads = [...wanted.values()].filter((plugin) => !loaded.has(plugin.id)).map(load);
+      if (!firstRoundStarted) {
+        firstRoundStarted = true;
+        void Promise.allSettled(loads).then(releaseDesktopPluginCommands);
+      }
+      return loads;
     },
     stop: () => {
       stopped = true;

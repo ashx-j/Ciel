@@ -119,6 +119,21 @@ which renews a direct DPoP token as the HTTP API does, and aborts both when the 
 It imports `web.js` and serves assets from object URLs, so the packaged desktop app's content
 security policy (`ElectronProtocol.ts`) allows `blob:` for scripts and fonts.
 
+In the desktop app, plugin commands that ask for a menu item, a tray item or a global shortcut cross
+to the main process (`apps/desktop/src/ipc/methods/pluginCommands.ts`) as one list that replaces
+the previous one, and only the main window's page may send it. Since web halves run only from the
+app's own machine, a remote environment's plugin never adds a tray item or a shortcut. The main
+process outlives the page, so a new page holds its list back until its first round of plugin loads
+ends (`desktopPluginCommands.ts`), then sends it even when it is empty; a page with no web plugins
+sends an empty list once (`pluginHost.ts`). A reload keeps the tray icon and shortcuts in between,
+and an unloaded plugin never leaves stale items. Clicks and shortcuts come back through the
+existing menu-action channel as the `plugin.<pluginId>.<commandId>` command, and one that arrives
+before its plugin has registered waits up to 30 seconds in the dispatcher. A shortcut is refused
+when it is taken, held by SnapShot, invalid, has no modifier and would take a typing key, or the
+session is Wayland; the page shows each refusal once, remembered in localStorage across reloads
+and launches. On Windows and Linux, Ciel quits when its last window closes
+(`DesktopLifecycle.ts`), so the tray icon and shortcuts end with it.
+
 Chat rows, the composer and code blocks read plugins from one React context (`PluginUiProvider`),
 not an atom each: with nothing replaced or added, its value is a constant and `PluginReplaceable`
 calls no `pieces`. Each contribution kind has its own version atom, so a banner or `@` item change
