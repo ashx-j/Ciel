@@ -54,7 +54,7 @@ const releaseHttpClient = (order: string[], urls: string[], beforeDownload?: Eff
         ).join("");
         return HttpClientResponse.fromWeb(
           request,
-          new Response(`${hex}  t3-1.1.0-linux-x64.tar.gz\n`),
+          new Response(`${hex}  ciel-1.1.0-linux-x64.tar.gz\n`),
         );
       }
       if (beforeDownload) yield* beforeDownload;
@@ -183,25 +183,28 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
   return { selfUpdate, order, urls, baseDir, preflightProtocols };
 });
 
-it.layer(NodeServices.layer)("server self update without an update channel", (it) => {
-  it.effect.each(["web", "desktop"] as const)("refuses in %s mode before any request", (mode) =>
-    Effect.gen(function* () {
-      const { selfUpdate, order, urls } = yield* makeHarness({ mode });
-      const error = yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip);
-      expect(error.reason).toBe("This build has no update channel, so it cannot update itself.");
-      expect(urls).toEqual([]);
-      expect(order).toEqual([]);
-    }),
-  );
+it.layer(Layer.merge(NodeServices.layer, Layer.succeed(UpdateChannelConfigured, false)))(
+  "server self update without an update channel",
+  (it) => {
+    it.effect.each(["web", "desktop"] as const)("refuses in %s mode before any request", (mode) =>
+      Effect.gen(function* () {
+        const { selfUpdate, order, urls } = yield* makeHarness({ mode });
+        const error = yield* selfUpdate.update({ targetVersion: "1.1.0" }).pipe(Effect.flip);
+        expect(error.reason).toBe("This build has no update channel, so it cannot update itself.");
+        expect(urls).toEqual([]);
+        expect(order).toEqual([]);
+      }),
+    );
 
-  it.effect("refuses to commit a desktop update", () =>
-    Effect.gen(function* () {
-      const { selfUpdate } = yield* makeHarness({ mode: "desktop" });
-      const error = yield* selfUpdate.commitDesktopUpdate("request-1").pipe(Effect.flip);
-      expect(error.reason).toBe("This build has no update channel, so it cannot update itself.");
-    }),
-  );
-});
+    it.effect("refuses to commit a desktop update", () =>
+      Effect.gen(function* () {
+        const { selfUpdate } = yield* makeHarness({ mode: "desktop" });
+        const error = yield* selfUpdate.commitDesktopUpdate("request-1").pipe(Effect.flip);
+        expect(error.reason).toBe("This build has no update channel, so it cannot update itself.");
+      }),
+    );
+  },
+);
 
 const withUpdateChannel = Layer.merge(
   NodeServices.layer,

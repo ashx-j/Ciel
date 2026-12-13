@@ -36,6 +36,18 @@ export const CIEL_UNOFFICIAL_NOTICE =
 export const CIEL_URL_SCHEME = "ciel";
 
 /**
+ * The private GitHub repository whose releases are Ciel's update feed. Every download from it goes
+ * through GitHub's API with the machine's release token.
+ */
+export const CIEL_RELEASE_REPOSITORY = { owner: "ashx-j", repo: "Ciel" } as const;
+
+/**
+ * The secret store entry that holds the machine's read-only token for the release feed, at
+ * `<data folder>/userdata/secrets/release-feed-token.bin`. `ciel release-token set` writes it.
+ */
+export const CIEL_RELEASE_TOKEN_SECRET = "release-feed-token";
+
+/**
  * The identity on the commits Ciel makes itself: author and committer of checkpoints, and committer
  * of stack rebases, which keep each commit's author.
  */

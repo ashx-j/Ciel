@@ -25,6 +25,7 @@ import {
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
+import { releaseFeedAccessErrorOf } from "../ciel/releaseFeed.ts";
 import { UpdateChannelConfigured } from "../ciel/updateChannel.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { windowsPowerShellPath } from "@t3tools/shared/windowsSystem";
@@ -81,9 +82,12 @@ export class PinnedRuntimeInstallError extends Schema.TaggedError<PinnedRuntimeI
   },
 ) {
   override get message(): string {
-    return this.exitCode === undefined
-      ? `Pinned runtime install failed while ${this.step}.`
-      : `Pinned runtime install failed while ${this.step} (exit code ${this.exitCode}).`;
+    const failure =
+      this.exitCode === undefined
+        ? `Pinned runtime install failed while ${this.step}.`
+        : `Pinned runtime install failed while ${this.step} (exit code ${this.exitCode}).`;
+    const access = releaseFeedAccessErrorOf(this.cause);
+    return access === undefined ? failure : `${failure} ${access.message}`;
   }
 }
 

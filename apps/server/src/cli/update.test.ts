@@ -59,22 +59,20 @@ const withUpdateChannel = Layer.merge(
   Layer.succeed(UpdateChannelConfigured, true),
 );
 
-it.effect("authenticates each release page until the requested channel is found", () =>
+it.effect("reads each page of Ciel's releases until the requested channel is found", () =>
   Effect.gen(function* () {
     const pages: string[] = [];
     const httpClient = HttpClient.make((request) => {
       const url = new URL(request.url);
       assert.equal(url.origin, "https://api.github.com");
-      assert.equal(url.pathname, "/repos/pingdotgg/t3code/releases");
+      assert.equal(url.pathname, "/repos/ashx-j/Ciel/releases");
       assert.equal(request.headers.accept, "application/vnd.github+json");
-      assert.equal(request.headers.authorization, "Bearer gh-token");
       const page = url.searchParams.get("page") ?? "";
       pages.push(page);
       const tag_name = page === "1" ? "v1.2.4-preview.20260101.1" : "v1.2.3";
       return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json([{ tag_name }])));
     });
     const version = yield* resolveNewestVersion("stable").pipe(
-      Effect.provideService(HostProcess.Environment, { GH_TOKEN: "gh-token" }),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
     assert.equal(version, "1.2.3");
@@ -130,39 +128,42 @@ it.effect("reads the newest version from the update feed file a mirror publishes
   }),
 );
 
-it.layer(NodeServices.layer)("ciel update without an update channel", (it) => {
-  it.effect("says so and asks no release source", () =>
-    Effect.gen(function* () {
-      const lines = yield* runUpdate({
-        baseDir: "/unused",
-        logsDir: "/unused",
-        databasePath: "/unused",
-        serverRuntimeStatePath: "/unused",
-        channel: undefined,
-        requestedVersion: undefined,
-        allowDowngrade: false,
-        assumeYes: true,
-      }).pipe(
-        Effect.andThen(TestConsole.logLines),
-        Effect.provide(
-          Layer.mergeAll(
-            ManagedPolicy.layerTest(),
-            Layer.mock(BootService.BootService, {}),
-            Layer.mock(ProcessRunner.ProcessRunner, {}),
-            Layer.succeed(
-              HttpClient.HttpClient,
-              HttpClient.make(() => Effect.die("unexpected release lookup")),
+it.layer(Layer.merge(NodeServices.layer, Layer.succeed(UpdateChannelConfigured, false)))(
+  "ciel update without an update channel",
+  (it) => {
+    it.effect("says so and asks no release source", () =>
+      Effect.gen(function* () {
+        const lines = yield* runUpdate({
+          baseDir: "/unused",
+          logsDir: "/unused",
+          databasePath: "/unused",
+          serverRuntimeStatePath: "/unused",
+          channel: undefined,
+          requestedVersion: undefined,
+          allowDowngrade: false,
+          assumeYes: true,
+        }).pipe(
+          Effect.andThen(TestConsole.logLines),
+          Effect.provide(
+            Layer.mergeAll(
+              ManagedPolicy.layerTest(),
+              Layer.mock(BootService.BootService, {}),
+              Layer.mock(ProcessRunner.ProcessRunner, {}),
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make(() => Effect.die("unexpected release lookup")),
+              ),
+              Layer.fresh(TestConsole.layer),
             ),
-            Layer.fresh(TestConsole.layer),
           ),
-        ),
-      );
-      assert.deepStrictEqual(lines, [
-        "This build has no update channel, so ciel update has nothing to install.",
-      ]);
-    }),
-  );
-});
+        );
+        assert.deepStrictEqual(lines, [
+          "This build has no update channel, so ciel update has nothing to install.",
+        ]);
+      }),
+    );
+  },
+);
 
 it.layer(withUpdateChannel)("ciel update under a managed policy", (it) => {
   const runWithPolicy = (
