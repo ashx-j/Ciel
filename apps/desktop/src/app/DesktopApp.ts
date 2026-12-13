@@ -207,7 +207,7 @@ const attachToHomeOwner = Effect.fn("desktop.attachToHomeOwner")(function* (
   owner: DesktopHomeOwner.HomeOwner,
 ) {
   const server = { httpBaseUrl: new URL(owner.origin), pid: owner.pid };
-  const token = yield* DesktopAttachedServer.connect(server).pipe(
+  const token = yield* DesktopAttachedServer.issueSession.pipe(
     Effect.tapError((error) =>
       logBootstrapWarning("bootstrap could not attach to the server owning the Ciel home", {
         owner,
@@ -272,19 +272,21 @@ const startLocalBackend = Effect.gen(function* () {
     !(settings.wslOnly && settings.wslBackendEnabled) &&
     !(yield* DesktopHomeOwner.awaitHomeOwnershipRelease())
   ) {
-    const owner = yield* DesktopAttachedServer.awaitLiveHomeOwner;
-    if (Option.isSome(owner) && (yield* attachToHomeOwner(owner.value))) {
-      return true;
+    const search = yield* DesktopAttachedServer.findHomeServer;
+    if (search._tag === "Quitting") return false;
+    if (search._tag === "Found" && (yield* attachToHomeOwner(search.owner))) return true;
+    if (search._tag !== "Released") {
+      const owner = search._tag === "Found" ? Option.some(search.owner) : search.owner;
+      yield* logBootstrapWarning("bootstrap found another server owning the Ciel home", {
+        owner: Option.getOrNull(owner),
+      });
+      yield* (yield* ElectronDialog.ElectronDialog).showErrorBox(
+        m(msg("This Ciel home is unavailable")),
+        DesktopHomeOwner.homeOwnedMessage(owner),
+      );
+      yield* (yield* ElectronApp.ElectronApp).quit;
+      return false;
     }
-    yield* logBootstrapWarning("bootstrap found another server owning the Ciel home", {
-      owner: Option.getOrNull(owner),
-    });
-    yield* (yield* ElectronDialog.ElectronDialog).showErrorBox(
-      m(msg("This Ciel home is unavailable")),
-      DesktopHomeOwner.homeOwnedMessage(owner),
-    );
-    yield* (yield* ElectronApp.ElectronApp).quit;
-    return false;
   }
 
   const backendPortSelection = yield* resolveDesktopBackendPort(environment.configuredBackendPort);

@@ -11,6 +11,7 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
+import * as DesktopState from "../app/DesktopState.ts";
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopHomeOwner from "./DesktopHomeOwner.ts";
 
@@ -23,67 +24,84 @@ export interface AttachedServer {
 export class DesktopAttachedServerError extends Schema.TaggedError<DesktopAttachedServerError>()(
   "DesktopAttachedServerError",
   {
-    operation: Schema.Literals(["readiness", "issue-session"]),
     cause: Schema.Defect(),
   },
 ) {
   override get message(): string {
-    return this.operation === "readiness"
-      ? "The Ciel server that owns this Ciel home does not answer."
-      : "Could not issue a session on the Ciel server that owns this Ciel home.";
+    return "Could not issue a session on the Ciel server that owns this Ciel home.";
   }
 }
 
-const HOME_OWNER_RECORD_TIMEOUT = Duration.seconds(30);
-const HOME_OWNER_RECORD_POLL_INTERVAL = Duration.millis(500);
-const READINESS_TIMEOUT = Duration.seconds(10);
+const SEARCH_TIMEOUT = Duration.minutes(3);
+const SEARCH_POLL_INTERVAL = Duration.millis(500);
+const PROBE_TIMEOUT = Duration.seconds(1);
 const ISSUE_SESSION_TIMEOUT = Duration.seconds(30);
 
-/** The live server holding the home's lock, which it takes before its migrations and records only once it serves. */
-export const awaitLiveHomeOwner = Effect.gen(function* () {
-  while (true) {
-    const owner = yield* DesktopHomeOwner.readLiveHomeOwner();
-    if (Option.isSome(owner)) return owner;
-    yield* Effect.sleep(HOME_OWNER_RECORD_POLL_INTERVAL);
-  }
-}).pipe(
-  Effect.timeoutOrElse({
-    duration: HOME_OWNER_RECORD_TIMEOUT,
-    orElse: () => Effect.succeed(Option.none<DesktopHomeOwner.HomeOwner>()),
-  }),
-);
+export type HomeServerSearch =
+  | { readonly _tag: "Found"; readonly owner: DesktopHomeOwner.HomeOwner }
+  | { readonly _tag: "Released" }
+  | { readonly _tag: "Quitting" }
+  | { readonly _tag: "NotFound"; readonly owner: Option.Option<DesktopHomeOwner.HomeOwner> };
 
 const decodeEnvironmentId = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Struct({ environmentId: Schema.String })),
 );
 
 // A dead server's record can name a port another process owns now. Only this home's server answers with its environment id.
-const awaitReady = Effect.fn("desktop.attachedServer.awaitReady")(function* (httpBaseUrl: URL) {
-  const environment = yield* DesktopEnvironment.DesktopEnvironment;
-  const expectedId = yield* (yield* FileSystem.FileSystem)
-    .readFileString(environment.path.join(environment.stateDir, "environment-id"))
-    .pipe(
-      Effect.map((raw) => raw.trim()),
-      Effect.mapError((cause) => new DesktopAttachedServerError({ operation: "readiness", cause })),
-    );
-  yield* waitForHttpReady({
-    baseUrl: httpBaseUrl.href,
-    path: DesktopBackendManager.BACKEND_READINESS_PATH,
-    timeoutMs: Duration.toMillis(READINESS_TIMEOUT),
-    intervalMs: 250,
-    accept: (body) =>
-      Effect.succeed(
-        Option.exists(
-          decodeEnvironmentId(body),
-          (descriptor) => descriptor.environmentId === expectedId,
+const answersAsHome = Effect.fn("desktop.attachedServer.answersAsHome")(
+  function* (owner: DesktopHomeOwner.HomeOwner) {
+    const environment = yield* DesktopEnvironment.DesktopEnvironment;
+    const expectedId = yield* (yield* FileSystem.FileSystem)
+      .readFileString(environment.path.join(environment.stateDir, "environment-id"))
+      .pipe(Effect.map((raw) => raw.trim()));
+    return yield* waitForHttpReady({
+      baseUrl: owner.origin,
+      path: DesktopBackendManager.BACKEND_READINESS_PATH,
+      timeoutMs: Duration.toMillis(PROBE_TIMEOUT),
+      intervalMs: 250,
+      accept: (body) =>
+        Effect.succeed(
+          Option.exists(
+            decodeEnvironmentId(body),
+            (descriptor) => descriptor.environmentId === expectedId,
+          ),
         ),
-      ),
-    makeError: ({ cause }) => new DesktopAttachedServerError({ operation: "readiness", cause }),
-  });
-});
+      makeError: ({ cause }) => new DesktopAttachedServerError({ cause }),
+    }).pipe(Effect.as(true));
+  },
+  Effect.orElseSucceed(() => false),
+);
 
-// The bundled CLI writes the session into the home's database, as `ciel auth session issue` does for scripts.
-const issueBearerToken = Effect.gen(function* () {
+/**
+ * Waits for the server holding the home's lock to answer as this home's server. It takes the
+ * lock before its migrations and records its port only once it serves. Call once the lock is known held.
+ */
+export const findHomeServer = Effect.gen(function* () {
+  const state = yield* DesktopState.DesktopState;
+  let lastOwner = Option.none<DesktopHomeOwner.HomeOwner>();
+  return yield* Effect.gen(function* () {
+    while (true) {
+      if (yield* Ref.get(state.quitting)) return { _tag: "Quitting" } as const;
+      if (!(yield* DesktopHomeOwner.isHomeOwnershipLocked())) return { _tag: "Released" } as const;
+      lastOwner = yield* DesktopHomeOwner.readLiveHomeOwner();
+      if (Option.isSome(lastOwner) && (yield* answersAsHome(lastOwner.value))) {
+        return { _tag: "Found", owner: lastOwner.value } as const;
+      }
+      yield* Effect.sleep(SEARCH_POLL_INTERVAL);
+    }
+  }).pipe(
+    Effect.timeoutOrElse({
+      duration: SEARCH_TIMEOUT,
+      orElse: () => Effect.succeed({ _tag: "NotFound", owner: lastOwner } as const),
+    }),
+  );
+}).pipe(
+  Effect.map((search): HomeServerSearch => search),
+  Effect.withSpan("desktop.attachedServer.findHomeServer"),
+);
+
+/** Issues this app a bearer session through the bundled CLI, which writes it into the home's database as `ciel auth session issue` does. */
+export const issueSession = Effect.gen(function* () {
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const [stdout, exitCode] = yield* Effect.scoped(
@@ -119,26 +137,13 @@ const issueBearerToken = Effect.gen(function* () {
     }),
   ).pipe(
     Effect.timeout(ISSUE_SESSION_TIMEOUT),
-    Effect.mapError(
-      (cause) => new DesktopAttachedServerError({ operation: "issue-session", cause }),
-    ),
+    Effect.mapError((cause) => new DesktopAttachedServerError({ cause })),
   );
   const token = stdout.trim();
   if (exitCode !== 0 || token.length === 0 || /\s/.test(token)) {
-    return yield* new DesktopAttachedServerError({
-      operation: "issue-session",
-      cause: { exitCode },
-    });
+    return yield* new DesktopAttachedServerError({ cause: { exitCode } });
   }
   return token;
-});
-
-/** Checks that the server answers as this home's server, then issues this app a bearer session on it. */
-export const connect = Effect.fn("desktop.attachedServer.connect")(function* (
-  server: AttachedServer,
-) {
-  yield* awaitReady(server.httpBaseUrl);
-  return yield* issueBearerToken;
 });
 
 // The app never spawns this config. Its readers take httpBaseUrl, and find no bootstrap credential.
