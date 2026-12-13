@@ -26,7 +26,6 @@ import {
   resolveThemeAppearance,
   serializeThemeFile,
   CIEL_THEME,
-  CIEL_FLAT_THEME,
   updateCustomTheme,
   updateThemeColorFamily,
   CUSTOM_THEMES_STORAGE_KEY,
@@ -752,7 +751,7 @@ describe("stored theme preferences", () => {
     invalidateCustomThemes();
     try {
       expect(resolveThemeAppearance("paper", true, true)).toBe("light");
-      const halves = { dark: CIEL_FLAT_THEME.id };
+      const halves = { dark: CIEL_THEME.id };
       expect(resolveThemeAppearance("paper", true, true, undefined, halves)).toBe("dark");
       expect(resolveThemeAppearance("paper", false, false, "dark", halves)).toBe("dark");
       expect(resolveDesktopTheme("paper", true, undefined, halves)).toBe("system");

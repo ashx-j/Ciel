@@ -1,4 +1,4 @@
-export const BUILT_IN_THEME_IDS = ["ciel", "ciel-flat"] as const;
+export const BUILT_IN_THEME_IDS = ["ciel"] as const;
 
 export const STOCK_THEME_ID = "black-and-white";
 
@@ -245,7 +245,7 @@ const CIEL_LIGHT_COLORS: ThemeColors = {
   chrome: "#f8f8f8",
   toolbar: "#f8f8f8",
   toolbarForeground: "#242424",
-  toolbarBorder: "#d4d4d4",
+  toolbarBorder: "#e6e6e6",
   toolbarControl: "#ffffff",
   toolbarControlForeground: "#242424",
   toolbarControlHover: "#e8e8e8",
@@ -254,8 +254,8 @@ const CIEL_LIGHT_COLORS: ThemeColors = {
   surfaceOverlay: "#ffffff",
   text: "#242424",
   textMuted: "#595959",
-  border: "#cecece",
-  input: "#b8b8b8",
+  border: "#e2e2e2",
+  input: "#d4d4d4",
   focus: "#ad402e",
   accent: "#ad402e",
   accentForeground: "#ffffff",
@@ -295,7 +295,7 @@ const CIEL_LIGHT_COLORS: ThemeColors = {
   sidebarRowHover: "#e5e5e5",
   sidebarRowActive: "#d3d3d3",
   sidebarRowSelected: "#dadada",
-  sidebarBorder: "#cccccc",
+  sidebarBorder: "#e0e0e0",
   terminalBackground: "#ffffff",
   terminalForeground: "#242424",
   terminalCursor: "#ad402e",
@@ -309,7 +309,7 @@ const CIEL_DARK_COLORS: ThemeColors = {
   chrome: "#1e1e1e",
   toolbar: "#1e1e1e",
   toolbarForeground: "#ededed",
-  toolbarBorder: "#414141",
+  toolbarBorder: "#2a2a2a",
   toolbarControl: "#2c2c2c",
   toolbarControlForeground: "#ededed",
   toolbarControlHover: "#393939",
@@ -318,8 +318,8 @@ const CIEL_DARK_COLORS: ThemeColors = {
   surfaceOverlay: "#2b2b2b",
   text: "#ededed",
   textMuted: "#b4b4b4",
-  border: "#444444",
-  input: "#595959",
+  border: "#303030",
+  input: "#3a3a3a",
   focus: "#e8806f",
   accent: "#e8806f",
   accentForeground: "#1f1310",
@@ -359,7 +359,7 @@ const CIEL_DARK_COLORS: ThemeColors = {
   sidebarRowHover: "#242424",
   sidebarRowActive: "#373737",
   sidebarRowSelected: "#2e2e2e",
-  sidebarBorder: "#383838",
+  sidebarBorder: "#262626",
   terminalBackground: "#1e1e1e",
   terminalForeground: "#ededed",
   terminalCursor: "#e8806f",
@@ -377,17 +377,7 @@ export const CIEL_THEME: ThemeDefinition = {
   sidebarArtwork: true,
 };
 
-export const CIEL_FLAT_THEME: ThemeDefinition = {
-  ...CIEL_THEME,
-  id: "ciel-flat",
-  label: "Ciel Flat",
-  colors: { ...CIEL_LIGHT_COLORS, sidebar: CIEL_LIGHT_COLORS.canvas, sidebarBorder: "#c5c5c5" },
-  variants: {
-    dark: { ...CIEL_DARK_COLORS, sidebar: CIEL_DARK_COLORS.canvas, sidebarBorder: "#494949" },
-  },
-};
-
-export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [CIEL_THEME, CIEL_FLAT_THEME];
+export const BUILT_IN_THEMES: ReadonlyArray<ThemeDefinition> = [CIEL_THEME];
 
 export function getThemeColorsForAppearance(
   theme: ThemeDefinition,

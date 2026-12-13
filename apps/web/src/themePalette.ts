@@ -10,7 +10,6 @@ import { converter, formatHex, parse } from "culori/fn";
 import {
   BUILT_IN_THEMES,
   CIEL_THEME,
-  CIEL_FLAT_THEME,
   T3_CODE_LIGHT_THEME_COLORS,
   T3_CODE_DARK_THEME_COLORS,
   RESERVED_THEME_IDS,
@@ -34,7 +33,7 @@ import { applyThemeBackground } from "./themeBackground";
 import { applyThemeCss } from "./themeCss";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 
-export { CIEL_THEME, CIEL_FLAT_THEME, THEME_COLOR_ROLES };
+export { CIEL_THEME, THEME_COLOR_ROLES };
 export type { ThemeAppearance, ThemeColorRole, ThemeColors, ThemeDefinition, ThemeVariants };
 
 export const THEME_FILE_VERSION = 1 as const;

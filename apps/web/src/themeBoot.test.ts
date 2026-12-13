@@ -12,7 +12,6 @@ import {
   publishedThemeDefinitions,
   resolveThemeAppearance,
   CIEL_THEME,
-  CIEL_FLAT_THEME,
   THEME_APPEARANCE_MODE_STORAGE_KEY,
   THEME_FOLLOW_SYSTEM_STORAGE_KEY,
   toCanonicalThemeColor,
@@ -167,11 +166,6 @@ describe("index.html boot script", () => {
       prefersDark: false,
     },
     {
-      name: "Ciel Flat follows a dark OS",
-      storage: { [THEME_STORAGE_KEY]: "ciel-flat", [THEME_FOLLOW_SYSTEM_STORAGE_KEY]: "true" },
-      prefersDark: true,
-    },
-    {
       name: "a legacy t3-grove preference resolves through the alias",
       storage: { [THEME_STORAGE_KEY]: "t3-grove", [THEME_FOLLOW_SYSTEM_STORAGE_KEY]: "true" },
       prefersDark: true,
@@ -293,7 +287,7 @@ describe("index.html boot script", () => {
   });
 
   it("keeps every built-in boot splash in sync with the real palettes", () => {
-    for (const theme of [CIEL_THEME, CIEL_FLAT_THEME]) {
+    for (const theme of [CIEL_THEME]) {
       expect(theme.appearance).toBe("light");
       for (const mode of ["light", "dark"] as const) {
         const colors = getThemeColorsForMode(theme, mode);
@@ -320,15 +314,14 @@ describe("index.html boot script", () => {
     const storage = {
       [THEME_STORAGE_KEY]: "ciel",
       [THEME_APPEARANCE_MODE_STORAGE_KEY]: "system",
-      "t3code:theme-halves:v1": JSON.stringify({ dark: CIEL_FLAT_THEME.id }),
+      [CUSTOM_THEMES_STORAGE_KEY]: JSON.stringify([CHARCOAL_DARK_ONLY]),
+      "t3code:theme-halves:v1": JSON.stringify({ dark: CHARCOAL_DARK_ONLY.id }),
     };
 
     const dark = runBootScript({ storage, prefersDark: true });
     expect(dark.isDark).toBe(true);
-    expect(dark.themeId).toBe(CIEL_FLAT_THEME.id);
-    expect(dark.bootVariables["--boot-background"]).toBe(
-      getThemeColorsForMode(CIEL_FLAT_THEME, "dark")!.canvas,
-    );
+    expect(dark.themeId).toBe(CHARCOAL_DARK_ONLY.id);
+    expect(dark.bootVariables["--boot-background"]).toBe(CHARCOAL_DARK_ONLY.colors.canvas);
 
     const light = runBootScript({ storage, prefersDark: false });
     expect(light.isDark).toBe(false);
@@ -343,15 +336,15 @@ describe("index.html boot script", () => {
       storage: {
         [THEME_STORAGE_KEY]: "gone-theme",
         [THEME_APPEARANCE_MODE_STORAGE_KEY]: "system",
-        "t3code:theme-halves:v1": JSON.stringify({ dark: CIEL_FLAT_THEME.id }),
+        "t3code:theme-halves:v1": JSON.stringify({ dark: CIEL_THEME.id }),
       },
       prefersDark: true,
     });
     expect(boot.isDark).toBe(true);
-    expect(boot.themeId).toBe(CIEL_FLAT_THEME.id);
+    expect(boot.themeId).toBe(CIEL_THEME.id);
     expect(boot.themeSelected).toBe("true");
     expect(boot.bootVariables["--boot-background"]).toBe(
-      getThemeColorsForMode(CIEL_FLAT_THEME, "dark")!.canvas,
+      getThemeColorsForMode(CIEL_THEME, "dark")!.canvas,
     );
   });
 
