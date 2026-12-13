@@ -28,7 +28,7 @@ Read `AGENTS.md`, `docs/releasing.md` and the "Rules" of `docs/windows-test.md` 
 Record PASS, FAIL with the output, or NOT TESTED with the reason for each step.
 
 1. Setup. Check `git --version`, `node --version` (26.13.1, as in `docs/windows-test.md`), `gh auth status`, and that the signed-in account can write to the repository: `gh api repos/ashx-j/Ciel --jq .permissions.push` prints `true`. Clone with `gh repo clone ashx-j/Ciel <R>`, check out `feat/release-feed-desktop`, record `git rev-parse HEAD`, and run `pnpm install` in `<R>`.
-2. Before anything changes, record: whether `%USERPROFILE%\.ciel` exists and the newest write time of anything in it, whether the app's Electron profile `%APPDATA%\ciel` exists, the user values of `CIEL_HOME` and `CIEL_PORT` (`[Environment]::GetEnvironmentVariable('CIEL_HOME', 'User')`, the same for `CIEL_PORT`), and what listens on ports 3773, 4773 and 4952. If `%APPDATA%\ciel` exists or 4952 is taken, stop and report: the test would use or disturb them. Check that no Ciel app is installed: `Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like 'Ciel*'` prints nothing.
+2. Before anything changes, record: whether `%USERPROFILE%\.ciel` exists and the newest write time of anything in it, whether the app's Electron profile `%APPDATA%\ciel` exists, the user values of `CIEL_HOME`, `CIEL_PORT` and `Path` (`[Environment]::GetEnvironmentVariable('CIEL_HOME', 'User')`, the same for the others), whether `%LOCALAPPDATA%\ciel-updater` exists, and what listens on ports 3773, 4773 and 4952. If `%APPDATA%\ciel` exists or 4952 is taken, stop and report: the test would use or disturb them. Check that no Ciel app is installed: `Get-ItemProperty HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*, HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\* | Where-Object DisplayName -like 'Ciel*'` prints nothing.
 3. Build the first installer, from `<R>`, and record how long it takes:
 
    ```
@@ -57,7 +57,7 @@ Record PASS, FAIL with the output, or NOT TESTED with the reason for each step.
 
    Read `<I>` from the `InstallLocation` of the uninstall entry whose `DisplayName` starts with `Ciel` (the command in step 2). Record `<I>`, the name of the `.exe` in it, and any SmartScreen or antivirus prompt. The installer is unsigned.
 
-6. Start the app from the same PowerShell, so it inherits `CIEL_HOME` and `CIEL_PORT`, and note its process ID: `$app = Start-Process '<I>\<app exe>' -PassThru`. A window opens. Settings > About shows `<V1>`. `<H>\userdata` has files written in the last minute, nothing in `%USERPROFILE%\.ciel` is newer than in step 2, its server listens on 4952, and nothing new listens on 3773 or 4773. Settings > About shows no update error. Record what it says about updates.
+6. Start the app from the same PowerShell, so it inherits `CIEL_HOME` and `CIEL_PORT`, and note its process ID: `$app = Start-Process '<I>\<app exe>' -PassThru`. A window opens. Settings > About shows `<V1>`. `<H>\userdata` has files written in the last minute, nothing in `%USERPROFILE%\.ciel` is newer than in step 2, its server listens on 4952, and nothing new listens on 3773 or 4773. The window title reads `Ciel (Preview)`, and Settings > About shows no update error and the update track Preview, which cannot be switched. Record what it says about updates. The `ciel` row in Settings > About says "Run Ciel's CLI as `ciel` from any terminal." with an Install button, and the user `Path` is still the value step 2 recorded. Click Install. The row then says "Installed at `<H>\bin\ciel.cmd`. Open a new terminal to use it.", and the user `Path` is the step 2 value with `;<H>\bin` at the end.
 7. Pair the app with a test server on the laptop. Follow "Rules for the laptop" and "Start the laptop's test server" in section 4 of `docs/windows-test.md`, including the port forward, but do not require the laptop's checkout to match your commit: record its commit instead. Then put the pairing link on the clipboard without printing it:
 
    ```
@@ -68,13 +68,14 @@ Record PASS, FAIL with the output, or NOT TESTED with the reason for each step.
 
 8. Build and publish the second version, as in steps 3 and 4 with `<V2>`.
 9. Watch the installed app update. In the app, check for updates (Settings > About, or the app menu). It finds `<V2>`, downloads it, and offers to restart. Restart through the app. The app comes back, and Settings > About shows `<V2>`. `(Get-Item '<I>\<app exe>').VersionInfo.ProductVersion` is `<V2>`. The app still uses `<H>` and port 4952, as in step 6, and nothing in `%USERPROFILE%\.ciel` changed. The laptop is still listed. Record how long each part took and every prompt you saw. If the app finds no update, record what Settings > About says and the lines that mention updates in the logs under `<H>\userdata\logs`.
+10. Run the `ciel` command that step 6 installed: `& '<H>\bin\ciel.cmd' --version`. It prints `<V2>`.
 
 ## Cleanup
 
 Do all of it, even after a failure:
 
 1. Close the app. If its process from step 6 or 9 still runs, stop it by its ID after checking its path is under `<I>`.
-2. Uninstall silently with the uninstaller in `<I>` (`Uninstall <app name>.exe /S`), and check that the uninstall entry from step 2 is gone.
+2. Uninstall silently with the uninstaller in `<I>` (`Uninstall <app name>.exe /S`), and check that the uninstall entry from step 2 is gone, that the user `Path` is the value step 2 recorded, and that `%LOCALAPPDATA%\ciel-updater` is gone. If step 2 found `ciel-updater`, report it instead: an earlier install left it.
 3. Put `CIEL_HOME` and `CIEL_PORT` back to the user values step 2 recorded, or remove them with `[Environment]::SetEnvironmentVariable('<name>', $null, 'User')` if they had none, then `Remove-Item Env:CIEL_HOME, Env:CIEL_PORT`.
 4. If this run started the laptop's test server, run the laptop's `stop` command and stop the port forward, as in "Cleanup" of section 4 of `docs/windows-test.md`. If its `start` failed, run nothing on the laptop.
 5. Delete each release this run created, with its tag: `gh release delete v<version> --cleanup-tag --yes -R ashx-j/Ciel`. `gh release list -R ashx-j/Ciel` and `git ls-remote --tags origin` no longer list them.
@@ -85,7 +86,7 @@ Do all of it, even after a failure:
 
 Write the report as your final message:
 
-1. A table of steps 1 to 9 and the cleanup, each with PASS, FAIL or NOT TESTED.
+1. A table of steps 1 to 10 and the cleanup, each with PASS, FAIL or NOT TESTED.
 2. For each FAIL: the exact command, the output, and whether it is a Windows-only problem.
 3. `<I>`, the app's `.exe` name, the build times, the installer size, and every prompt Windows showed.
 4. Anything left behind outside `<S>`.

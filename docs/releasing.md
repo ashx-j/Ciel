@@ -85,7 +85,11 @@ A service updates when a client asks it to, as the desktop app does for a server
 
 ## The desktop app and SSH hosts
 
-The desktop app reads the feed from the `app-update.yml` the build puts in its resources, without a token. A Stable build follows published releases, and a preview build follows prereleases.
+The desktop app reads the feed from the `app-update.yml` the build puts in its resources, without a token. A Stable build follows published releases, and a preview build follows prereleases. A preview build's window title reads `Ciel (Preview)`, and its update track in Settings > About reads Preview and cannot be switched.
+
+Uninstalling the app removes the user PATH entry that Install added, and electron-updater's download cache `%LOCALAPPDATA%\ciel-updater`. It leaves the data folder.
+
+On the PC, Install in the desktop app's Settings > About puts the `ciel` command on the PATH. It adds `<data folder>\bin` to the user PATH, and the app never adds it on its own. Run `ciel` from a new terminal. The app's own `.exe` is a Windows GUI program, so PowerShell shows the output of a direct call to it only when that output is piped, for example to `Out-String`.
 
 When the app connects to an SSH host that has no `ciel` at the app's version, the host downloads it from the release of that version, checks it against `SHA256SUMS`, and installs it. The host needs `curl` or `wget`, `tar` and `gzip`.
 
