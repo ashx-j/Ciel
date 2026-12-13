@@ -12,9 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # One job, because each job pays its own install. Every check runs even when
-  # an earlier one fails.
-  # The apps/server suite stays out: docs/building.md says why.
+  # These checks share one job, because each job pays its own install. Every
+  # check runs even when an earlier one fails.
   check:
     name: Check
     runs-on: ubuntu-24.04
@@ -90,3 +89,22 @@ jobs:
       - name: Test web
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: vp run --filter @t3tools/web test
+
+  # Its own job, so the longest suite runs beside the other checks.
+  server:
+    name: Server tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - name: Setup Vite+
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: true
+
+      - name: Test server
+        run: vp run --filter t3 test
