@@ -32,7 +32,10 @@ export const RELEASE_REPOSITORY_NAME = `${owner}/${repo}`;
 const API_ORIGIN = "https://api.github.com";
 const API_REPOSITORY_PATH = `/repos/${owner}/${repo}`;
 const API_REPOSITORY_URL = `${API_ORIGIN}${API_REPOSITORY_PATH}`;
-const DOWNLOAD_PATH = new RegExp(`^/${owner}/${repo}/releases/download/([^/]+)/([^/]+)$`, "i");
+const DOWNLOAD_PATH = new RegExp(
+  `^/${owner}/${repo}/releases/(?:download/([^/]+)|latest/download)/([^/]+)$`,
+  "i",
+);
 
 export class ReleaseFeedAccessError extends Schema.TaggedError<ReleaseFeedAccessError>()(
   "ReleaseFeedAccessError",
@@ -107,8 +110,8 @@ const ReleaseAssets = Schema.Struct({
 const decodeReleaseAssets = Schema.decodeUnknownEffect(ReleaseAssets);
 
 /**
- * Turns the copied code's `github.com/<repo>/releases/download/<tag>/<file>` URLs into API asset
- * downloads and signs the repository's API requests. GitHub answers 404 to a token that cannot see
+ * Turns `github.com/<repo>/releases/download/<tag>/<file>` and `.../releases/latest/download/<file>`
+ * URLs into API asset downloads and signs the repository's API requests. GitHub answers 404 to a token that cannot see
  * a private repository, so a 404 is checked against the repository before it counts as unpublished.
  */
 export const withReleaseFeed = (
@@ -148,9 +151,11 @@ export const withReleaseFeed = (
         if (answer.status === 404) yield* checkAccess();
         return answer;
       }
-      const [, tag = "", fileName = ""] = download;
+      const [, tag, fileName = ""] = download;
       const lookup = HttpClientRequest.get(
-        `${API_REPOSITORY_URL}/releases/tags/${encodeURIComponent(decodeURIComponent(tag))}`,
+        tag === undefined
+          ? `${API_REPOSITORY_URL}/releases/latest`
+          : `${API_REPOSITORY_URL}/releases/tags/${encodeURIComponent(decodeURIComponent(tag))}`,
       ).pipe(HttpClientRequest.setHeader("accept", "application/vnd.github+json"));
       const release = yield* execute(lookup);
       if (release.status === 401 || release.status === 403) return yield* rejected(release.status);

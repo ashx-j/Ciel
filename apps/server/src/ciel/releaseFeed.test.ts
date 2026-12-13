@@ -29,7 +29,7 @@ const github = (seen: Array<Seen>) =>
       );
     if (!allowed) return respond(404);
     if (request.url === API) return respond(200, {});
-    if (request.url === `${API}/releases/tags/v1.2.3`) {
+    if (request.url === `${API}/releases/tags/v1.2.3` || request.url === `${API}/releases/latest`) {
       return respond(200, { assets: [{ name: "SHA256SUMS", url: ASSET_URL }] });
     }
     if (request.url === ASSET_URL) return respond(200, "sums");
@@ -56,6 +56,20 @@ it.effect("downloads a release file through the API asset with the token", () =>
     assert.equal(download.authorization, "Bearer token");
     assert.equal(download.accept, "application/octet-stream");
     assert.equal(download.range, "bytes=10-");
+  }),
+);
+
+it.effect("downloads a file of the newest release", () =>
+  Effect.gen(function* () {
+    const seen: Array<Seen> = [];
+    const response = yield* feed(seen, "token").get(
+      "https://github.com/ashx-j/Ciel/releases/latest/download/SHA256SUMS",
+    );
+    assert.equal(response.status, 200);
+    assert.deepStrictEqual(
+      seen.map(({ url }) => url),
+      [`${API}/releases/latest`, ASSET_URL],
+    );
   }),
 );
 
