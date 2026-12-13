@@ -1,6 +1,6 @@
 # Releasing
 
-Ciel's update feed is the GitHub releases of the private repository `ashx-j/Ciel`. Releases are built on the machines, not in GitHub Actions: the Windows installer on a Windows PC, the Linux server archive on a Linux machine. Builds are unsigned. Ash picks each version number and publishes the release.
+Ciel's update feed is the GitHub releases of `ashx-j/Ciel`. Releases are built on the machines, not in GitHub Actions: the Windows installer on a Windows PC, the Linux server archive on a Linux machine. Builds are unsigned. Ash picks each version number and publishes the release.
 
 The scripts are T3 Code's at the pin (`docs/orchestrator.md`), cut down to what Ciel ships: `scripts/build-desktop-artifact.ts`, `scripts/build-cli-archive.ts`, and Ciel's own `scripts/publish-release.ts`.
 

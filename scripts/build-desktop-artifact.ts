@@ -54,7 +54,7 @@ import { Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const LINUX_ICON_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512] as const;
-// The private repository electron-updater reads; each machine reads it with its own token.
+// The repository whose releases electron-updater reads.
 export const DESKTOP_UPDATE_REPOSITORY = { owner: "ashx-j", repo: "Ciel" } as const;
 const DESKTOP_ICON_ASSETS = {
   linuxIconPng: "assets/logo/ciel-logo.png",
@@ -1606,7 +1606,6 @@ export function resolveGitHubPublishConfig(version: string) {
   return {
     provider: "github",
     ...DESKTOP_UPDATE_REPOSITORY,
-    private: true,
     releaseType: "release",
     channel,
   } as const;

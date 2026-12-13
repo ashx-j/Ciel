@@ -403,7 +403,7 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     Effect.gen(function* () {
       const publishOf = (version: string) =>
         createBuildConfig("win", "nsis", version).pipe(Effect.map((config) => config.publish));
-      const feed = { provider: "github", owner: "ashx-j", repo: "Ciel", private: true } as const;
+      const feed = { provider: "github", owner: "ashx-j", repo: "Ciel" } as const;
 
       assert.deepStrictEqual(yield* publishOf("0.2.0"), [
         { ...feed, releaseType: "release", channel: "latest" },
