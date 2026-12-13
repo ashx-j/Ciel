@@ -33,6 +33,30 @@ const TAB_GONE_CODE = 4404;
 const DEFAULT_QUALITY = 70;
 const MAX_SOCKET_BUFFER_BYTES = 8 * 1024 * 1024;
 const MAX_FRAMES_IN_FLIGHT = 2;
+/** An ack this many times slower than the fastest means frames are queueing. */
+const ACK_QUEUEING_RATIO = 1.5;
+
+/**
+ * A second frame in flight helps only a link limited by its round trip. On one limited by bandwidth
+ * it queues behind the first in the kernel, which shows as acks slower than the fastest seen.
+ * Call `sent` and `acked` in frame order, with times in milliseconds.
+ */
+export const makeFrameWindow = () => {
+  const sentAt: Array<number> = [];
+  let fastestAckMs = Number.POSITIVE_INFINITY;
+  let lastAckMs = 0;
+  return {
+    sent: (now: number) => void sentAt.push(now),
+    acked: (now: number) => {
+      const sent = sentAt.shift();
+      if (sent === undefined) return;
+      lastAckMs = now - sent;
+      fastestAckMs = Math.min(fastestAckMs, lastAckMs);
+    },
+    allowsSecond: (inFlight: number) =>
+      inFlight < MAX_FRAMES_IN_FLIGHT && lastAckMs <= fastestAckMs * ACK_QUEUEING_RATIO,
+  };
+};
 const textDecoder = new TextDecoder();
 
 const numberParam = (params: URLSearchParams, name: string, fallback: number, max: number) => {
@@ -132,13 +156,13 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
       }
       const viewer = attached.viewer;
       // Chromium's ack for each frame waits for the viewer's `ack`, since `write` returns once queued.
-      // A second frame goes out only once the socket has flushed, so replies never queue behind
-      // stale images on a slow link. Only the newest frame waits.
+      // Only the newest frame waits.
       const inFlight: Array<Effect.Effect<void>> = [];
+      const window = makeFrameWindow();
       let pending: Frame | null = null;
       const canSend = () =>
         inFlight.length === 0 ||
-        (inFlight.length < MAX_FRAMES_IN_FLIGHT && transport.writableLength === 0);
+        (transport.writableLength === 0 && window.allowsSecond(inFlight.length));
       const disconnectSlowViewer = Effect.sync(() => transport.destroy()).pipe(
         Effect.andThen(Effect.interrupt),
       );
@@ -152,6 +176,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
         });
       const sendFrame = (frame: Frame) => {
         inFlight.push(frame.ack);
+        window.sent(performance.now());
         return write(frame.data);
       };
       const sendOutput = Queue.take(viewer.output).pipe(
@@ -205,6 +230,7 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
             ? viewer.input(message).pipe(Effect.forkScoped, Effect.asVoid)
             : Effect.void;
         const ack = inFlight.shift();
+        if (ack) window.acked(performance.now());
         const next = pending !== null && canSend() ? pending : null;
         if (next) pending = null;
         // Forked: Chromium acks are paced and must not hold up input.

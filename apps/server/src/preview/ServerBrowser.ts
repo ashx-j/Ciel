@@ -115,13 +115,19 @@ const SCREENCAST_MOTION_FRAMES = 4;
 const SCREENCAST_MOTION_WINDOW_MS = 300;
 const SCREENCAST_MOTION_QUALITY = 50;
 const SCREENCAST_MOTION_MIN_SCALE = 0.5;
-/** A settled page streams lossless frames unless one is larger than this. */
+/** A settled page streams lossless frames unless one is larger than this, */
 const SCREENCAST_STILL_PNG_MAX_BYTES = 1.5 * 1024 * 1024;
+/** or this many times the page's last JPEG frame. */
+const SCREENCAST_STILL_PNG_MAX_RATIO = 5;
 const SCREENCAST_STILL_JPEG_QUALITY = 92;
 /** The PNG signature, base64-encoded, as screencast frames arrive. */
 const PNG_BASE64_SIGNATURE = "iVBORw0KGgo";
-/** How long a capture's screencast frame may take, a lossless 2x one included, before a full still replaces it. */
-const SCREENCAST_PAINT_WAIT_MS = 600;
+/** How long a capture's screencast frame may take, a lossless 2x one on a slow host included. */
+const SCREENCAST_PAINT_WAIT_MS = 1500;
+/** Frames painted this soon before a restart belong to the replaced stream. Older ones mean the clock stepped back. */
+const SCREENCAST_RESTART_OVERLAP_S = 1;
+/** Keys whose default action scrolls the page. */
+const SCROLL_KEYS = new Set(["PageDown", "PageUp", "ArrowDown", "ArrowUp", "Home", "End", " "]);
 const HOST_RECONNECT_DELAY = "1 second";
 const DESKTOP_ATTACH_TIMEOUT = "10 seconds";
 // A viewer still is best-effort; a capture Chromium never answers must not hold the capture lock.
@@ -435,6 +441,8 @@ interface ViewerState {
   readonly push: (output: ServerBrowserViewerOutput) => void;
   readonly pause: () => Promise<void>;
   readonly resume: () => Promise<void>;
+  /** Restarts a settled viewer's stream for frames that will move. */
+  readonly leaveStill: () => Promise<void>;
   scrolledAt: number;
 
   requestedSize: { width: number; height: number; order: number } | null;
@@ -470,6 +478,8 @@ interface ServerTab {
   readonly createdAt: number;
   usedAt: number;
   readonly viewers: Set<ViewerState>;
+  /** Lossless frames until one is too large; a navigation tries them again. */
+  stillFormat: "png" | "jpeg";
   viewerAttached: PromiseWithResolvers<void> | null;
   readonly consoleEntries: Array<PreviewAutomationConsoleEntry>;
   readonly networkEntries: Array<PreviewAutomationNetworkEntry>;
@@ -1298,6 +1308,7 @@ const make = Effect.gen(function* () {
       createdAt: Date.now(),
       usedAt: Date.now(),
       viewers: new Set(),
+      stillFormat: "png",
       viewerAttached: null,
       consoleEntries: [],
       networkEntries: [],
@@ -1444,6 +1455,7 @@ const make = Effect.gen(function* () {
           if (!current && tab.fileChooser?.chooser === open.chooser) closeFileChooser(tab);
         });
       }
+      if (frame === page.mainFrame()) tab.stillFormat = "png";
       // Same-document navigations (SPA routes) fire no load event.
       if (frame === page.mainFrame() && !tab.loading) void reportLoaded(tab);
       if (!desktop) void recordFrameCopies(tab, frame);
@@ -3255,6 +3267,13 @@ const make = Effect.gen(function* () {
     viewer.push({ _tag: "selectMenu", id: viewer.selectMenu.id, ...menu });
   };
 
+  // Every viewer of the tab leaves the lossless mode, and the input waits for the restarts so the
+  // paint it causes is not lost between their stop and start.
+  const markScrolled = async (tab: ServerTab, viewer: ViewerState) => {
+    viewer.scrolledAt = Date.now();
+    await Promise.all([...tab.viewers].map((each) => each.leaveStill()));
+  };
+
   const dispatchViewerInput = async (
     tab: ServerTab,
     session: CDPSession,
@@ -3286,6 +3305,8 @@ const make = Effect.gen(function* () {
         const button = ["none", "left", "middle", "right"].includes(String(message.button))
           ? (message.button as "none" | "left" | "middle" | "right")
           : "none";
+        // A drag with a button held moves a scrollbar, a selection or a canvas.
+        if (type === "mouseMoved" && num(message.buttons) !== 0) await markScrolled(tab, viewer);
         try {
           await session.send("Input.dispatchMouseEvent", {
             type,
@@ -3320,7 +3341,7 @@ const make = Effect.gen(function* () {
         return;
       }
       case "wheel":
-        viewer.scrolledAt = Date.now();
+        await markScrolled(tab, viewer);
         await session.send("Input.dispatchMouseEvent", {
           type: "mouseWheel",
           x: num(message.x),
@@ -3339,6 +3360,7 @@ const make = Effect.gen(function* () {
           viewer.pressedKeys.delete(code || key);
           return;
         }
+        if (SCROLL_KEYS.has(key)) await markScrolled(tab, viewer);
         const command = editingCommand(key, modifiers);
         const copying =
           !tab.desktop && (command?.commands[0] === "copy" || command?.commands[0] === "cut");
@@ -3501,17 +3523,20 @@ const make = Effect.gen(function* () {
     // A capture that finishes after a newer frame was shown is dropped too.
     let framesShown = 0;
     let lastShown: Buffer | null = null;
-    // Chromium encodes frames concurrently, so an older one can arrive after a newer one.
+    // Chromium encodes frames concurrently, so an older one can arrive after a newer one. Only its
+    // monotonic clock orders them; a wall clock can step back.
     let newestFrameAt = 0;
+    // Wall-clock seconds of the last restart, which a replaced stream's late frames precede.
+    let restartedAt = 0;
+    let liveFrameBytes = 0;
     // Electron's Chromium drops frames past its unacked limit and has no `sendLastFrame`.
     let unacked = 0;
     let mayHaveDropped = false;
-    let stillFormat: "png" | "jpeg" = "png";
     const recentFrames: Array<number> = [];
     let screencastParams = Promise.resolve();
     const encoding = (next: typeof mode) =>
       next === "still"
-        ? stillFormat === "png"
+        ? tab.stillFormat === "png"
           ? ({ format: "png" } as const)
           : ({ format: "jpeg", quality: Math.max(quality, SCREENCAST_STILL_JPEG_QUALITY) } as const)
         : ({
@@ -3531,6 +3556,7 @@ const make = Effect.gen(function* () {
       };
       screencastParams = screencastParams.then(async () => {
         if (tab.capturing > 0) return;
+        restartedAt = Date.now() / 1000;
         await session.send("Page.stopScreencast").catch(constVoid);
         await session.send("Page.startScreencast", params).catch(constVoid);
       });
@@ -3587,6 +3613,7 @@ const make = Effect.gen(function* () {
         startScreencast(mode).then(() => {
           void refreshFrame();
         }),
+      leaveStill: () => leaveStill(),
       scrolledAt: 0,
       requestedSize: null,
     };
@@ -3636,8 +3663,8 @@ const make = Effect.gen(function* () {
         );
       });
       if (!data || generation !== started || framesShown !== shown) return;
-      if (still && stillFormat === "png" && data.length * 0.75 > SCREENCAST_STILL_PNG_MAX_BYTES) {
-        stillFormat = "jpeg";
+      if (still && tab.stillFormat === "png" && data.length * 0.75 > pngLimit()) {
+        tab.stillFormat = "jpeg";
         await startScreencast("still");
         return pushStill();
       }
@@ -3648,30 +3675,36 @@ const make = Effect.gen(function* () {
     const nextFrame = () => new Promise<true>((resolve) => frameWaiters.add(resolve));
     const frameWithin = (framed: Promise<true>, ms: number) =>
       Promise.race([framed, sleepUntil(Date.now() + ms).then(() => false as const)]);
-    // Any capture makes the screencast send a frame, sized for this viewer and in its format, so the
-    // cheapest one stands in for a full still. A clipped capture would shrink that frame to the clip.
-    // A full capture is the fallback when no frame arrives.
+    // Any capture makes the screencast send a frame at this viewer's size and format, so the cheapest
+    // one stands in for a full still; a clipped one would shrink the frame to the clip. The full
+    // still is the fallback, and desktop tabs keep it: Electron's shared screencast is unverified.
     const refreshFrame = async () => {
+      if (tab.desktop) return pushStill();
       const framed = nextFrame();
       let framedEarly = false;
       void framed.then(() => {
         framedEarly = true;
       });
-      let triggeredAt = 0;
       await withStillTimeout(async () => {
         // A frame that arrived while this waited for the lock already did the capture's job.
         if (framedEarly) return null;
-        triggeredAt = Date.now();
         return session.send("Page.captureScreenshot", { format: "jpeg", quality: 1 });
       });
-      const wait = (triggeredAt || Date.now()) + SCREENCAST_PAINT_WAIT_MS - Date.now();
-      if (!(await frameWithin(framed, wait))) await pushStill();
+      if (!(await frameWithin(framed, SCREENCAST_PAINT_WAIT_MS))) await pushStill();
     };
+    const pngLimit = () =>
+      Math.min(
+        SCREENCAST_STILL_PNG_MAX_BYTES,
+        liveFrameBytes > 0
+          ? liveFrameBytes * SCREENCAST_STILL_PNG_MAX_RATIO
+          : SCREENCAST_STILL_PNG_MAX_BYTES,
+      );
     // Starting at scroll size skips a restart once the scroll's frames pile up. Settling is armed
-    // too, since a wheel that lands while the stream restarts may draw no frame to arm it.
-    const leaveStill = () => {
-      if (mode === "still")
-        void startScreencast(motionScale < 1 ? "motion" : "live").then(armSettle);
+    // too, since an input that lands while the stream restarts may draw no frame to arm it.
+    const leaveStill = async () => {
+      if (mode !== "still") return;
+      await startScreencast(motionScale < 1 ? "motion" : "live");
+      armSettle();
     };
     // Any viewer's scroll counts, so viewers who only watch get scroll pacing too.
     const scrolledAt = () => Math.max(0, ...[...tab.viewers].map((each) => each.scrolledAt));
@@ -3717,22 +3750,33 @@ const make = Effect.gen(function* () {
       const ack = () =>
         session.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(constVoid);
       const png = frame.data.startsWith(PNG_BASE64_SIGNATURE);
-      const swappedAt = frame.metadata.monotonicTimestamp ?? frame.metadata.timestamp ?? 0;
+      const { monotonicTimestamp, timestamp } = frame.metadata;
+      const beforeRestart =
+        timestamp !== undefined &&
+        timestamp < restartedAt &&
+        restartedAt - timestamp < SCREENCAST_RESTART_OVERLAP_S;
       // Frames from the stream a restart is replacing, or older than one already shown, would
       // overwrite newer ones.
-      if (png !== (mode === "still" && stillFormat === "png") || swappedAt < newestFrameAt) {
+      if (
+        beforeRestart ||
+        png !== (mode === "still" && tab.stillFormat === "png") ||
+        (monotonicTimestamp !== undefined && monotonicTimestamp < newestFrameAt)
+      ) {
         void ack();
         return;
       }
-      if (png && frame.data.length * 0.75 > SCREENCAST_STILL_PNG_MAX_BYTES) {
-        stillFormat = "jpeg";
+      if (monotonicTimestamp !== undefined) newestFrameAt = monotonicTimestamp;
+      // An oversized frame still answers a refresh: the restart below starts its own.
+      for (const resolve of frameWaiters) resolve(true);
+      frameWaiters.clear();
+      const bytes = frame.data.length * 0.75;
+      if (png && bytes > pngLimit()) {
+        tab.stillFormat = "jpeg";
         void ack();
         void startScreencast("still").then(refreshFrame);
         return;
       }
-      newestFrameAt = swappedAt;
-      for (const resolve of frameWaiters) resolve(true);
-      frameWaiters.clear();
+      if (mode === "live") liveFrameBytes = bytes;
       const data = Buffer.from(frame.data, "base64");
       // A capture's frame often repeats what the viewer already shows.
       if (lastShown?.equals(data)) {
@@ -3827,8 +3871,6 @@ const make = Effect.gen(function* () {
                   dispatch,
                 );
               } else if (message.type === "wheel") {
-                // A scroll repaints every frame; waiting for the burst would send lossless ones first.
-                leaveStill();
                 // A reversal stays separate so scrolling clamped at an edge behaves as if unmerged.
                 await tab.control.humanLatest(
                   viewer.id,

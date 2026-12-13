@@ -1574,7 +1574,7 @@ it.effect("a first still that never returns does not stall the tab's later captu
         Effect.forkScoped,
       );
       // The fake draws no screencast frame for the capture, so the full still follows.
-      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(600));
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(1500));
       expect(Option.isSome(yield* Fiber.join(frame))).toBe(true);
     }),
   ).pipe(Effect.provide(layer)),
@@ -1611,7 +1611,8 @@ const pngFrame = (bytes = 16) =>
 const emitFrame = (
   session: ReturnType<typeof screencastSession>,
   sessionId: number,
-  data = Buffer.from(`frame ${sessionId}`).toString("base64"),
+  // Sized like a real live frame, which the lossless frames' size limit is relative to.
+  data = Buffer.from(`frame ${sessionId}`.padEnd(256, ".")).toString("base64"),
 ) => session.emit("Page.screencastFrame", { data, sessionId, metadata: {} });
 
 it.effect("a settled page streams lossless frames from a cheap capture's screencast frame", () =>
@@ -1639,7 +1640,7 @@ it.effect("a settled page streams lossless frames from a cheap capture's screenc
       expect(session.send).toHaveBeenCalledWith("Page.screencastFrameAck", { sessionId: 2 });
       // The capture's screencast frame arrives, so no full still follows.
       emitFrame(session, 3, pngFrame());
-      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(600));
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(1500));
       expect(screenshots(session)).toHaveLength(captures);
       expect(
         (yield* Queue.clear(output)).flatMap((item) =>
@@ -1657,7 +1658,9 @@ it.effect("a capture that draws no screencast frame falls back to a full lossles
       const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
       const session = screencastSession();
       emitFrame(session, 1);
-      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(800));
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(200));
+      yield* flushViewer;
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(1500));
       expect(screenshots(session).at(-1)).toEqual({ format: "png", optimizeForSpeed: true });
       const frames = yield* Queue.clear(
         viewer.output as Queue.Queue<ServerBrowser.ServerBrowserViewerOutput>,
@@ -1734,6 +1737,58 @@ it.effect("drops frames older than one shown and frames that repeat it", () =>
       ).toEqual(["newer"]);
       expect(session.send).toHaveBeenCalledWith("Page.screencastFrameAck", { sessionId: 2 });
       expect(session.send).toHaveBeenCalledWith("Page.screencastFrameAck", { sessionId: 3 });
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("drops frames painted just before a restart, but not after the clock steps back", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* openStreamedTab;
+      // Restarts are stamped on the wall clock, which screencast frame timestamps share.
+      const now = 1_000_000;
+      const clock = vi.spyOn(Date, "now").mockReturnValue(now * 1000);
+      yield* Effect.addFinalizer(() => Effect.sync(() => clock.mockRestore()));
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      const session = screencastSession();
+      const output = viewer.output as Queue.Queue<ServerBrowser.ServerBrowserViewerOutput>;
+      yield* Queue.clear(output);
+      const frame = (sessionId: number, text: string, timestamp: number) =>
+        session.emit("Page.screencastFrame", {
+          data: Buffer.from(text).toString("base64"),
+          sessionId,
+          metadata: { timestamp },
+        });
+      // Attaching started the stream, so this paint belongs to no stream of this viewer.
+      frame(1, "before the restart", now - 0.2);
+      frame(2, "after the clock stepped back", now - 30);
+      expect(
+        (yield* Queue.clear(output)).flatMap((item) =>
+          item._tag === "frame" ? [Buffer.from(item.data).toString()] : [],
+        ),
+      ).toEqual(["after the clock stepped back"]);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("a scroll key moves every viewer of the tab out of the lossless mode", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* openStreamedTab;
+      const scrolling = yield* browser.attachViewer({ ...viewerInput(tabId, true), ratio: 1 });
+      yield* browser.attachViewer({ ...viewerInput(tabId, false), ratio: 1 });
+      const sessions = contexts[0]!.sessions.filter((session) =>
+        session.send.mock.calls.some(([method]) => method === "Page.startScreencast"),
+      );
+      expect(sessions).toHaveLength(2);
+      for (const [index, session] of sessions.entries()) emitFrame(session, index + 1);
+      yield* Effect.promise(() => vi.advanceTimersByTimeAsync(200));
+      yield* flushViewer;
+      for (const session of sessions)
+        expect(screencastStarts(session).at(-1)).toMatchObject({ format: "png" });
+      yield* scrolling.input({ type: "key", action: "down", key: "PageDown", code: "PageDown" });
+      for (const session of sessions)
+        expect(screencastStarts(session).at(-1)).toMatchObject({ format: "jpeg", quality: 70 });
     }),
   ).pipe(Effect.provide(layer)),
 );

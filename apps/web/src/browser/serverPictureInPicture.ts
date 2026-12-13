@@ -113,6 +113,7 @@ export async function openServerPictureInPicture(input: {
         tabId: input.tabId,
         maxWidth: 1280,
         maxHeight: 1280,
+        ratio: window.devicePixelRatio || 1,
         interactive: false,
       },
       {

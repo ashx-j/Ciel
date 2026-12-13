@@ -25,7 +25,7 @@ import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import * as PreviewBrowserHost from "./PreviewBrowserHost.ts";
 import * as ServerBrowser from "./ServerBrowser.ts";
-import { routeLayer } from "./ServerBrowserStream.ts";
+import { makeFrameWindow, routeLayer } from "./ServerBrowserStream.ts";
 
 const platformLayer = NodeHttpPlatform.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
@@ -166,6 +166,24 @@ it.effect.each([
     expect(auth.requests).toEqual([resource]);
   }),
 );
+
+it("allows a second frame in flight until acks slow down", () => {
+  const window = makeFrameWindow();
+  expect(window.allowsSecond(1)).toBe(true);
+  window.sent(0);
+  window.acked(20);
+  window.sent(100);
+  window.acked(125);
+  expect(window.allowsSecond(1)).toBe(true);
+  expect(window.allowsSecond(2)).toBe(false);
+  // The second frame queued behind the first: its ack took 3 times the fastest.
+  window.sent(200);
+  window.acked(260);
+  expect(window.allowsSecond(1)).toBe(false);
+  window.sent(300);
+  window.acked(320);
+  expect(window.allowsSecond(1)).toBe(true);
+});
 
 it.effect(
   "keeps 2 frames in flight, sends replies ahead of stale frames and only the newest after an ack",
