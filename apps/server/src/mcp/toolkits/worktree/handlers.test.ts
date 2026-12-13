@@ -214,7 +214,7 @@ const handoffFrom = <A, E>(
           path.join(project, "ciel.json"),
           JSON.stringify({
             worktreeLayout: {
-              // Windows runs it with cmd.exe, which misreads the `\"` Node's quoting makes of a quote.
+              // Windows runs it with cmd.exe.
               create: onWindows
                 ? `type nul > ${marker} && git worktree add -q -b %CIEL_WORKTREE_BRANCH% %CIEL_WORKTREE_PROJECT_PATH%`
                 : `touch "${marker}" && git worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH"`,

@@ -41,7 +41,7 @@ const threadId = ThreadId.make("thread:task-folders");
 const onWindows = HostProcess.Platform.defaultValue() === "win32";
 // The layout commands with no cmd.exe variant below are POSIX shell, and Windows runs them with cmd.exe.
 const layoutCommandsUseSh = !onWindows;
-// cmd.exe misreads the `\"` Node's quoting makes of a double quote, so a cmd.exe variant has none.
+/** Picks the layout command text for the shell this host runs it with: sh, or cmd.exe on Windows. */
 const layoutCommand = (posix: string, cmd: string) => (onWindows ? cmd : posix);
 
 const layerFor = (
