@@ -1905,13 +1905,13 @@ it.live.skipIf(HostProcess.Platform.defaultValue() === "win32" || !symlinksSuppo
 it.live("runs a layout command that quotes a path with a space", () =>
   withState((state) =>
     Effect.gen(function* () {
-      const { fileSystem, path, tmp, run, repository } = yield* fixture;
+      const { fileSystem, path, run, repository } = yield* fixture;
       const project = yield* repository("project");
-      const marker = path.join(tmp, "ran marker");
+      // The command runs in the project folder.
       const create =
         HostProcess.Platform.defaultValue() === "win32"
-          ? `type nul > "${marker}" && git worktree add -q -b "%CIEL_WORKTREE_BRANCH%" "%CIEL_WORKTREE_PROJECT_PATH%"`
-          : `touch "${marker}" && git worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH"`;
+          ? `type nul > "ran marker" && git worktree add -q -b "%CIEL_WORKTREE_BRANCH%" "%CIEL_WORKTREE_PROJECT_PATH%"`
+          : `touch "ran marker" && git worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH"`;
       yield* fileSystem.writeFileString(
         path.join(project, "ciel.json"),
         JSON.stringify({ worktreeLayout: { create } }),
@@ -1924,7 +1924,7 @@ it.live("runs a layout command that quotes a path with a space", () =>
         { projectCommands: "permitted" },
       );
 
-      assert.isTrue(yield* fileSystem.exists(marker));
+      assert.isTrue(yield* fileSystem.exists(path.join(project, "ran marker")));
       assert.isNotNull(created);
       assert.equal(yield* run(created!.worktree.path, "symbolic-ref", "--short", "HEAD"), "quoted");
     }),
