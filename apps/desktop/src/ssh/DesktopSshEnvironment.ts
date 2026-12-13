@@ -80,13 +80,14 @@ export interface DesktopSshEnvironmentLayerOptions {
 }
 
 /**
- * Without an update channel the release archive would be T3 Code's, so the host must already have
- * `ciel` at this app's version and nothing is downloaded.
+ * The host downloads the release archive at this app's version, with this computer's release token.
+ * Without an update channel the host must already have `ciel` at that version.
  */
 export const resolveDesktopSshCliRunner = (
   environment: DesktopEnvironment.DesktopEnvironment["Service"],
   env: NodeJS.ProcessEnv,
   updateChannelConfigured: boolean,
+  releaseToken: Option.Option<string> = Option.none(),
 ): SshTunnel.RemoteT3RunnerOptions => {
   const devRemoteEntryPath = Option.getOrUndefined(environment.devRemoteT3ServerEntryPath);
   if (environment.isDevelopment && devRemoteEntryPath !== undefined) {
@@ -100,6 +101,9 @@ export const resolveDesktopSshCliRunner = (
     // An unpackaged Electron reports its own version, not the app's.
     archiveVersion: environment.isPackaged ? environment.appVersion : serverPackageJson.version,
     ...(releaseBaseUrl === undefined ? {} : { releaseBaseUrl }),
+    ...(updateChannelConfigured && Option.isSome(releaseToken)
+      ? { releaseToken: releaseToken.value }
+      : {}),
     downloadArchive: updateChannelConfigured,
   };
 };

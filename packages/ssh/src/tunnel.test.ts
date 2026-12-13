@@ -346,14 +346,18 @@ describe("ssh tunnel scripts", () => {
         NodeFS.writeFileSync(runner, SshTunnel.buildRemoteT3RunnerScript(ARCHIVE));
         const result = NodeChildProcess.spawnSync("sh", [runner, "--version"], {
           encoding: "utf8",
-          env: { HOME: NodePath.join(root, "home"), PATH: `${bin}:${process.env.PATH ?? ""}` },
+          env: {
+            HOME: NodePath.join(root, "home"),
+            PATH: `${bin}:${process.env.PATH ?? ""}`,
+            CIEL_RELEASE_TOKEN: "token",
+          },
         });
         assert.notEqual(result.status, 0);
         if (downloads) {
           assert.include(result.stderr, "download attempt");
           // A bare curl error does not tell the user that ciel itself could not be downloaded.
           assert.include(result.stderr, ARCHIVE.archiveVersion);
-          assert.include(result.stderr, "https://github.com/ashx-j/Ciel/releases/download");
+          assert.include(result.stderr, "https://api.github.com/repos/ashx-j/Ciel/releases/tags/v");
         } else {
           assert.notInclude(result.stderr, "download attempt");
           assert.include(result.stderr, "has no ciel release archive.");
@@ -460,7 +464,13 @@ describe("ssh tunnel scripts", () => {
           { mode: 0o755 },
         );
         const runner = NodePath.join(root, "run-ciel.sh");
-        NodeFS.writeFileSync(runner, SshTunnel.buildRemoteT3RunnerScript(ARCHIVE));
+        NodeFS.writeFileSync(
+          runner,
+          SshTunnel.buildRemoteT3RunnerScript({
+            ...ARCHIVE,
+            releaseBaseUrl: "https://mirror.invalid",
+          }),
+        );
         const result = NodeChildProcess.spawnSync(NodePath.join(bin, "sh"), [runner, "--version"], {
           encoding: "utf8",
           env: { HOME: home, PATH: bin },
@@ -473,6 +483,152 @@ describe("ssh tunnel scripts", () => {
       }
     },
   );
+
+  it.skipIf(windowsHost)(
+    "downloads from the private GitHub releases with the token on curl's stdin only",
+    () => {
+      const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-runner-"));
+      try {
+        const bin = NodePath.join(root, "bin");
+        const release = NodePath.join(root, "release");
+        const home = NodePath.join(root, "home");
+        const archive = `ciel-${ARCHIVE.archiveVersion}-linux-x64.tar.gz`;
+        const assets = "https://api.github.com/repos/ashx-j/Ciel/releases/assets";
+        NodeFS.mkdirSync(bin);
+        NodeFS.mkdirSync(home);
+        NodeFS.mkdirSync(NodePath.join(release, "stem"), { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(release, "stem", "ciel"),
+          `#!/bin/sh\necho "ciel v${ARCHIVE.archiveVersion}"\n`,
+          { mode: 0o755 },
+        );
+        NodeChildProcess.execFileSync("tar", ["-czf", "archive", "stem"], { cwd: release });
+        NodeChildProcess.execFileSync(
+          "sh",
+          ["-c", `sha256sum archive | sed 's/archive$/${archive}/' > sums`],
+          {
+            cwd: release,
+          },
+        );
+        NodeFS.writeFileSync(
+          NodePath.join(release, "release.json"),
+          JSON.stringify(
+            {
+              url: "https://api.github.com/repos/ashx-j/Ciel/releases/1",
+              name: `v${ARCHIVE.archiveVersion}`,
+              assets: [
+                {
+                  url: `${assets}/11`,
+                  name: "SHA256SUMS",
+                  uploader: { url: "https://api.github.com/users/a" },
+                },
+                {
+                  url: `${assets}/12`,
+                  name: archive,
+                  uploader: { url: "https://api.github.com/users/a" },
+                },
+              ],
+            },
+            null,
+            2,
+          ),
+        );
+        NodeFS.writeFileSync(
+          NodePath.join(bin, "uname"),
+          '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
+          { mode: 0o755 },
+        );
+        NodeFS.writeFileSync(
+          NodePath.join(bin, "curl"),
+          [
+            "#!/bin/sh",
+            `cat >> "${root}/config.log"`,
+            `printf '%s\\n' "$@" >> "${root}/args.log"`,
+            'for a; do case "$a" in http*) url="$a" ;; esac; done',
+            'prev=""; for a; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done',
+            'case "$url" in',
+            `  */releases/tags/v${ARCHIVE.archiveVersion}) cp "${release}/release.json" "$out" ;;`,
+            `  */assets/11) cp "${release}/sums" "$out" ;;`,
+            `  */assets/12) cp "${release}/archive" "$out" ;;`,
+            "  *) exit 22 ;;",
+            "esac",
+            "",
+          ].join("\n"),
+          { mode: 0o755 },
+        );
+        const runner = NodePath.join(root, "run-ciel.sh");
+        NodeFS.writeFileSync(runner, SshTunnel.buildRemoteT3RunnerScript(ARCHIVE));
+        const result = NodeChildProcess.spawnSync("sh", [runner, "--version"], {
+          encoding: "utf8",
+          env: {
+            HOME: home,
+            PATH: `${bin}:${process.env.PATH ?? ""}`,
+            CIEL_RELEASE_TOKEN: "secret-token",
+          },
+        });
+        assert.equal(result.stderr, "");
+        assert.equal(result.stdout, `ciel v${ARCHIVE.archiveVersion}\n`);
+        assert.notInclude(
+          NodeFS.readFileSync(NodePath.join(root, "args.log"), "utf8"),
+          "secret-token",
+        );
+        assert.include(
+          NodeFS.readFileSync(NodePath.join(root, "config.log"), "utf8"),
+          'header = "Authorization: Bearer secret-token"',
+        );
+        assert.isTrue(
+          NodeFS.existsSync(
+            NodePath.join(
+              home,
+              ".ciel/runtime/versions",
+              ARCHIVE.archiveVersion,
+              ".install-complete",
+            ),
+          ),
+        );
+      } finally {
+        NodeFS.rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.skipIf(windowsHost)("asks for a release token before downloading without one", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-runner-"));
+    try {
+      const bin = NodePath.join(root, "bin");
+      NodeFS.mkdirSync(bin);
+      NodeFS.mkdirSync(NodePath.join(root, "home"));
+      NodeFS.writeFileSync(
+        NodePath.join(bin, "uname"),
+        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
+        { mode: 0o755 },
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(bin, "curl"),
+        '#!/bin/sh\necho "download attempt" >&2\nexit 1\n',
+        {
+          mode: 0o755,
+        },
+      );
+      const runner = NodePath.join(root, "run-ciel.sh");
+      NodeFS.writeFileSync(runner, SshTunnel.buildRemoteT3RunnerScript(ARCHIVE));
+      const result = NodeChildProcess.spawnSync("sh", [runner, "--version"], {
+        encoding: "utf8",
+        env: { HOME: NodePath.join(root, "home"), PATH: `${bin}:${process.env.PATH ?? ""}` },
+      });
+      assert.notEqual(result.status, 0);
+      assert.include(result.stderr, "ciel release-token set");
+      assert.notInclude(result.stderr, "download attempt");
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("sends the release token in the launch script and never writes it into the runner", () => {
+    const options = { ...ARCHIVE, releaseToken: "secret-token" };
+    assert.include(SshTunnel.buildRemoteLaunchScript(options), "T3_RELEASE_TOKEN='secret-token'");
+    assert.notInclude(SshTunnel.buildRemoteT3RunnerScript(options), "secret-token");
+  });
 
   it.skipIf(windowsHost)("requires an installed ciel and never downloads when told not to", () => {
     const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-runner-"));

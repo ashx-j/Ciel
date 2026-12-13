@@ -32,6 +32,7 @@ import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopObservability from "../app/DesktopObservability.ts";
 import * as DesktopState from "../app/DesktopState.ts";
+import { readReleaseToken } from "../ciel/releaseToken.ts";
 import { UpdateChannelConfigured } from "../ciel/updateChannel.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
@@ -43,7 +44,8 @@ import {
   normalizeDesktopUpdateReleaseNotes,
   releaseNotesOfOfferedVersion,
 } from "./releaseNotes.ts";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { CIEL_COMMAND, CIEL_RELEASE_REPOSITORY } from "@t3tools/shared/cielIdentity";
+import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
   createInitialDesktopUpdateState,
@@ -342,6 +344,8 @@ function shouldBroadcastDownloadProgress(
   return nextStep !== previousStep || nextPercent === 100;
 }
 
+const RELEASE_REPOSITORY_NAME = `${CIEL_RELEASE_REPOSITORY.owner}/${CIEL_RELEASE_REPOSITORY.repo}`;
+
 function getAutoUpdateDisabledReason(args: {
   updateChannelConfigured: boolean;
   policy: DesktopUpdatePolicy.UpdatePolicy;
@@ -352,6 +356,7 @@ function getAutoUpdateDisabledReason(args: {
   isDebPackage: boolean;
   disabledByEnv: boolean;
   hasUpdateFeedConfig: boolean;
+  missingReleaseToken: boolean;
 }): string | null {
   if (!args.updateChannelConfigured) {
     return "Automatic updates are not available because Ciel publishes no desktop releases yet.";
@@ -370,6 +375,9 @@ function getAutoUpdateDisabledReason(args: {
   }
   if (args.platform === "linux" && !args.appImage && !args.isDebPackage) {
     return "Automatic updates on Linux require the AppImage or the .deb package.";
+  }
+  if (args.missingReleaseToken) {
+    return `Automatic updates need this computer's read-only token for ${RELEASE_REPOSITORY_NAME}. Save it with \`${CIEL_COMMAND} release-token set\`, then restart Ciel.`;
   }
   return null;
 }
@@ -398,6 +406,7 @@ export const make = Effect.gen(function* () {
   const desktopSettings = yield* DesktopAppSettings.DesktopAppSettings;
   const policy = yield* DesktopUpdatePolicy.DesktopUpdatePolicy;
   const updateChannelConfigured = yield* UpdateChannelConfigured;
+  const releaseToken = yield* readReleaseToken(environment.stateDir);
   // Any user can set the mock flag, so it never replaces an administrator's update source.
   const mockUpdates = updateChannelConfigured && config.mockUpdates && policy.message === null;
 
@@ -498,6 +507,8 @@ export const make = Effect.gen(function* () {
         appImage: Option.getOrUndefined(config.appImagePath),
         isDebPackage,
         disabledByEnv: config.disableAutoUpdate,
+        missingReleaseToken:
+          !mockUpdates && policy.feedUrl === undefined && Option.isNone(releaseToken),
         hasUpdateFeedConfig: hasFeedConfig,
       }),
     );
@@ -579,7 +590,9 @@ export const make = Effect.gen(function* () {
     channel: DesktopUpdateChannel,
   ) {
     yield* Effect.annotateCurrentSpan({ channel });
-    const allowsPrerelease = channel === "nightly";
+    // A preview build is a test build, published as a prerelease, and updates to newer ones.
+    const allowsPrerelease =
+      channel === "nightly" || cliReleaseChannelOf(environment.appVersion) === "preview";
     yield* electronUpdater.setChannel(channel);
     yield* electronUpdater.setAllowPrerelease(allowsPrerelease);
     // An older build can lack migrations this one ran. Only a guarded track switch's own check
@@ -1348,6 +1361,15 @@ export const make = Effect.gen(function* () {
         yield* electronUpdater.setFeedURL({
           provider: "generic",
           url: policy.feedUrl,
+        } as ElectronUpdater.ElectronUpdaterFeedUrl);
+      } else if (Option.isSome(releaseToken)) {
+        // The repository is private, so its releases are read through the API with the token.
+        yield* electronUpdater.setFeedURL({
+          provider: "github",
+          owner: CIEL_RELEASE_REPOSITORY.owner,
+          repo: CIEL_RELEASE_REPOSITORY.repo,
+          private: true,
+          token: releaseToken.value,
         } as ElectronUpdater.ElectronUpdaterFeedUrl);
       }
       yield* Ref.set(updaterConfiguredRef, true);
