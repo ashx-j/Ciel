@@ -56,7 +56,7 @@ Every upload adds its server archives to `SHA256SUMS` and uploads the commit's `
 - The resource monitor, the Cursor SDK, the Clerk natives and the relay config, which Ciel removed.
 - The mock update server and the web brand swap, whose scripts were not copied.
 
-To ship a new model list without a release, upload it to the newest published release:
+To ship a new model list without a release, upload it to the newest published Stable release:
 
 ```
 gh release upload v<version> apps/server/src/provider/model-manifest.json --clobber -R ashx-j/Ciel

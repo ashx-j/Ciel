@@ -351,9 +351,9 @@ describe("ssh tunnel scripts", () => {
         assert.notEqual(result.status, 0);
         if (downloads) {
           assert.include(result.stderr, "download attempt");
-          // A bare curl error does not tell the user that t3 itself could not be downloaded.
+          // A bare curl error does not tell the user that ciel itself could not be downloaded.
           assert.include(result.stderr, ARCHIVE.archiveVersion);
-          assert.include(result.stderr, "https://github.com/pingdotgg/t3code/releases/download");
+          assert.include(result.stderr, "https://github.com/ashx-j/Ciel/releases/download");
         } else {
           assert.notInclude(result.stderr, "download attempt");
           assert.include(result.stderr, "has no ciel release archive.");
@@ -419,7 +419,7 @@ describe("ssh tunnel scripts", () => {
         const bin = NodePath.join(root, "bin");
         const release = NodePath.join(root, "release");
         const home = NodePath.join(root, "home\ncache");
-        const archive = `t3-${ARCHIVE.archiveVersion}-linux-x64.tar.gz`;
+        const archive = `ciel-${ARCHIVE.archiveVersion}-linux-x64.tar.gz`;
         NodeFS.mkdirSync(bin);
         NodeFS.mkdirSync(home);
         NodeFS.mkdirSync(NodePath.join(release, "t3"), { recursive: true });
