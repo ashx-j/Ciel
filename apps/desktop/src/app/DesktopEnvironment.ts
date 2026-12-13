@@ -5,6 +5,7 @@ import type {
   DesktopRuntimeInfo,
 } from "@t3tools/contracts";
 import { CIEL_BUNDLE_ID, CIEL_PRODUCT_NAME } from "@t3tools/shared/cielIdentity";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -20,7 +21,6 @@ import {
   resolveDesktopStateDir,
   type JoinPath,
 } from "./DesktopStatePaths.ts";
-import { isNightlyDesktopVersion } from "../updates/updateChannels.ts";
 import type { OtlpProtocol } from "@t3tools/shared/observability";
 
 export interface MakeDesktopEnvironmentInput {
@@ -100,7 +100,8 @@ function resolveDesktopAppStageLabel(input: {
     return "Dev";
   }
 
-  return isNightlyDesktopVersion(input.appVersion) ? "Nightly" : "Beta";
+  const channel = cliReleaseChannelOf(input.appVersion);
+  return channel === "nightly" ? "Nightly" : channel === "preview" ? "Preview" : "Beta";
 }
 
 export function resolveDesktopAppBranding(input: {
