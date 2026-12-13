@@ -1603,8 +1603,8 @@ export function resolveDesktopUpdateChannel(version: string): "latest" | "nightl
 
 /**
  * electron-builder writes app-update.yml and the channel's feed file from this. The channel is
- * explicit because electron-builder otherwise names it after a prerelease tag, so a preview build
- * would get preview.yml, which no installed app reads.
+ * explicit because electron-builder otherwise names it after a prerelease tag. A preview build
+ * publishes latest.yml, which an installed preview app reads after its request for preview.yml misses.
  */
 export function resolveGitHubPublishConfig(version: string) {
   const channel = resolveDesktopUpdateChannel(version);

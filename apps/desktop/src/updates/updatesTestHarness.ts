@@ -59,6 +59,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   const checkAllowedDowngrade: boolean[] = [];
   let fullChangelog = false;
   let allowPrerelease = false;
+  let updaterChannel: string | undefined;
   const feedUrls: ElectronUpdater.ElectronUpdaterFeedUrl[] = [];
   const listeners = new Map<string, Set<(...args: readonly unknown[]) => void>>();
   const sentStates: DesktopUpdateState[] = [];
@@ -88,7 +89,12 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       }),
     setAutoDownload: () => Effect.void,
     setAutoInstallOnAppQuit: () => Effect.void,
-    setChannel: () => Effect.void,
+    // electron-updater's channel setter also allows downgrades, so the updater must reset it.
+    setChannel: (value) =>
+      Effect.sync(() => {
+        updaterChannel = value;
+        allowDowngrade = true;
+      }),
     setAllowPrerelease: (value) =>
       Effect.sync(() => {
         allowPrerelease = value;
@@ -335,6 +341,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     feedUrls: (): ElectronUpdater.ElectronUpdaterFeedUrl[] => feedUrls,
     fullChangelog: () => fullChangelog,
     allowPrerelease: () => allowPrerelease,
+    updaterChannel: () => updaterChannel,
     /** Whether each feed check could offer an older release, and the flag now. */
     checkAllowedDowngrade,
     allowDowngrade: () => allowDowngrade,

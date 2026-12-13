@@ -78,7 +78,7 @@ Do all of it, even after a failure:
 3. Put `CIEL_HOME` and `CIEL_PORT` back to the user values step 2 recorded, or remove them with `[Environment]::SetEnvironmentVariable('<name>', $null, 'User')` if they had none, then `Remove-Item Env:CIEL_HOME, Env:CIEL_PORT`.
 4. If this run started the laptop's test server, run the laptop's `stop` command and stop the port forward, as in "Cleanup" of section 4 of `docs/windows-test.md`. If its `start` failed, run nothing on the laptop.
 5. Delete each release this run created, with its tag: `gh release delete v<version> --cleanup-tag --yes -R ashx-j/Ciel`. `gh release list -R ashx-j/Ciel` and `git ls-remote --tags origin` no longer list them.
-6. Delete `%APPDATA%\ciel`, which step 2 found missing, so this run made it. Then delete `<S>`.
+6. If step 2 found `%APPDATA%\ciel` missing, this run made it: delete it. Otherwise leave it. Then delete `<S>`.
 7. Check that nothing listens on the ports your processes used, and that `%USERPROFILE%\.ciel` is as step 2 found it.
 
 ## Report

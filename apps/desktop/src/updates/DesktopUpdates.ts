@@ -580,16 +580,20 @@ export const make = Effect.gen(function* () {
   ) {
     yield* Effect.annotateCurrentSpan({ channel });
     // A preview build is a test build, published as a prerelease, and updates to newer ones.
-    const allowsPrerelease =
-      channel === "nightly" || cliReleaseChannelOf(environment.appVersion) === "preview";
-    yield* electronUpdater.setChannel(channel);
+    const previewBuild = cliReleaseChannelOf(environment.appVersion) === "preview";
+    const allowsPrerelease = channel === "nightly" || previewBuild;
+    // The GitHub provider offers a prerelease only on the channel its tag names, then falls back to
+    // latest.yml. The generic feeds of the mock server and a managed mirror have no preview.yml.
+    const updaterChannel =
+      previewBuild && !mockUpdates && policy.feedUrl === undefined ? "preview" : channel;
+    yield* electronUpdater.setChannel(updaterChannel);
     yield* electronUpdater.setAllowPrerelease(allowsPrerelease);
     // An older build can lack migrations this one ran. Only a guarded track switch's own check
     // may offer one.
     yield* electronUpdater.setAllowDowngrade(false);
     yield* electronUpdater.setFullChangelog(allowsPrerelease);
     yield* logUpdaterInfo("using update channel", {
-      channel,
+      channel: updaterChannel,
       allowPrerelease: allowsPrerelease,
       fullChangelog: allowsPrerelease,
     });

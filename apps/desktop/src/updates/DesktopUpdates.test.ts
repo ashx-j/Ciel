@@ -1446,6 +1446,7 @@ describe("DesktopUpdates from Ciel's release feed", () => {
         assert.equal((yield* updates.getState).status, "idle");
         // electron-updater reads app-update.yml itself, so nothing replaces its feed.
         assert.deepEqual(harness.feedUrls(), []);
+        assert.equal(harness.updaterChannel(), "latest");
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
@@ -1458,6 +1459,8 @@ describe("DesktopUpdates from Ciel's release feed", () => {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         yield* updates.configure;
         assert.isTrue(harness.allowPrerelease());
+        // The GitHub provider skips a prerelease whose tag names another channel than this one.
+        assert.equal(harness.updaterChannel(), "preview");
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });
