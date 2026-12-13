@@ -1611,7 +1611,7 @@ const pngFrame = (bytes = 16) =>
 const emitFrame = (
   session: ReturnType<typeof screencastSession>,
   sessionId: number,
-  data = "ZnJhbWU=",
+  data = Buffer.from(`frame ${sessionId}`).toString("base64"),
 ) => session.emit("Page.screencastFrame", { data, sessionId, metadata: {} });
 
 it.effect("a settled page streams lossless frames from a cheap capture's screencast frame", () =>
@@ -1705,6 +1705,35 @@ it.effect.each([
       const widths = screencastStarts(session).map((start) => start.maxWidth);
       if (motionWidth === undefined) expect(widths.every((width) => width === 1280)).toBe(true);
       else expect(widths.at(-1)).toBe(motionWidth);
+    }),
+  ).pipe(Effect.provide(layer)),
+);
+
+it.effect("drops frames older than one shown and frames that repeat it", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { browser, tabId } = yield* openStreamedTab;
+      const viewer = yield* browser.attachViewer(viewerInput(tabId, true));
+      const session = screencastSession();
+      const output = viewer.output as Queue.Queue<ServerBrowser.ServerBrowserViewerOutput>;
+      yield* Queue.clear(output);
+      const frame = (sessionId: number, text: string, monotonicTimestamp: number) =>
+        session.emit("Page.screencastFrame", {
+          data: Buffer.from(text).toString("base64"),
+          sessionId,
+          metadata: { monotonicTimestamp },
+        });
+      frame(1, "newer", 2);
+      // Encoded concurrently, the older paint finishes last.
+      frame(2, "older", 1);
+      frame(3, "newer", 3);
+      expect(
+        (yield* Queue.clear(output)).flatMap((item) =>
+          item._tag === "frame" ? [Buffer.from(item.data).toString()] : [],
+        ),
+      ).toEqual(["newer"]);
+      expect(session.send).toHaveBeenCalledWith("Page.screencastFrameAck", { sessionId: 2 });
+      expect(session.send).toHaveBeenCalledWith("Page.screencastFrameAck", { sessionId: 3 });
     }),
   ).pipe(Effect.provide(layer)),
 );

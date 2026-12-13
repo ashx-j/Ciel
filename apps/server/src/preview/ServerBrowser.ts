@@ -3498,6 +3498,14 @@ const make = Effect.gen(function* () {
     let mode: "live" | "motion" | "still" = "live";
     // Counts mode changes, so a capture that finishes after one is dropped.
     let generation = 0;
+    // A capture that finishes after a newer frame was shown is dropped too.
+    let framesShown = 0;
+    let lastShown: Buffer | null = null;
+    // Chromium encodes frames concurrently, so an older one can arrive after a newer one.
+    let newestFrameAt = 0;
+    // Electron's Chromium drops frames past its unacked limit and has no `sendLastFrame`.
+    let unacked = 0;
+    let mayHaveDropped = false;
     let stillFormat: "png" | "jpeg" = "png";
     const recentFrames: Array<number> = [];
     let screencastParams = Promise.resolve();
@@ -3511,8 +3519,8 @@ const make = Effect.gen(function* () {
             quality: next === "motion" ? Math.min(quality, SCREENCAST_MOTION_QUALITY) : quality,
           } as const);
     const startScreencast = (next: typeof mode) => {
+      if (next !== mode) generation += 1;
       mode = next;
-      generation += 1;
       const scale = next === "motion" ? motionScale : 1;
       const params = {
         ...encoding(next),
@@ -3574,7 +3582,11 @@ const make = Effect.gen(function* () {
         );
         return screencastParams;
       },
-      resume: () => startScreencast(mode),
+      // The page may have changed while paused. Not awaited: the refresh needs the held capture lock.
+      resume: () =>
+        startScreencast(mode).then(() => {
+          void refreshFrame();
+        }),
       scrolledAt: 0,
       requestedSize: null,
     };
@@ -3615,19 +3627,22 @@ const make = Effect.gen(function* () {
     const pushStill = async (): Promise<void> => {
       const started = generation;
       const still = mode === "still";
-      const data = await withStillTimeout(() =>
-        ServerBrowserPage.captureViewport(
+      let shown = framesShown;
+      const data = await withStillTimeout(() => {
+        shown = framesShown;
+        return ServerBrowserPage.captureViewport(
           session,
           still ? { ...encoding("still"), optimizeForSpeed: true } : { format: "jpeg", quality },
-        ),
-      );
-      if (!data || generation !== started) return;
+        );
+      });
+      if (!data || generation !== started || framesShown !== shown) return;
       if (still && stillFormat === "png" && data.length * 0.75 > SCREENCAST_STILL_PNG_MAX_BYTES) {
         stillFormat = "jpeg";
         await startScreencast("still");
         return pushStill();
       }
-      viewer.push({ _tag: "frame", data: Buffer.from(data, "base64"), ack: Effect.void });
+      lastShown = Buffer.from(data, "base64");
+      viewer.push({ _tag: "frame", data: lastShown, ack: Effect.void });
     };
     /** Resolves on the next frame in the current mode's format. */
     const nextFrame = () => new Promise<true>((resolve) => frameWaiters.add(resolve));
@@ -3638,22 +3653,32 @@ const make = Effect.gen(function* () {
     // A full capture is the fallback when no frame arrives.
     const refreshFrame = async () => {
       const framed = nextFrame();
+      let framedEarly = false;
+      void framed.then(() => {
+        framedEarly = true;
+      });
       let triggeredAt = 0;
-      await withStillTimeout(() => {
+      await withStillTimeout(async () => {
+        // A frame that arrived while this waited for the lock already did the capture's job.
+        if (framedEarly) return null;
         triggeredAt = Date.now();
         return session.send("Page.captureScreenshot", { format: "jpeg", quality: 1 });
       });
       const wait = (triggeredAt || Date.now()) + SCREENCAST_PAINT_WAIT_MS - Date.now();
       if (!(await frameWithin(framed, wait))) await pushStill();
     };
-    // Starting at scroll size skips a restart once the scroll's frames pile up.
+    // Starting at scroll size skips a restart once the scroll's frames pile up. Settling is armed
+    // too, since a wheel that lands while the stream restarts may draw no frame to arm it.
     const leaveStill = () => {
-      if (mode === "still") void startScreencast(motionScale < 1 ? "motion" : "live");
+      if (mode === "still")
+        void startScreencast(motionScale < 1 ? "motion" : "live").then(armSettle);
     };
+    // Any viewer's scroll counts, so viewers who only watch get scroll pacing too.
+    const scrolledAt = () => Math.max(0, ...[...tab.viewers].map((each) => each.scrolledAt));
     const nextAckSlot = () => {
       const now = Date.now();
       const spacing =
-        now - viewer.scrolledAt < SCREENCAST_MOTION_WINDOW_MS
+        now - scrolledAt() < SCREENCAST_MOTION_WINDOW_MS
           ? SCREENCAST_SCROLL_FRAME_MS
           : SCREENCAST_FRAME_MS;
       nextAckAt = Math.max(now, nextAckAt + spacing);
@@ -3664,11 +3689,14 @@ const make = Effect.gen(function* () {
     const settle = () => {
       settleTimer = null;
       // Frames that stall on a slow link mid-scroll are not a settled page.
-      if (Date.now() - viewer.scrolledAt < SCREENCAST_SETTLE_MS) return armSettle();
+      if (Date.now() - scrolledAt() < SCREENCAST_SETTLE_MS) return armSettle();
       recentFrames.length = 0;
       // A desktop tab's viewers and recording share one native screencast, so it stays JPEG.
       if (tab.desktop) {
+        const dropped = mayHaveDropped;
+        mayHaveDropped = false;
         if (mode === "motion") void startScreencast("live").then(refreshFrame);
+        else if (dropped) void refreshFrame();
         return;
       }
       // Capturing right after the restart lets Chromium paint once for both.
@@ -3689,27 +3717,40 @@ const make = Effect.gen(function* () {
       const ack = () =>
         session.send("Page.screencastFrameAck", { sessionId: frame.sessionId }).catch(constVoid);
       const png = frame.data.startsWith(PNG_BASE64_SIGNATURE);
+      const swappedAt = frame.metadata.monotonicTimestamp ?? frame.metadata.timestamp ?? 0;
+      // Frames from the stream a restart is replacing, or older than one already shown, would
+      // overwrite newer ones.
+      if (png !== (mode === "still" && stillFormat === "png") || swappedAt < newestFrameAt) {
+        void ack();
+        return;
+      }
       if (png && frame.data.length * 0.75 > SCREENCAST_STILL_PNG_MAX_BYTES) {
         stillFormat = "jpeg";
         void ack();
-        if (mode === "still") void startScreencast("still").then(refreshFrame);
+        void startScreencast("still").then(refreshFrame);
         return;
       }
-      // A frame from the stream a restart is replacing would overwrite the new mode's frames.
-      if (png !== (mode === "still" && stillFormat === "png")) {
-        void ack();
-        return;
-      }
+      newestFrameAt = swappedAt;
       for (const resolve of frameWaiters) resolve(true);
       frameWaiters.clear();
       const data = Buffer.from(frame.data, "base64");
+      // A capture's frame often repeats what the viewer already shows.
+      if (lastShown?.equals(data)) {
+        void ack();
+        return;
+      }
+      lastShown = data;
+      framesShown += 1;
+      if (unacked > 0) mayHaveDropped = true;
+      unacked += 1;
       const arrivedAt = Date.now();
       recentFrames.push(arrivedAt);
       while (recentFrames[0]! < arrivedAt - SCREENCAST_MOTION_WINDOW_MS) recentFrames.shift();
-      const scrolling = arrivedAt - viewer.scrolledAt < SCREENCAST_MOTION_WINDOW_MS;
+      // Entering and leaving scroll size share one cutoff, so trailing frames cause no extra restart.
+      const scrolling = arrivedAt - scrolledAt() < SCREENCAST_SETTLE_MS;
       const next =
         mode === "motion"
-          ? arrivedAt - viewer.scrolledAt > SCREENCAST_SETTLE_MS
+          ? !scrolling
             ? "live"
             : mode
           : recentFrames.length >= SCREENCAST_MOTION_FRAMES
@@ -3725,7 +3766,12 @@ const make = Effect.gen(function* () {
       viewer.push({
         _tag: "frame",
         data,
-        ack: Effect.promise(() => sleepUntil(nextAckSlot()).then(ack)),
+        ack: Effect.promise(() =>
+          sleepUntil(nextAckSlot()).then(() => {
+            unacked -= 1;
+            return ack();
+          }),
+        ),
       });
     });
     void broadcastViewport(tab).catch(constVoid);

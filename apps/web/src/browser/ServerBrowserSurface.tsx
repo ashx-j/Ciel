@@ -386,8 +386,10 @@ export function ServerBrowserSurface(props: {
     let stopWatchingRatio = () => {};
     const watchRatio = () => {
       const query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      // Measured again, since the panel can resize in the same move.
       const changed = () => {
-        growCap();
+        sizeRef.current = null;
+        measure();
         watchRatio();
       };
       query.addEventListener("change", changed, { once: true });
