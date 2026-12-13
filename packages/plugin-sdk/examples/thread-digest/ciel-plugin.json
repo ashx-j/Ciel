@@ -1,0 +1,19 @@
+{
+  "id": "thread-digest",
+  "name": "Thread digest",
+  "version": "0.1.1",
+  "description": "Adds a note to the thread when a run ends, saying how it ended and how long it took.",
+  "engines": { "ciel": ">=0.1.5" },
+  "server": "./server.cjs",
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "onlyProblems": {
+        "type": "boolean",
+        "title": "Only runs that failed or were stopped",
+        "default": false
+      }
+    },
+    "additionalProperties": false
+  }
+}

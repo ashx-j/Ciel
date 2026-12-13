@@ -1,0 +1,43 @@
+# Brand
+
+## Logo
+
+The logo is a white sun made of square pixels over a blurred, grainy crop of sunset clouds. The sun is solid at the top right and breaks up toward the bottom left. Ash chose it on 2026-12-05 and made the sun 26% bigger on 2026-12-08, so it is 72% of the icon's width.
+
+Files:
+
+- `assets/icon.svg`: the logo as a small SVG. The README shows it, and T3 Code shows it as this project's icon. It keeps the big logo's fine grid at every size, so it is not sharp below 64 px.
+- `assets/logo/ciel-logo.png`: the logo at 1024 px with rounded corners. Make app icons of 64 px and larger from this file.
+- `assets/logo/ciel-logo-16.png`, `-20`, `-24`, `-30`, `-32`, `-36`, `-40`, `-48`, `-60`: the logo for small icons. Use the file that matches the icon's size, and do not scale it. A 2x screen gets the file of double the size where one exists. 20, 30, 36, 40, and 60 px are the sizes Windows asks for at higher display scaling.
+- `assets/logo/ciel-logo.ico`: the desktop app's Windows icon. It holds every small file and 64, 96, 128, and 256 px copies of the big logo.
+- `assets/logo/ciel-logo-macos.png`: the desktop app's macOS icon, the big logo at 824 px centered on a clear 1024 px canvas, the size macOS expects an app icon to fill.
+- `apps/web/public/`: the web app's icons. `favicon.ico` holds the 16, 24, 32, and 48 px small files, `favicon-32x32.png` is the 32 px file, and `apple-touch-icon.png` (180 px), `icon-192x192.png`, and `icon-512x512.png` are the big logo shrunk.
+- `apps/web/src/components/T3AppIcon.tsx` shows the logo in the web app from the small files, and `T3Wordmark.tsx` shows it at 16 px followed by the name Ciel in text. The files keep T3 Code's names so its fixes port as diffs.
+- `assets/logo/ciel-sun.svg` and `ciel-sun.png`: the sun alone on a transparent background, in the same place as in the logo. The SVG takes the surrounding text color when its markup is placed inline in a page, and is black when loaded as an image file. The PNG is white at 1024 px.
+- `apps/web/src/components/onboarding/WelcomeSky.tsx` draws the Welcome page's panel: the logo's sky in CSS gradients and grain, and the sun read square by square from `ciel-sun.svg`, so a new sun shows there without changes. The sky stays grey and the sun faint until an agent is ready.
+- `assets/logo/ciel-sun-13.svg`, `ciel-sun-19.svg`, and their `@2x` files: the sun alone on a 13 px and a 19 px square. `apps/web/src/components/CielSunIcon.tsx` shows either one in the text color. The web app's sidebar shows the 19 px sun before the name Ciel, and the conversation shows the 13 px sun as the icon of Ciel's own tool calls and of the row for a thread an agent created. Each plain file has 1 square per CSS pixel. A 2x screen gets the `@2x` file, drawn on a grid twice as fine with 1 square per screen pixel.
+- `assets/logo/sky-crop.png`: the piece of the photo behind the sun, before blur and grain.
+- `assets/logo/make-logo.py`: draws every logo and icon file above from the crop. Its header says how to run it.
+- `assets/logo/sidebar-sky.jpg`: a wide band of the photo, blurred to remove its own grain and compression noise, with even film grain added back, behind the web app's sidebar header, where it fades out toward the bottom. The Appearance setting "Environment identification" turns it off. `assets/logo/make-sidebar-sky.py` downloads the full photo and cuts the band from it.
+- `apps/desktop/resources/dmg/dmg-background-*.svg`: the macOS installer backgrounds. Each embeds `ciel-logo-48.png` as base64, so after a logo change, embed the new file again.
+
+To change the logo, change the script and run it. Do not edit the logo files by hand.
+
+The big logo is drawn on a grid of 64 by 64 squares. An icon under 64 px has too few screen pixels to show them, and a shrunk copy turns the sun into a smooth shaded ball. Each small file has its own sun instead, drawn on a grid where 1 square is 1 screen pixel. Its pattern differs from the big logo's. Ash chose this over softening the sun's outline with partly see-through pixels.
+
+## Alternatives
+
+Ash kept 2 other versions of the big logo on 2026-12-06. Nothing uses them. Both have the same sun as the logo, at 1024 px with rounded corners.
+
+- `assets/logo/alternatives/ciel-logo-no-grain.png`: the sky without film grain. To draw it again, set `GRAIN` to 0 in the script.
+- `assets/logo/alternatives/ciel-logo-black.png`: a black background in place of the sky. To draw it again, replace the script's `bg` with a black image of the same size.
+
+The script does not write these 2 files, so a logo change leaves them as they are.
+
+## Send button
+
+The send button shows the logo's sunset sky behind its icon, as 3 SVG gradients in `apps/web/src/components/chat/SendButtonSkyArt.tsx`, on every build and with every Appearance setting. The colors are sampled from the blurred sky crop. The sky has no sun and no grain, because the white icon sits where the sun would be and grain does not show at 32 px. Ash chose it on 2026-12-09 over the photo itself.
+
+## Photo
+
+The sky is a crop of a photo by Jason Leung on Unsplash, photo ID `iBZEei_i0WU`. The Unsplash License allows use in a shipped product without credit.

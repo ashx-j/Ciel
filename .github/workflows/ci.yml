@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # One job, because each job pays its own install. Every check runs even when
+  # an earlier one fails.
+  # The apps/server suite stays out: docs/building.md says why.
+  check:
+    name: Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      # The desktop tests compile the browser secret helper against libsecret.
+      - name: Install libsecret
+        run: sudo apt-get update && sudo apt-get install -y libsecret-1-dev pkg-config
+
+      - name: Setup Vite+
+        id: deps
+        uses: voidzero-dev/setup-vp@250f29ce396baf5e8f24498e17c0dfdebabc26eb # v1.15.0
+        with:
+          node-version-file: package.json
+          cache: true
+          run-install: true
+
+      - name: Cache Electron download
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/electron
+          key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/electron@*/node_modules/electron/package.json') }}
+
+      - name: Ensure Electron runtime is installed
+        run: vp run --filter @t3tools/desktop ensure:electron
+
+      - name: Resolve Playwright version
+        id: playwright
+        run: echo "version=$(node -p "require('./apps/web/node_modules/playwright/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Chromium
+        id: chromium_cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-shell-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright.outputs.version }}
+
+      - name: Install Chromium for the web browser tests
+        run: |
+          cli=apps/web/node_modules/playwright/cli.js
+          if [[ "${{ steps.chromium_cache.outputs.cache-hit }}" != true ]]; then
+            node "$cli" install --only-shell chromium
+          fi
+          node "$cli" install-deps chromium
+
+      - name: Format and lint
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: vp check
+
+      - name: Check unused code
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: vp run knip:check
+
+      - name: Check generated GraphQL operations
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: |
+          vp run --filter @t3tools/source-control-github generate --check
+          vp run --filter t3 generate --check
+
+      - name: Typecheck
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: vp run typecheck
+
+      # Without `--parallel`, a failing package skips the packages that depend on it.
+      # The limit matches the runner's 2 cores. More made SSH tests time out locally.
+      - name: Test packages
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: vp run --parallel --concurrency-limit 2 --filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' test
+
+      - name: Test web
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: vp run --filter @t3tools/web test

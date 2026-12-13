@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>app.ciel</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Ciel</name>
+  <summary>Desktop GUI for coding agents</summary>
+  <developer id="app.ciel">
+    <name>Ciel contributors</name>
+  </developer>
+  <description>
+    <p>
+      Ciel is an open-source desktop app for coding agents. Work with your
+      existing agent subscriptions, review code changes, and run commands in
+      your projects.
+    </p>
+    <p>
+      Connect from desktop, web, or mobile to continue working remotely.
+    </p>
+    <p>
+      Ciel is an unofficial fork of T3 Code and is not affiliated with T3 Tools Inc.
+    </p>
+  </description>
+  <launchable type="desktop-id">ciel-desktop.desktop</launchable>
+  <icon type="stock">ciel-desktop</icon>
+  <provides>
+    <binary>ciel-desktop</binary>
+  </provides>
+  <categories>
+    <category>Development</category>
+  </categories>
+  <url type="bugtracker">https://github.com/ashx-j/Ciel/issues</url>
+  <url type="vcs-browser">https://github.com/ashx-j/Ciel</url>
+</component>

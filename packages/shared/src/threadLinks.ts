@@ -1,0 +1,151 @@
+import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+const THREAD_LINK_PROTOCOL = "ciel-thread";
+// Ciel wrote T3 Code's scheme before it had its own, so stored messages still hold it.
+export const THREAD_LINK_PROTOCOLS = [THREAD_LINK_PROTOCOL, "t3-thread"] as const;
+const V1_PATH = "v1/";
+const V2_PATH = "v2/";
+const THREAD_HREF = String.raw`(?:${THREAD_LINK_PROTOCOLS.join("|")}):\/\/v[12]\/`;
+// A label stops at any bracket, so a run of unclosed brackets is scanned once, not once per bracket.
+const LABEL = String.raw`[^[\]\n]*`;
+// Earlier alternatives claim text so later ones cannot match inside it: an escaped character opens
+// nothing, code is literal, and a link to anywhere else keeps a thread URL in its label or href.
+const THREAD_LINK_OUTSIDE_CODE = new RegExp(
+  [
+    String.raw`\\[!-/:-@[-\`{-~]`,
+    String.raw`(?<fence>(\`{3,}|~{3,})[\s\S]*?(?:\2|$))`,
+    String.raw`(?<span>(\`+)[^\n]*?\4)`,
+    // A labeled link's destination may be angle-bracketed, as CommonMark allows: [label](<href>).
+    String.raw`\[(?<label>${LABEL})\]\((?:<(?<angleHref>${THREAD_HREF}[^\s<>]+)>|(?<href>${THREAD_HREF}[^\s>)]+))\)`,
+    String.raw`\[${LABEL}\]\((?:<[^<>\n]*>|[^\s()]*(?:\([^\s()]*\)[^\s()]*)*)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'))?\)`,
+    String.raw`<(?<autolink>${THREAD_HREF}[^\s<>]+)>`,
+  ].join("|"),
+  "g",
+);
+
+const decodeThreadId = Schema.decodeUnknownOption(ThreadId);
+const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
+
+/** A v1 link names no environment; the message's own, or a unique match, stands in. */
+export interface ThreadLink {
+  readonly environmentId: EnvironmentId | null;
+  readonly threadId: ThreadId;
+}
+
+/** The ids as written. Thread ids can hold percent escapes of their own, so they are not decoded. */
+export function parseThreadLinkHref(href: string): ThreadLink | null {
+  const protocol = THREAD_LINK_PROTOCOLS.find((candidate) => href.startsWith(`${candidate}://`));
+  if (protocol === undefined) return null;
+  const versioned = href.slice(`${protocol}://`.length);
+  if (versioned.startsWith(V1_PATH)) {
+    const threadId = Option.getOrNull(decodeThreadId(versioned.slice(V1_PATH.length)));
+    return threadId === null ? null : { environmentId: null, threadId };
+  }
+  if (!versioned.startsWith(V2_PATH)) return null;
+  const path = versioned.slice(V2_PATH.length);
+  const slash = path.indexOf("/");
+  if (slash < 0) return null;
+  const environmentId = Option.getOrNull(decodeEnvironmentId(path.slice(0, slash)));
+  const threadId = Option.getOrNull(decodeThreadId(path.slice(slash + 1)));
+  return environmentId === null || threadId === null ? null : { environmentId, threadId };
+}
+
+function percentDecodedThreadLinkId(threadId: ThreadId): ThreadId | null {
+  try {
+    const decoded = decodeURIComponent(threadId);
+    return decoded === threadId ? null : Option.getOrNull(decodeThreadId(decoded));
+  } catch {
+    return null;
+  }
+}
+
+/** The threads a link can name, in its own environment or else the message's: as written, then decoded. */
+export function threadLinkCandidates(
+  link: ThreadLink,
+  messageEnvironmentId: EnvironmentId,
+): ReadonlyArray<ScopedThreadRef> {
+  const environmentId = link.environmentId ?? messageEnvironmentId;
+  const decodedId = percentDecodedThreadLinkId(link.threadId);
+  const written = { environmentId, threadId: link.threadId };
+  return decodedId === null ? [written] : [written, { environmentId, threadId: decodedId }];
+}
+
+/** A v1 link its message's environment lacks opens a unique match elsewhere; a v2 link never does. */
+export function guessThreadLinkRef(
+  link: ThreadLink,
+  refs: ReadonlyArray<ScopedThreadRef>,
+): ScopedThreadRef | null {
+  if (link.environmentId !== null) return null;
+  const decodedId = percentDecodedThreadLinkId(link.threadId);
+  for (const threadId of decodedId === null ? [link.threadId] : [link.threadId, decodedId]) {
+    let match: ScopedThreadRef | null = null;
+    for (const ref of refs) {
+      if (ref.threadId !== threadId) continue;
+      if (match !== null) return null;
+      match = ref;
+    }
+    if (match !== null) return match;
+  }
+  return null;
+}
+
+function threadLinkHref(link: ThreadLink): string {
+  return link.environmentId === null
+    ? `${THREAD_LINK_PROTOCOL}://${V1_PATH}${link.threadId}`
+    : `${THREAD_LINK_PROTOCOL}://${V2_PATH}${link.environmentId}/${link.threadId}`;
+}
+
+const linkLabel = (label: string | undefined) =>
+  label
+    ?.replace(/[[\]\\\r\n]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+/** Without a label, an autolink: clients show the thread's current title. */
+export function formatThreadLink(ref: ThreadLink, label?: string): string {
+  const cleaned = linkLabel(label);
+  const href = threadLinkHref(ref);
+  const destination = /[()]/.test(href) ? `<${href}>` : href;
+  return cleaned ? `[${cleaned}](${destination})` : `<${href}>`;
+}
+
+export function hasThreadLinks(markdown: string): boolean {
+  return THREAD_LINK_PROTOCOLS.some((protocol) => markdown.includes(`${protocol}://v`));
+}
+
+/** Every thread the markdown's links can name, so their titles are keyed reads. */
+export function threadLinkRefs(
+  markdown: string,
+  messageEnvironmentId: EnvironmentId,
+): ReadonlyArray<ScopedThreadRef> {
+  const refs = new Map<string, ScopedThreadRef>();
+  // Hermes' matchAll yields matches without `groups`; exec keeps them.
+  const pattern = new RegExp(THREAD_LINK_OUTSIDE_CODE);
+  for (let match = pattern.exec(markdown); match !== null; match = pattern.exec(markdown)) {
+    const href = match.groups?.angleHref ?? match.groups?.href ?? match.groups?.autolink;
+    const link = href === undefined ? null : parseThreadLinkHref(href);
+    if (link === null) continue;
+    for (const ref of threadLinkCandidates(link, messageEnvironmentId)) {
+      refs.set(`${ref.environmentId}/${ref.threadId}`, ref);
+    }
+  }
+  return [...refs.values()];
+}
+
+/** Rewrites each link outside code `replace` answers for. `label` is a Markdown link's own text. */
+export function replaceThreadLinks(
+  markdown: string,
+  replace: (link: ThreadLink, label: string | undefined) => string | undefined,
+): string {
+  if (!hasThreadLinks(markdown)) return markdown;
+  return markdown.replace(THREAD_LINK_OUTSIDE_CODE, (source, ...args) => {
+    const groups = args.at(-1) as Partial<
+      Record<"angleHref" | "href" | "autolink" | "label", string>
+    >;
+    const href = groups.angleHref ?? groups.href ?? groups.autolink;
+    const link = href === undefined ? null : parseThreadLinkHref(href);
+    return (link && replace(link, groups.label)) ?? source;
+  });
+}

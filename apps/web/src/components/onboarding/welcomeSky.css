@@ -1,0 +1,98 @@
+[data-welcome-sky] {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: white;
+  background: linear-gradient(200deg, #3f5068 0%, #55627a 48%, #6b6a7c 100%);
+}
+
+[data-welcome-sky-warm],
+[data-welcome-sky-grain] {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* The logo's sunset: slate blue at the top right, coral cloud from the bottom left. */
+[data-welcome-sky-warm] {
+  z-index: -2;
+  opacity: 0;
+  background:
+    radial-gradient(75% 42% at 20% 104%, #d66a60 0%, transparent 72%),
+    radial-gradient(70% 34% at -8% 52%, rgb(190 94 96 / 85%) 0%, transparent 72%),
+    radial-gradient(55% 20% at 42% -4%, rgb(176 116 124 / 70%) 0%, transparent 74%),
+    radial-gradient(90% 46% at 108% 18%, #58728f 0%, transparent 72%),
+    linear-gradient(200deg, #64788f 0%, #86707f 50%, #bd625e 100%);
+}
+
+[data-welcome-sky][data-lit="true"] [data-welcome-sky-warm] {
+  opacity: 1;
+}
+
+[data-welcome-sky-grain] {
+  z-index: -1;
+  opacity: 0.42;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 1.4 -0.2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 240px 240px;
+}
+
+/* Dusk for the dark theme, so the panel does not glare next to a dark page. */
+.dark [data-welcome-sky]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgb(12 14 30 / 42%), rgb(24 10 22 / 30%));
+}
+
+[data-welcome-sun] {
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  width: min(62%, 19rem);
+  /* A whole number of screen pixels per square keeps the solid part free of seams. */
+  width: round(down, min(62%, 19rem), calc(var(--sun-squares) * 1px));
+  translate: -50% -50%;
+}
+
+[data-welcome-sun] rect {
+  opacity: 0.16;
+}
+
+[data-welcome-sky][data-lit="true"] [data-welcome-sun] rect {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-welcome-sky-warm] {
+    transition: opacity 1.4s ease-out;
+  }
+
+  [data-welcome-sun] rect {
+    transition: opacity 80ms steps(1, end);
+  }
+
+  [data-welcome-sky][data-lit="true"] [data-welcome-sun] [data-welcome-sun-edge] {
+    animation: welcome-sun-twinkle 6.8s steps(1, end) infinite;
+  }
+}
+
+@keyframes welcome-sun-twinkle {
+  0%,
+  88% {
+    opacity: 1;
+  }
+  89%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 849px) {
+  [data-welcome-sun] {
+    top: 50%;
+    width: calc(var(--sun-squares) * 2px);
+  }
+}

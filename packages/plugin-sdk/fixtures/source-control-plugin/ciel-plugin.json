@@ -1,0 +1,8 @@
+{
+  "id": "source-control-plugin",
+  "name": "Example Git",
+  "version": "0.1.0",
+  "description": "Test fixture that adds a source control host for git.example.test.",
+  "engines": { "ciel": ">=0.1.0" },
+  "server": "./server.cjs"
+}

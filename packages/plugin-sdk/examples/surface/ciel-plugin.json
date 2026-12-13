@@ -1,0 +1,9 @@
+{
+  "id": "surface",
+  "name": "Surface",
+  "version": "0.3.5",
+  "description": "Surface's look: calm neutral grays in dark, Ciel's own colors in light, with cards, rounder corners and color only where something needs attention.",
+  "engines": {
+    "ciel": ">=0.1.5"
+  }
+}

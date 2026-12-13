@@ -1,0 +1,8 @@
+{
+  "id": "workbench-plugin",
+  "name": "Workbench",
+  "version": "0.1.0",
+  "description": "Test fixture that uses the threads, thread management, projects, events, schedule, turns, runtime request, slash command, text generation and server APIs.",
+  "engines": { "ciel": ">=0.1.0" },
+  "server": "./server.cjs"
+}

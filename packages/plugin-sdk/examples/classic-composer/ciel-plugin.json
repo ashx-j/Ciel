@@ -1,0 +1,10 @@
+{
+  "id": "classic-composer",
+  "name": "Classic composer",
+  "version": "0.3.7",
+  "description": "The classic composer row: model, effort and permissions pickers on the left, attach and send on the right.",
+  "engines": {
+    "ciel": ">=0.1.5"
+  },
+  "web": "./web.js"
+}
