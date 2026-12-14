@@ -30,7 +30,7 @@ import {
   managedUpdatesDenial,
   managedUpdatesMessage,
 } from "@t3tools/client-runtime/contract-labels";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { CIEL_UNOFFICIAL_NOTICE } from "@t3tools/shared/cielIdentity";
 import { resolvePastedPath } from "@t3tools/shared/path";
@@ -196,6 +196,8 @@ function AboutVersionSection() {
     hasDesktopBridge && primaryPolicy?.limits?.updates?.allowNightly === false
       ? primaryPolicy.organization
       : undefined;
+  // A preview build follows prereleases whichever track is saved, so it has no track to pick.
+  const previewBuild = cliReleaseChannelOf(APP_VERSION) === "preview";
   const selectedHostedAppChannel = hasDesktopBridge ? null : HOSTED_APP_CHANNEL;
   // A switch that failed part way leaves this app or a server on the other track.
   // With its updater off, a switch cannot move this app, so it is not counted.
@@ -367,7 +369,9 @@ function AboutVersionSection() {
         <SettingsRow
           {...setting("update-track")}
           description={
-            nightlyDeniedBy !== undefined ? (
+            previewBuild ? (
+              gt("This preview build updates to newer prereleases.")
+            ) : nightlyDeniedBy !== undefined ? (
               selectedUpdateChannel === "nightly" ? (
                 gt(
                   "{policy} Nightly builds are not available; switch to Stable to keep getting updates.",
@@ -420,9 +424,13 @@ function AboutVersionSection() {
                 size="sm"
                 className="w-full sm:w-40"
                 aria-label={gt("Update track")}
-                disabled={switchChannel !== null || updateRun !== null}
+                disabled={previewBuild || switchChannel !== null || updateRun !== null}
               >
-                <SelectValue>{channelSwitchLabel(selectedUpdateChannel, messages)}</SelectValue>
+                <SelectValue>
+                  {previewBuild
+                    ? gt("Preview", { $context: "release track" })
+                    : channelSwitchLabel(selectedUpdateChannel, messages)}
+                </SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
                 <SelectItem hideIndicator value="latest">

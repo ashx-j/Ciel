@@ -94,6 +94,7 @@ const StageWorkspaceConfig = Schema.Struct({
     ),
   ),
   nodeLinker: Schema.optional(Schema.Literals(["hoisted"])),
+  ignoredOptionalDependencies: Schema.optional(Schema.Array(Schema.String)),
 });
 type StageWorkspaceConfig = typeof StageWorkspaceConfig.Type;
 
@@ -102,6 +103,9 @@ const STAGE_PACKAGE_EXTENSIONS = {
   "electron-webauthn": { peerDependenciesMeta: { typescript: { optional: true } } },
   "@electron-webauthn/macos": { peerDependenciesMeta: { typescript: { optional: true } } },
 } as const;
+
+// ffi-rs's 32-bit Windows binary declares x64 too, so pnpm installs it in builds that never load it.
+const WINDOWS_IGNORED_OPTIONAL_DEPENDENCIES = ["@yuuang/ffi-rs-win32-ia32-msvc"] as const;
 
 const RepoRoot = Effect.service(Path.Path).pipe(
   Effect.flatMap((path) => path.fromFileUrl(new URL("..", import.meta.url))),
@@ -930,6 +934,9 @@ export function createStageWorkspaceConfig(input: {
       : {}),
     ...(overrides && Object.keys(overrides).length > 0 ? { overrides } : {}),
     packageExtensions: STAGE_PACKAGE_EXTENSIONS,
+    ...(platform === "win"
+      ? { ignoredOptionalDependencies: [...WINDOWS_IGNORED_OPTIONAL_DEPENDENCIES] }
+      : {}),
   };
 }
 

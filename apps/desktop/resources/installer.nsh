@@ -31,6 +31,8 @@
 !macroend
 
 !macro customInstall
+  ; electron-builder writes InstallLocation only under its own key, not the uninstall entry.
+  WriteRegStr SHELL_CONTEXT "${UNINSTALL_REGISTRY_KEY}" InstallLocation "$INSTDIR"
   !ifndef DO_NOT_CREATE_START_MENU_SHORTCUT
     ${IfNot} ${FileExists} "$newStartMenuLink"
       !insertmacro createMenuDirectory
@@ -39,4 +41,22 @@
       WinShell::SetLnkAUMI "$newStartMenuLink" "${APP_ID}"
     ${EndIf}
   !endif
+!macroend
+
+; An update runs the old uninstaller with --updated; the PATH entry and the downloaded update stay.
+!macro customUnInstall
+  ${ifNot} ${isUpdated}
+    Push $0
+    InitPluginsDir
+    File "/oname=$PLUGINSDIR\uninstall-cli-path.ps1" "${BUILD_RESOURCES_DIR}/uninstall-cli-path.ps1"
+    nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\uninstall-cli-path.ps1"`
+    Pop $0
+    ; electron-updater's download cache, named after the package as electron-builder names it.
+    ExpandEnvStrings $0 "%LOCALAPPDATA%"
+    ${if} $0 != "%LOCALAPPDATA%"
+    ${andIf} $0 != ""
+      RMDir /r "$0\${APP_PACKAGE_NAME}-updater"
+    ${endIf}
+    Pop $0
+  ${endIf}
 !macroend
