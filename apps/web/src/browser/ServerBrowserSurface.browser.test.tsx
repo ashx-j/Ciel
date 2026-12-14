@@ -221,6 +221,41 @@ describe("ServerBrowserSurface history", () => {
   });
 });
 
+describe("ServerBrowserSurface scrolling", () => {
+  it("sends a gesture's first wheel event at once and merges the rest per frame", async () => {
+    setup();
+    const { screen, canvas } = await renderSurface("you");
+    await using _screen = screen;
+    canvas.width = 400;
+    canvas.height = 300;
+    const handlers = mocks.createClient.mock.calls.at(-1)![1];
+    await act(() => {
+      mocks.painted?.();
+      handlers.onViewport({ width: 400, height: 300 });
+    });
+    const { left, top } = canvas.getBoundingClientRect();
+    const wheel = (deltaY: number) =>
+      canvas.dispatchEvent(
+        new WheelEvent("wheel", {
+          deltaY,
+          clientX: left + 10,
+          clientY: top + 10,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    const wheels = () => mocks.sent.filter((input) => input.type === "wheel");
+
+    wheel(10);
+    expect(wheels()).toEqual([expect.objectContaining({ deltaY: 10 })]);
+    wheel(20);
+    wheel(30);
+    expect(wheels()).toHaveLength(1);
+    await vi.waitFor(() => expect(wheels()).toHaveLength(2));
+    expect(wheels()[1]).toMatchObject({ deltaY: 50 });
+  });
+});
+
 describe("ServerBrowserSurface frames", () => {
   it("reports a connected stream that never delivers a frame until one arrives", async () => {
     setup();

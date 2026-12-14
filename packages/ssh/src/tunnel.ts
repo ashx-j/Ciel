@@ -504,7 +504,7 @@ t3_runtime_ready() {
   [ -x "$T3_RUNTIME_DIR/ciel" ] && [ "$(cat "$T3_RUNTIME_DIR/.install-complete" 2>/dev/null)" = "$T3_ARCHIVE_VERSION" ]
 }
 if [ @@T3_ARCHIVE_DOWNLOAD@@ != 1 ] && ! t3_runtime_ready; then
-  printf 'ciel %s is not installed on this host, and Ciel publishes no release to download it from. Install ciel %s on the host, on PATH or in %s, and connect again.\\n' "$T3_ARCHIVE_VERSION" "$T3_ARCHIVE_VERSION" "$T3_RUNTIME_DIR" >&2
+  printf 'ciel %s is not installed on this host, and this build of Ciel does not download it. Install ciel %s on the host, on PATH or in %s, and connect again.\\n' "$T3_ARCHIVE_VERSION" "$T3_ARCHIVE_VERSION" "$T3_RUNTIME_DIR" >&2
   exit 1
 fi
 if ! t3_runtime_ready; then
@@ -546,7 +546,7 @@ if ! t3_runtime_ready; then
     "Linux x86_64" | "Linux amd64") T3_PLATFORM_KEY="linux-x64" ;;
     *) printf 'Remote host %s has no ciel release archive.\\n' "$(uname -s) $(uname -m)" >&2; exit 1 ;;
   esac
-  T3_ARCHIVE="t3-$T3_ARCHIVE_VERSION-$T3_PLATFORM_KEY.tar.gz"
+  T3_ARCHIVE="ciel-$T3_ARCHIVE_VERSION-$T3_PLATFORM_KEY.tar.gz"
   if ! command -v tar >/dev/null 2>&1; then
     printf 'Remote host needs tar to unpack %s. Install tar on it and try again.\\n' "$T3_ARCHIVE" >&2
     exit 1

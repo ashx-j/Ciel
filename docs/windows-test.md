@@ -30,7 +30,7 @@ Every `ciel` command below is written with `--base-dir <H>`. If you write a comm
 
 ## 1. Setup
 
-1. Check the tools: `git --version`, `node --version`, `claude --version`, `gh auth status`. Ciel needs Node 26.13.1. If another version is installed, install 26.13.1 next to it without changing the system default (for example with `fnm` or `nvm-windows`, or the zip from nodejs.org unpacked into `<S>`) and use it for every command below. Claude Code must be signed in. `gh` must be signed in to an account that can read `ashx-j/Ciel`, which is private. If it is not, ask Ash to sign in. Without it the clone and the pull request check cannot run.
+1. Check the tools: `git --version`, `node --version`, `claude --version`, `gh auth status`. Ciel needs Node 26.13.1. If another version is installed, install 26.13.1 next to it without changing the system default (for example with `fnm` or `nvm-windows`, or the zip from nodejs.org unpacked into `<S>`) and use it for every command below. Claude Code must be signed in. `gh` must be signed in. If it is not, ask Ash to sign in. Without it the clone and the pull request check cannot run.
 2. Get the code with `gh repo clone ashx-j/Ciel <S>\project-2`, or fetch if that clone exists, and check out `main`, or the branch Ash names for the run. Record `git rev-parse HEAD`.
 3. Install pnpm 12.14.0 for that Node (`npm install --global pnpm@12.14.0`, or `corepack` if the Node build has it) and run `pnpm install` in the repo root. Record every warning about a native module that failed to build or download: `node-pty`, `@napi-rs/keyring`, `ffi-rs`, `@ff-labs/fff-node`, `transcribe-cpp`.
 4. Make the first test project, a git repository with 1 commit:
@@ -256,6 +256,15 @@ The desktop app runs from the clone in development mode. It starts the web dev s
 43. Back in Ciel, reload the window with Ctrl+R. The tray icon stays through the reload, and the 2 toasts from step 40 do not show again. Ctrl+Shift+Y in Notepad still shows "Pinged".
 44. In Settings > Plugins, turn "Desktop commands" off. The tray icon goes away within 5 seconds, and Ctrl+Shift+Y in Notepad no longer makes Ciel show a toast. Turn it on again: the tray icon comes back and no toast from step 40 shows again.
 45. Close the window. Within 10 seconds the tray icon is gone and nothing listens on the server port from step 34. Then stop the dev runner with Ctrl+C and check that the web port is free too.
+46. Start a server on the same data folder, in the background, from `apps\server`:
+
+    ```
+    $attached = Start-Process node -ArgumentList 'src/bin.ts','serve','--base-dir','<S>\desktop-home','--port','4954','--host','127.0.0.1' -RedirectStandardOutput <S>\attached.log -RedirectStandardError <S>\attached.err.log -WindowStyle Hidden -PassThru
+    ```
+
+    When `<S>\desktop-home\userdata\server-runtime.json` exists, start the dev runner again with the command from step 34. The window opens and shows the thread from step 36. Nothing listens on the dev runner's server port, and `<S>\desktop-home\userdata\logs\desktop.trace.ndjson` contains "bootstrap attached to the server owning the Ciel home".
+
+47. Close the window and stop the dev runner. The server from step 46 still runs, and `Invoke-WebRequest http://127.0.0.1:4954/.well-known/t3/environment` answers 200. Then stop it with `Stop-Process -Id $attached.Id`.
 
 If you cannot see the screen, take a screenshot after each step and describe it in the report.
 
@@ -263,7 +272,7 @@ If you cannot see the screen, take a screenshot after each step and describe it 
 
 Write the report as your final message:
 
-1. A table of checks 1 to 45 from sections 3, 4 and 5, each with PASS, FAIL or NOT TESTED.
+1. A table of checks 1 to 47 from sections 3, 4 and 5, each with PASS, FAIL or NOT TESTED.
 2. For each FAIL: the exact command, the output, and whether it is a Windows-only problem. Say how you know.
 3. The static check and unit test results from section 2, with failures grouped by cause.
 4. Anything that surprised you: prompts from Windows, slow steps, text that still says "T3 Code" where a user or agent sees it, files left behind outside the scratch folder.

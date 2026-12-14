@@ -219,6 +219,12 @@ export const BrowserRecordingFrameRate = Schema.Literals(BROWSER_RECORDING_FRAME
 export type BrowserRecordingFrameRate = typeof BrowserRecordingFrameRate.Type;
 export const DEFAULT_BROWSER_RECORDING_FRAME_RATE: BrowserRecordingFrameRate = 30;
 
+/** Device pixels per CSS pixel in the server's headless browser. 1 streams faster; 2 is sharp on HiDPI screens. */
+export const PREVIEW_RENDER_SCALES = [1, 2] as const;
+export const PreviewRenderScale = Schema.Literals(PREVIEW_RENDER_SCALES);
+export type PreviewRenderScale = typeof PreviewRenderScale.Type;
+export const DEFAULT_PREVIEW_RENDER_SCALE: PreviewRenderScale = 2;
+
 export const PreviewReportProfilesInput = Schema.Struct({
   profiles: Schema.Array(BrowserProfile).check(Schema.isMaxLength(BROWSER_PROFILE_MAX_COUNT)),
   defaultProfileId: BrowserProfileId,

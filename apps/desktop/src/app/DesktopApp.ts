@@ -24,6 +24,7 @@ import * as DesktopWindow from "../window/DesktopWindow.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import * as DesktopBackendManager from "../backend/DesktopBackendManager.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
+import * as DesktopAttachedServer from "../backend/DesktopAttachedServer.ts";
 import * as DesktopHomeOwner from "../backend/DesktopHomeOwner.ts";
 import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
@@ -201,6 +202,36 @@ const restartOnFeatureFlagChange = Effect.fn("desktop.restartOnFeatureFlagChange
   );
 });
 
+/** Uses the server that owns the Ciel home, such as the background service, as the local backend. */
+const attachToHomeOwner = Effect.fn("desktop.attachToHomeOwner")(function* (
+  owner: DesktopHomeOwner.HomeOwner,
+) {
+  const server = { httpBaseUrl: new URL(owner.origin), pid: owner.pid };
+  const token = yield* DesktopAttachedServer.issueSession.pipe(
+    Effect.tapError((error) =>
+      logBootstrapWarning("bootstrap could not attach to the server owning the Ciel home", {
+        owner,
+        error: error.message,
+      }),
+    ),
+    Effect.option,
+  );
+  if (Option.isNone(token)) return false;
+  yield* (yield* DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth).useBearerToken(
+    token.value,
+  );
+  // WSL backends pick their port after the primary's, so the exposure state needs the real port.
+  yield* (yield* DesktopServerExposure.DesktopServerExposure).configureFromSettings({
+    port: owner.port,
+  });
+  const primary = yield* (yield* DesktopBackendPool.DesktopBackendPool).attachPrimary(server);
+  yield* logBootstrapInfo("bootstrap attached to the server owning the Ciel home", { owner });
+  // The spawned backend's config installs the CLI shim; an attached server has no such config.
+  yield* DesktopCliShim.install;
+  yield* primary.start;
+  return true;
+});
+
 const startLocalBackend = Effect.gen(function* () {
   const state = yield* DesktopState.DesktopState;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -241,16 +272,21 @@ const startLocalBackend = Effect.gen(function* () {
     !(settings.wslOnly && settings.wslBackendEnabled) &&
     !(yield* DesktopHomeOwner.awaitHomeOwnershipRelease())
   ) {
-    const owner = yield* DesktopHomeOwner.readLiveHomeOwner();
-    yield* logBootstrapWarning("bootstrap found another server owning the Ciel home", {
-      owner: Option.getOrNull(owner),
-    });
-    yield* (yield* ElectronDialog.ElectronDialog).showErrorBox(
-      m(msg("This Ciel home is unavailable")),
-      DesktopHomeOwner.homeOwnedMessage(owner),
-    );
-    yield* (yield* ElectronApp.ElectronApp).quit;
-    return false;
+    const search = yield* DesktopAttachedServer.findHomeServer;
+    if (search._tag === "Quitting") return false;
+    if (search._tag === "Found" && (yield* attachToHomeOwner(search.owner))) return true;
+    if (search._tag !== "Released") {
+      const owner = search._tag === "Found" ? Option.some(search.owner) : search.owner;
+      yield* logBootstrapWarning("bootstrap found another server owning the Ciel home", {
+        owner: Option.getOrNull(owner),
+      });
+      yield* (yield* ElectronDialog.ElectronDialog).showErrorBox(
+        m(msg("This Ciel home is unavailable")),
+        DesktopHomeOwner.homeOwnedMessage(owner),
+      );
+      yield* (yield* ElectronApp.ElectronApp).quit;
+      return false;
+    }
   }
 
   const backendPortSelection = yield* resolveDesktopBackendPort(environment.configuredBackendPort);

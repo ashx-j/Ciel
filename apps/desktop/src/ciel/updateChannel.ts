@@ -1,11 +1,11 @@
 import * as Context from "effect/Context";
 
 /**
- * Whether this build has a desktop update channel. The copied updater reads T3's GitHub releases,
- * so while this is false it stays disabled before it sets a feed or checks, and offers no update.
- * Tests of the update logic provide `true`.
+ * Whether this build has a desktop update channel: the GitHub releases of Ciel's repository. While
+ * false the updater sets no feed and offers no update, and SSH hosts get no download. Tests of those
+ * paths provide `false`.
  */
 export const UpdateChannelConfigured = Context.Reference<boolean>(
   "ciel/desktop/UpdateChannelConfigured",
-  { defaultValue: () => false },
+  { defaultValue: () => true },
 );

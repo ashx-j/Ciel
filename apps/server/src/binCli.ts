@@ -1,7 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - The root help is built synchronously, before any Effect runs.
-import * as NodeFS from "node:fs";
-import * as NodePath from "node:path";
-
 import { CIEL_COMMAND } from "@t3tools/shared/cielIdentity";
 import { doctorCommand } from "./cli/doctor.ts";
 import { policyCommand } from "./cli/policy.ts";
@@ -48,15 +44,13 @@ import { statusCommand, upCommand } from "./cli/up.ts";
 
 const layerCliRuntime = Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer);
 
-/** The root command's help, for a build with or without a bundled client and a release channel. */
-export const rootCommandDescription = (build: {
-  readonly hasClient: boolean;
-  readonly hasReleaseChannel: boolean;
-}) =>
+/**
+ * The root command's help, for a build with or without a release channel. The server never serves
+ * the UI, even from the desktop app's bundle, so it prints pairing details and opens no browser.
+ */
+export const rootCommandDescription = (build: { readonly hasReleaseChannel: boolean }) =>
   [
-    build.hasClient
-      ? "Run Ciel in this terminal and open it in your browser."
-      : "Run Ciel in this terminal and print pairing details for a client to connect with.",
+    "Run Ciel in this terminal and print pairing details for a client to connect with.",
     build.hasReleaseChannel
       ? "To use it from your other devices, run `ciel up`."
       : "To use it from your other devices, run `ciel serve --lan`.",
@@ -64,12 +58,9 @@ export const rootCommandDescription = (build: {
 
 export const makeCli = () =>
   Command.make(CIEL_COMMAND, { ...sharedServerCommandFlags }).pipe(
-    // Help is static, so it reads what this build has. `resolveStaticDir` looks for the same file.
+    // Help is static, so it reads what this build has.
     Command.withDescription(
-      rootCommandDescription({
-        hasClient: NodeFS.existsSync(NodePath.join(import.meta.dirname, "client", "index.html")),
-        hasReleaseChannel: UpdateChannelConfigured.defaultValue(),
-      }),
+      rootCommandDescription({ hasReleaseChannel: UpdateChannelConfigured.defaultValue() }),
     ),
     Command.withHandler(runDefaultServerCommand),
     Command.withSubcommands([

@@ -668,42 +668,42 @@ const withFileClient = <A, E>(
     }).pipe(Effect.provide(SqliteClient.layer({ filename, readerWorker: true })));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
-// The fixture deletes the open database, which Windows refuses.
-it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-  "uses the writer when the reader cannot open the database",
-  () =>
-    withFileClient((sql, filename) =>
-      Effect.gen(function* () {
-        yield* sql`PRAGMA journal_mode = WAL`;
-        yield* sql`CREATE TABLE entries(name TEXT NOT NULL)`;
-        yield* sql`INSERT INTO entries VALUES ('kept')`;
-        yield* (yield* FileSystem.FileSystem).remove(filename);
-        const startedBefore = startedWorkers.length;
+// Windows refuses to delete an open database, so there the reader is refused one outside WAL.
+const deletesOpenDatabase = HostProcess.Platform.defaultValue() !== "win32";
 
-        assert.equal(yield* sql.withTransaction(countEntries(sql)).pipe(SqliteClient.readOnly), 1);
-        assert.equal(yield* sql.withTransaction(countEntries(sql)).pipe(SqliteClient.readOnly), 1);
+it.effect("uses the writer when the reader cannot open the database", () =>
+  withFileClient((sql, filename) =>
+    Effect.gen(function* () {
+      yield* sql.unsafe(`PRAGMA journal_mode = ${deletesOpenDatabase ? "WAL" : "DELETE"}`);
+      yield* sql`CREATE TABLE entries(name TEXT NOT NULL)`;
+      yield* sql`INSERT INTO entries VALUES ('kept')`;
+      if (deletesOpenDatabase) yield* (yield* FileSystem.FileSystem).remove(filename);
+      const startedBefore = startedWorkers.length;
 
-        // A read beside an open read transaction must not start a worker on the next slot.
-        const held = yield* Deferred.make<void>();
-        const release = yield* Deferred.make<void>();
-        const holder = yield* sql
-          .withTransaction(
-            countEntries(sql).pipe(
-              Effect.andThen(Deferred.succeed(held, undefined)),
-              Effect.andThen(Deferred.await(release)),
-            ),
-          )
-          .pipe(SqliteClient.readOnly, Effect.forkChild);
-        yield* Deferred.await(held);
-        const other = yield* countEntries(sql).pipe(SqliteClient.readOnly, (effect) =>
-          Effect.forkChild(effect, { startImmediately: true }),
-        );
-        yield* Deferred.succeed(release, undefined);
-        yield* Fiber.join(holder);
-        assert.equal(yield* Fiber.join(other), 1);
-        assert.equal(startedWorkers.length, startedBefore + 1);
-      }),
-    ),
+      assert.equal(yield* sql.withTransaction(countEntries(sql)).pipe(SqliteClient.readOnly), 1);
+      assert.equal(yield* sql.withTransaction(countEntries(sql)).pipe(SqliteClient.readOnly), 1);
+
+      // A read beside an open read transaction must not start a worker on the next slot.
+      const held = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const holder = yield* sql
+        .withTransaction(
+          countEntries(sql).pipe(
+            Effect.andThen(Deferred.succeed(held, undefined)),
+            Effect.andThen(Deferred.await(release)),
+          ),
+        )
+        .pipe(SqliteClient.readOnly, Effect.forkChild);
+      yield* Deferred.await(held);
+      const other = yield* countEntries(sql).pipe(SqliteClient.readOnly, (effect) =>
+        Effect.forkChild(effect, { startImmediately: true }),
+      );
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(holder);
+      assert.equal(yield* Fiber.join(other), 1);
+      assert.equal(startedWorkers.length, startedBefore + 1);
+    }),
+  ),
 );
 
 it.effect("retires an idle reader once released, then starts another for the next read", () =>

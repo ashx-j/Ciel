@@ -111,6 +111,22 @@ describe("AddEnvironmentDialog", () => {
     await expect.element(page.getByText(/connection refused/)).not.toBeInTheDocument();
   });
 
+  it("fills both fields from a pairing URL pasted into the pairing code", async () => {
+    using _bridge = setup();
+    await using _screen = await render(<Owner />);
+
+    await userEvent.click(page.getByRole("button", { name: "Add environment" }));
+    await userEvent.fill(
+      page.getByPlaceholder("PAIRCODE"),
+      "http://127.0.0.1:4960/pair#token=PAIRTOKEN",
+    );
+
+    await expect
+      .element(page.getByPlaceholder("backend.example.com"))
+      .toHaveValue("http://127.0.0.1:4960");
+    await expect.element(page.getByPlaceholder("PAIRCODE")).toHaveValue("PAIRTOKEN");
+  });
+
   it("clears the form after dismissing it on SSH", async () => {
     using _bridge = setup();
     await using _screen = await render(<Owner />);

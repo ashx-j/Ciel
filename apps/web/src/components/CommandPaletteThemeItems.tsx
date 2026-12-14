@@ -44,8 +44,9 @@ function useThemeCards() {
   const environmentThemes = useEnvironmentThemeDefinitions();
   const seen = new Set<string>();
   return [
+    ...BUILT_IN_THEMES.map(getThemeCardDefinition),
     ...STANDARD_THEME_CARDS.map((card) => ({ ...card, id: null })),
-    ...[...BUILT_IN_THEMES, ...customThemes, ...environmentThemes]
+    ...[...customThemes, ...environmentThemes]
       .filter((definition) => {
         if (seen.has(definition.id)) return false;
         seen.add(definition.id);

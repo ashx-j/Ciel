@@ -80,8 +80,8 @@ export interface DesktopSshEnvironmentLayerOptions {
 }
 
 /**
- * Without an update channel the release archive would be T3 Code's, so the host must already have
- * `ciel` at this app's version and nothing is downloaded.
+ * The host downloads the release archive at this app's version. Without an update channel the host
+ * must already have `ciel` at that version.
  */
 export const resolveDesktopSshCliRunner = (
   environment: DesktopEnvironment.DesktopEnvironment["Service"],

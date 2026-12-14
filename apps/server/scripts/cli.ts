@@ -136,7 +136,7 @@ const buildExeCmd = Command.make(
         });
       }
       yield* Effect.log(
-        "[cli] Built dist-exe/ciel (expects client/, resource-monitor/, and the runtime-external node_modules beside it)",
+        "[cli] Built dist-exe/ciel (expects the runtime-external node_modules beside it)",
       );
     }),
 ).pipe(

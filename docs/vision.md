@@ -32,7 +32,7 @@ The quality bar for the whole project is cutting edge, smart, and flexible. Comp
 Now:
 
 - The server, on Windows and Linux.
-- The desktop app on Windows. A setting turns its local server on or off, so the app works both as a full local install and as a client to other machines.
+- The desktop app on Windows. A setting turns its local server on or off, so the app works both as a full local install and as a client to other machines. When a Ciel server already runs on the app's data folder, such as the background service or `ciel serve`, the app uses that server instead of starting its own. Agents then keep running after the app closes.
 
 Later:
 
