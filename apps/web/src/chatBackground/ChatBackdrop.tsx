@@ -1,6 +1,10 @@
 import { useClientSettings } from "../hooks/useSettings";
 import { useRenderedAppearance } from "../hooks/useTheme";
-import { shownChatBackground, useChatBackgroundImages } from "./chatBackgroundImages";
+import {
+  backgroundPositionCss,
+  shownChatBackground,
+  useChatBackgroundImages,
+} from "./chatBackgroundImages";
 
 function useShownChatBackground() {
   return shownChatBackground(useChatBackgroundImages(), useRenderedAppearance());
@@ -31,8 +35,11 @@ export function ChatBackdrop() {
       className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
     >
       <div
-        className="absolute -inset-[calc(var(--chat-backdrop-blur)*2)] bg-cover bg-center blur-(--chat-backdrop-blur)"
-        style={{ backgroundImage: `url("${image.url}")` }}
+        className="absolute -inset-[calc(var(--chat-backdrop-blur)*2)] bg-cover blur-(--chat-backdrop-blur)"
+        style={{
+          backgroundImage: `url("${image.url}")`,
+          backgroundPosition: backgroundPositionCss(image.position),
+        }}
       />
     </div>
   );

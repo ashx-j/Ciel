@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  CENTERED_CHAT_BACKGROUND,
   chatBackgroundFileProblem,
+  draggedChatBackgroundPosition,
   MAX_CHAT_BACKGROUND_FILE_BYTES,
   shownChatBackground,
 } from "./chatBackgroundImages";
@@ -41,5 +43,30 @@ describe("chatBackgroundFileProblem", () => {
     expect(
       chatBackgroundFileProblem({ type: "image/png", size: MAX_CHAT_BACKGROUND_FILE_BYTES }),
     ).toBeNull();
+  });
+});
+
+describe("draggedChatBackgroundPosition", () => {
+  it("moves the image with the pointer, by the share of the cropped part dragged", () => {
+    // 200 px cropped off a wide image: dragging 50 px right shows 25% more of its left side.
+    expect(
+      draggedChatBackgroundPosition(CENTERED_CHAT_BACKGROUND, { x: 50, y: 0 }, { x: 200, y: 0 }),
+    ).toEqual({ x: 25, y: 50 });
+  });
+
+  it("keeps an axis with nothing cropped where it is", () => {
+    expect(
+      draggedChatBackgroundPosition(CENTERED_CHAT_BACKGROUND, { x: 80, y: -40 }, { x: 0, y: 400 }),
+    ).toEqual({ x: 50, y: 60 });
+  });
+
+  it("stops at the image's edges", () => {
+    expect(
+      draggedChatBackgroundPosition(
+        CENTERED_CHAT_BACKGROUND,
+        { x: -999, y: 999 },
+        { x: 100, y: 100 },
+      ),
+    ).toEqual({ x: 100, y: 0 });
   });
 });

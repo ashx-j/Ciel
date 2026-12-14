@@ -531,7 +531,7 @@ export const ClientSettingsSchema = Schema.Struct({
   chatBackgroundBlurPx: ChatBackgroundBlurPx.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
   chatBackgroundCenterBlur: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   chatBackgroundBehindSidebar: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(true)),
+    Schema.withDecodingDefault(Effect.succeed(false)),
   ),
   fontSizeInterface: InterfaceFontSize.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_INTERFACE_FONT_SIZE)),

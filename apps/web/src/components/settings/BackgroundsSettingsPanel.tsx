@@ -1,7 +1,7 @@
-import type { CSSProperties, DragEvent } from "react";
+import type { CSSProperties, DragEvent, KeyboardEvent, PointerEvent } from "react";
 import { useRef, useState } from "react";
 import { useGT } from "gt-react";
-import { ImagePlusIcon, MoonIcon, SunIcon } from "lucide-react";
+import { ImagePlusIcon, LocateFixedIcon, MoonIcon, SunIcon } from "lucide-react";
 import {
   DEFAULT_UNIFIED_SETTINGS,
   MAX_CHAT_BACKGROUND_BLUR_PX,
@@ -10,13 +10,19 @@ import {
 } from "@t3tools/contracts/settings";
 
 import {
+  backgroundPositionCss,
+  CENTERED_CHAT_BACKGROUND,
   CHAT_BACKGROUND_FILE_TYPES,
+  draggedChatBackgroundPosition,
   MAX_CHAT_BACKGROUND_FILE_BYTES,
+  moveChatBackgroundImage,
   removeChatBackgroundImage,
   saveChatBackgroundImage,
   shownChatBackground,
   useChatBackgroundImages,
   type ChatBackgroundFileProblem,
+  type ChatBackgroundImage,
+  type ChatBackgroundPosition,
   type ChatBackgroundSlot,
 } from "../../chatBackground/chatBackgroundImages";
 import { useTheme } from "../../hooks/useTheme";
@@ -43,6 +49,15 @@ const SLOTS = ["dark", "light"] as const satisfies ReadonlyArray<ChatBackgroundS
 /** The preview is about this fraction of a window's width, so its blur shrinks by the same. */
 const PREVIEW_SCALE = 0.3;
 const CENTER_BLUR_STARTING_PX = 16;
+/** A press that moves less than this many pixels is a click, which opens the file picker. */
+const DRAG_THRESHOLD_PX = 4;
+const KEYBOARD_STEP_PERCENT = 5;
+const ARROW_STEPS: Readonly<Record<string, ChatBackgroundPosition>> = {
+  ArrowLeft: { x: KEYBOARD_STEP_PERCENT, y: 0 },
+  ArrowRight: { x: -KEYBOARD_STEP_PERCENT, y: 0 },
+  ArrowUp: { x: 0, y: KEYBOARD_STEP_PERCENT },
+  ArrowDown: { x: 0, y: -KEYBOARD_STEP_PERCENT },
+};
 
 interface PreviewLook {
   readonly dim: number;
@@ -63,28 +78,39 @@ function veiled(color: string, dim: number) {
   return `color-mix(in srgb, ${color} ${dim}%, transparent)`;
 }
 
+const isCentered = (position: ChatBackgroundPosition) =>
+  position.x === CENTERED_CHAT_BACKGROUND.x && position.y === CENTERED_CHAT_BACKGROUND.y;
+
 /** A small app window in one mode's colors over the image, with the current adjustments applied. */
 function BackgroundPreview({
   colors,
-  imageUrl,
+  image,
   look,
 }: {
   colors: ThemeCardPreviewColors;
-  imageUrl: string;
+  image: ChatBackgroundImage;
   look: PreviewLook;
 }) {
   const line = "rgb(127 127 127 / 0.4)";
   const blurPx = look.blurPx * PREVIEW_SCALE;
+  const backgroundImage = `url("${image.url}")`;
+  const backgroundPosition = backgroundPositionCss(image.position);
   return (
-    <span aria-hidden className="absolute inset-0 overflow-hidden">
+    // backdrop-filter escapes an ancestor's rounded overflow clip, so the corners are clipped here.
+    <span
+      aria-hidden
+      className="absolute inset-0 isolate overflow-hidden"
+      style={{ clipPath: "inset(0 round calc(var(--radius-lg) - 1px))" }}
+    >
       <span
-        className="absolute bg-cover bg-center"
+        className="absolute bg-cover"
         style={
           look.centerBlur
-            ? { inset: 0, backgroundImage: `url("${imageUrl}")` }
+            ? { inset: 0, backgroundImage, backgroundPosition }
             : {
                 inset: -2 * blurPx,
-                backgroundImage: `url("${imageUrl}")`,
+                backgroundImage,
+                backgroundPosition,
                 filter: `blur(${blurPx}px)`,
               }
         }
@@ -109,7 +135,6 @@ function BackgroundPreview({
             ? {
                 backgroundColor: veiled(colors.sidebar, look.dim),
                 backdropFilter: "blur(12px) saturate(1.4)",
-                boxShadow: `inset -1px 0 0 ${line}`,
               }
             : { backgroundColor: colors.sidebar, boxShadow: `inset -1px 0 0 ${line}` }
         }
@@ -174,8 +199,64 @@ function BackgroundSlotCard({
   const [dropTarget, setDropTarget] = useState(false);
   const own = images[slot];
   const shown = shownChatBackground(images, slot);
+  // A mode that borrows the other mode's image moves that image.
+  const shownSlot: ChatBackgroundSlot = own ? slot : slot === "dark" ? "light" : "dark";
+  const drag = useRef<{
+    pointerId: number;
+    x: number;
+    y: number;
+    start: ChatBackgroundPosition;
+    position: ChatBackgroundPosition;
+    moved: boolean;
+  } | null>(null);
+  const draggedRef = useRef(false);
   const dark = slot === "dark";
   const ModeIcon = dark ? MoonIcon : SunIcon;
+
+  const onPointerDown = (event: PointerEvent<HTMLButtonElement>) => {
+    if (!shown || event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      start: shown.position,
+      position: shown.position,
+      moved: false,
+    };
+  };
+  const onPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId || !shown) return;
+    const moved = { x: event.clientX - current.x, y: event.clientY - current.y };
+    if (!current.moved && Math.hypot(moved.x, moved.y) < DRAG_THRESHOLD_PX) return;
+    current.moved = true;
+    const box = event.currentTarget.getBoundingClientRect();
+    const scale = Math.max(box.width / shown.width, box.height / shown.height);
+    current.position = draggedChatBackgroundPosition(current.start, moved, {
+      x: shown.width * scale - box.width,
+      y: shown.height * scale - box.height,
+    });
+    void moveChatBackgroundImage(shownSlot, current.position, { persist: false });
+  };
+  const onPointerUp = (event: PointerEvent<HTMLButtonElement>) => {
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    drag.current = null;
+    draggedRef.current = current.moved;
+    if (current.moved) void moveChatBackgroundImage(shownSlot, current.position, { persist: true });
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const step = ARROW_STEPS[event.key];
+    if (!shown || !step) return;
+    event.preventDefault();
+    const clamp = (value: number) => Math.min(100, Math.max(0, value));
+    void moveChatBackgroundImage(
+      shownSlot,
+      { x: clamp(shown.position.x + step.x), y: clamp(shown.position.y + step.y) },
+      { persist: true },
+    );
+  };
 
   const save = async (file: File | undefined) => {
     if (!file) return;
@@ -204,19 +285,40 @@ function BackgroundSlotCard({
       <button
         type="button"
         aria-label={
-          dark ? gt("Choose the image for dark mode") : gt("Choose the image for light mode")
+          shown
+            ? dark
+              ? gt(
+                  "Dark mode image. Drag or use the arrow keys to move it, or click to choose another",
+                )
+              : gt(
+                  "Light mode image. Drag or use the arrow keys to move it, or click to choose another",
+                )
+            : dark
+              ? gt("Choose the image for dark mode")
+              : gt("Choose the image for light mode")
         }
         className={cn(
-          "group/preview relative block aspect-16/10 w-full cursor-pointer overflow-hidden rounded-lg border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+          "group/preview relative block aspect-16/10 w-full overflow-hidden rounded-lg border outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
           shown
-            ? "border-border/60"
-            : "border-dashed border-input bg-muted/40 text-muted-foreground hover:bg-muted/70",
+            ? "cursor-grab touch-none border-border/60 active:cursor-grabbing"
+            : "cursor-pointer border-dashed border-input bg-muted/40 text-muted-foreground hover:bg-muted/70",
           dropTarget && "ring-2 ring-ring ring-inset",
         )}
-        onClick={() => inputRef.current?.click()}
+        onClick={() => {
+          if (draggedRef.current) {
+            draggedRef.current = false;
+            return;
+          }
+          inputRef.current?.click();
+        }}
+        onKeyDown={onKeyDown}
+        onPointerCancel={onPointerUp}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
       >
         {shown ? (
-          <BackgroundPreview colors={colors} imageUrl={shown.url} look={look} />
+          <BackgroundPreview colors={colors} image={shown} look={look} />
         ) : (
           <span className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 text-xs">
             <ImagePlusIcon className="size-5" />
@@ -250,6 +352,19 @@ function BackgroundSlotCard({
                 : gt("No image")}
           </div>
         </div>
+        {shown && !isCentered(shown.position) ? (
+          <Button
+            aria-label={gt("Center the image")}
+            size="icon-sm"
+            title={gt("Center the image")}
+            variant="ghost"
+            onClick={() =>
+              void moveChatBackgroundImage(shownSlot, CENTERED_CHAT_BACKGROUND, { persist: true })
+            }
+          >
+            <LocateFixedIcon />
+          </Button>
+        ) : null}
         {own ? (
           <>
             <Button size="compact" variant="ghost" onClick={() => inputRef.current?.click()}>
@@ -344,7 +459,7 @@ export function BackgroundsSettingsPanel() {
         >
           {problemMessage ??
             gt(
-              "The image shows behind the conversation and the composer. A mode without its own image uses the other mode's. Images stay in this browser's storage on this device.",
+              "The image shows behind the conversation and the composer. Drag a preview to choose which part of its image shows. A mode without its own image uses the other mode's. Images stay in this browser's storage on this device.",
             )}
         </p>
       </SettingsSection>
@@ -485,7 +600,7 @@ export function BackgroundsSettingsPanel() {
         <SettingsRow
           {...searchableSetting("chat-background-sidebar")}
           description={gt(
-            "The sidebar shows the image through frosted glass, in place of the sunset sky. Turn this off for a solid sidebar.",
+            "The sidebar shows the image through frosted glass, in place of the sunset sky. Off keeps the sidebar solid.",
           )}
           resetAction={
             settings.chatBackgroundBehindSidebar !==

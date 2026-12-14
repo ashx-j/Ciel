@@ -2,9 +2,19 @@ import { useSyncExternalStore } from "react";
 
 export type ChatBackgroundSlot = "dark" | "light";
 
+/** The point of the image, in percent of its width and height, that stays in view when it is cropped. */
+export interface ChatBackgroundPosition {
+  readonly x: number;
+  readonly y: number;
+}
+
 export interface ChatBackgroundImage {
   readonly url: string;
   readonly name: string;
+  readonly position: ChatBackgroundPosition;
+  /** The image's own size in pixels, which says how much of it a window crops. */
+  readonly width: number;
+  readonly height: number;
 }
 
 export type ChatBackgroundImages = Readonly<Record<ChatBackgroundSlot, ChatBackgroundImage | null>>;
@@ -24,6 +34,28 @@ const DATABASE_NAME = "ciel-chat-backgrounds";
 const STORE_NAME = "images";
 const SLOTS = ["dark", "light"] as const satisfies ReadonlyArray<ChatBackgroundSlot>;
 const NO_IMAGES: ChatBackgroundImages = { dark: null, light: null };
+export const CENTERED_CHAT_BACKGROUND: ChatBackgroundPosition = { x: 50, y: 50 };
+
+const positionKey = (slot: ChatBackgroundSlot) => `${slot}-position`;
+const clampPercent = (value: number) => Math.min(100, Math.max(0, value));
+
+export function backgroundPositionCss(position: ChatBackgroundPosition): string {
+  return `${position.x}% ${position.y}%`;
+}
+
+/**
+ * Where a cover-fitted image ends up after a drag of `drag` pixels. `overflow` is how many pixels
+ * of the image are cropped off on each axis; an axis with nothing cropped cannot move.
+ */
+export function draggedChatBackgroundPosition(
+  start: ChatBackgroundPosition,
+  drag: { readonly x: number; readonly y: number },
+  overflow: { readonly x: number; readonly y: number },
+): ChatBackgroundPosition {
+  const along = (from: number, moved: number, cropped: number) =>
+    cropped > 0 ? clampPercent(from - (moved / cropped) * 100) : from;
+  return { x: along(start.x, drag.x, overflow.x), y: along(start.y, drag.y, overflow.y) };
+}
 
 export function chatBackgroundFileProblem(file: {
   readonly type: string;
@@ -45,14 +77,36 @@ let images = NO_IMAGES;
 let loading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
-function replaceImage(slot: ChatBackgroundSlot, file: File | null) {
+function notify() {
+  for (const listener of listeners) listener();
+}
+
+interface DecodedFile {
+  readonly file: File;
+  readonly width: number;
+  readonly height: number;
+}
+
+function replaceImage(
+  slot: ChatBackgroundSlot,
+  decoded: DecodedFile | null,
+  position: ChatBackgroundPosition = CENTERED_CHAT_BACKGROUND,
+) {
   const previous = images[slot];
   if (previous) URL.revokeObjectURL(previous.url);
   images = {
     ...images,
-    [slot]: file ? { url: URL.createObjectURL(file), name: file.name } : null,
+    [slot]: decoded
+      ? {
+          url: URL.createObjectURL(decoded.file),
+          name: decoded.file.name,
+          position,
+          width: decoded.width,
+          height: decoded.height,
+        }
+      : null,
   };
-  for (const listener of listeners) listener();
+  notify();
 }
 
 function settled<Value>(request: IDBRequest<Value>): Promise<Value> {
@@ -78,13 +132,19 @@ async function withStore<Value>(
 
 function loadChatBackgroundImages(): Promise<void> {
   loading ??= withStore("readonly", (store) =>
-    Promise.all(SLOTS.map((slot) => settled<File | undefined>(store.get(slot)))),
+    Promise.all(
+      SLOTS.map(async (slot) => ({
+        file: await settled<File | undefined>(store.get(slot)),
+        position: await settled<ChatBackgroundPosition | undefined>(store.get(positionKey(slot))),
+      })),
+    ),
   ).then(
-    (files) => {
+    async (saved) => {
       for (const [index, slot] of SLOTS.entries()) {
-        const file = files[index];
+        const { file, position } = saved[index]!;
+        const decoded = file ? await decode(file) : null;
         // A save that finished while this read ran is newer than what was read.
-        if (file && images[slot] === null) replaceImage(slot, file);
+        if (decoded && images[slot] === null) replaceImage(slot, decoded, position);
       }
     },
     (error: unknown) => console.error("Could not read the saved chat backgrounds.", error),
@@ -98,12 +158,14 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-async function decodes(file: File): Promise<boolean> {
+async function decode(file: File): Promise<DecodedFile | null> {
   try {
-    (await createImageBitmap(file)).close();
-    return true;
+    const bitmap = await createImageBitmap(file);
+    const { width, height } = bitmap;
+    bitmap.close();
+    return { file, width, height };
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -114,14 +176,17 @@ export async function saveChatBackgroundImage(
 ): Promise<ChatBackgroundFileProblem | null> {
   const problem = chatBackgroundFileProblem(file);
   if (problem) return problem;
-  if (!(await decodes(file))) return "unreadable";
+  const decoded = await decode(file);
+  if (!decoded) return "unreadable";
   try {
-    await withStore("readwrite", (store) => settled(store.put(file, slot)));
+    await withStore("readwrite", (store) =>
+      Promise.all([settled(store.put(file, slot)), settled(store.delete(positionKey(slot)))]),
+    );
   } catch (error) {
     console.error("Could not save the chat background.", error);
     return "storage";
   }
-  replaceImage(slot, file);
+  replaceImage(slot, decoded);
   return null;
 }
 
@@ -129,9 +194,29 @@ export async function removeChatBackgroundImage(slot: ChatBackgroundSlot): Promi
   await loadChatBackgroundImages();
   replaceImage(slot, null);
   try {
-    await withStore("readwrite", (store) => settled(store.delete(slot)));
+    await withStore("readwrite", (store) =>
+      Promise.all([settled(store.delete(slot)), settled(store.delete(positionKey(slot)))]),
+    );
   } catch (error) {
     console.error("Could not remove the saved chat background.", error);
+  }
+}
+
+/** Moves a mode's image on screen. `persist` also saves the position, which a drag does once it ends. */
+export async function moveChatBackgroundImage(
+  slot: ChatBackgroundSlot,
+  position: ChatBackgroundPosition,
+  { persist }: { readonly persist: boolean },
+): Promise<void> {
+  const image = images[slot];
+  if (!image) return;
+  images = { ...images, [slot]: { ...image, position } };
+  notify();
+  if (!persist) return;
+  try {
+    await withStore("readwrite", (store) => settled(store.put(position, positionKey(slot))));
+  } catch (error) {
+    console.error("Could not save the chat background's position.", error);
   }
 }
 
