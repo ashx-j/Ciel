@@ -692,6 +692,64 @@ it.layer(withUpdateChannel)("ciel update with a background service", (it) => {
       Effect.provideService(HostProcess.Environment, { PATH: "" }),
     ),
   );
+
+  it.effect("leaves a current service running when only CIEL_INSTALL_BIN_DIR differs", () =>
+    Effect.gen(function* () {
+      yield* withoutTerminals;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
+      const version = packageJson.version;
+      const service = Layer.mock(BootService.BootService, {
+        status: Effect.succeed<BootService.BootServiceStatus>({
+          supported: true,
+          installed: true,
+          current: false,
+          installBinDirChanged: true,
+          installedVersion: version,
+          installedBaseDir: baseDir,
+          problems: [],
+          unitPath: path.join(baseDir, "ciel.service"),
+          logPath: path.join(baseDir, "boot-service.log"),
+        }),
+        install: () => Effect.die("the service must not be reinstalled"),
+      });
+
+      const output = yield* runUpdate({
+        baseDir,
+        logsDir: baseDir,
+        databasePath: path.join(baseDir, "statev2.sqlite"),
+        serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
+        channel: undefined,
+        requestedVersion: version,
+        allowDowngrade: false,
+        assumeYes: true,
+      }).pipe(
+        Effect.andThen(TestConsole.logLines),
+        Effect.map((lines) => lines.join("\n")),
+        Effect.provide(
+          Layer.mergeAll(
+            service,
+            Layer.succeed(ProcessRunner.ProcessRunner, unrelatedLsof),
+            ManagedPolicy.layerTest(),
+            Layer.succeed(
+              HttpClient.HttpClient,
+              HttpClient.make(() => Effect.die("unexpected release lookup")),
+            ),
+            Layer.fresh(TestConsole.layer),
+          ),
+        ),
+      );
+
+      assert.include(output, `ciel and its background service are already on ${version}`);
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Environment, {
+        PATH: "",
+        CIEL_INSTALL_BIN_DIR: "/replacement/bin",
+      }),
+    ),
+  );
 });
 
 it.layer(withUpdateChannel)("ciel update checks the database before switching", (it) => {

@@ -789,6 +789,8 @@ export interface BootServiceStatus {
   readonly supported: boolean;
   readonly installed: boolean;
   readonly current: boolean;
+  /** Set when the service would be current but for this CLI's `CIEL_INSTALL_BIN_DIR`. */
+  readonly installBinDirChanged?: true;
   readonly installedVersion?: string;
   readonly installedBaseDir?: string;
   /** Set when the installed unit serves a different T3 home than this CLI. */
@@ -1625,6 +1627,22 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
           ? [...(yield* readSchtasksProblems(Option.some(unit)))]
           : [];
     if (yield* fs.exists(restartPendingPath)) problems.push("restart-pending");
+    const rendersAs = (target: BootServicePlan) =>
+      normalizeUnit(thisHomeUnit) === normalizeUnit(manager.render(target));
+    const currentApartFromUnit =
+      problems.length === 0 &&
+      !(manager.kind === "systemd" && systemdUnsafeValue(planForUnit(unit))) &&
+      runtimeEntryExists &&
+      Option.isSome(runtimeSentinel) &&
+      runtimeSentinel.value.trim() === input.cliVersion &&
+      state?.activeVersion === input.cliVersion &&
+      state?.update?.status !== "pending";
+    const current = currentApartFromUnit && rendersAs(planForUnit(unit));
+    const unitInstallBinDir = serviceUnitEnvironmentValueOf(thisHomeUnit, "CIEL_INSTALL_BIN_DIR");
+    const installBinDirChanged =
+      !current &&
+      currentApartFromUnit &&
+      rendersAs(unitInstallBinDir ? { ...plan, installBinDir: unitInstallBinDir } : plan);
     return {
       supported: true,
       installed: true,
@@ -1632,15 +1650,8 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       ...(installedBaseDir === undefined ? {} : { installedBaseDir }),
       ...(otherBaseDir === undefined ? {} : { otherBaseDir }),
       problems,
-      current:
-        problems.length === 0 &&
-        !(manager.kind === "systemd" && systemdUnsafeValue(planForUnit(unit))) &&
-        normalizeUnit(thisHomeUnit) === normalizeUnit(manager.render(planForUnit(unit))) &&
-        runtimeEntryExists &&
-        Option.isSome(runtimeSentinel) &&
-        runtimeSentinel.value.trim() === input.cliVersion &&
-        state?.activeVersion === input.cliVersion &&
-        state?.update?.status !== "pending",
+      current,
+      ...(installBinDirChanged ? { installBinDirChanged } : {}),
       unitPath,
       logPath,
     };

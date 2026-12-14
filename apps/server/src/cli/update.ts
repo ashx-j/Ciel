@@ -411,10 +411,13 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   const serviceVersion = serviceInstalled ? status.installedVersion : undefined;
   const executableCurrent = targetVersion === currentVersion;
   const restartPending = status.problems?.includes("restart-pending") === true;
+  // A CIEL_INSTALL_BIN_DIR in this shell only changes the unit; it is no reason to restart.
   const serviceCurrent =
     !serviceInstalled ||
     (serviceVersion === targetVersion &&
-      (executableCurrent ? status.current : (status.problems ?? []).length === 0));
+      (executableCurrent
+        ? status.current || status.installBinDirChanged === true
+        : (status.problems ?? []).length === 0));
   const newestInstalled =
     serviceVersion !== undefined && compareExactServiceVersions(serviceVersion, currentVersion) > 0
       ? serviceVersion
