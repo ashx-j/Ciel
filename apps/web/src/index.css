@@ -1421,6 +1421,11 @@ html[data-theme-id="ciel"] {
     &:disabled {
       opacity: 0.64;
     }
+    /* A faded sky looks like the live button, so an idle disabled button turns gray instead. */
+    &:disabled:not([aria-busy="true"]) {
+      opacity: 1;
+      filter: grayscale(1);
+    }
     &:enabled:hover {
       background: var(--message-action-hover);
     }

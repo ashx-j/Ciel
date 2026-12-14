@@ -116,8 +116,12 @@ function getThemePreviewStyle(
 
 function themePreviewEdgeShadow(mode: ThemeAppearance): string {
   return mode === "dark"
-    ? "inset 0 0 0 1px rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.18)"
-    : "inset 0 0 0 1px rgb(0 0 0 / 0.10), 0 1px 2px rgb(0 0 0 / 0.08)";
+    ? "inset 0 0 0 1px rgb(255 255 255 / 0.24)"
+    : "inset 0 0 0 1px rgb(0 0 0 / 0.10)";
+}
+
+function themePreviewDropShadow(mode: ThemeAppearance): string {
+  return mode === "dark" ? "0 1px 2px rgb(0 0 0 / 0.18)" : "0 1px 2px rgb(0 0 0 / 0.08)";
 }
 
 export function ThemePreviewCircle({
@@ -136,7 +140,7 @@ export function ThemePreviewCircle({
         "relative block size-14 shrink-0 overflow-hidden rounded-full border-2 border-background",
         className,
       )}
-      style={{ boxShadow: themePreviewEdgeShadow(mode) }}
+      style={{ boxShadow: themePreviewDropShadow(mode) }}
     >
       <span
         className="absolute inset-0 rounded-full"
@@ -145,6 +149,11 @@ export function ThemePreviewCircle({
           filter: `blur(${THEME_PREVIEW_RENDER_SPECS[mode].blurAt56Px}px)`,
           transform: `scale(${THEME_PREVIEW_RENDER_SPECS[mode].scale})`,
         }}
+      />
+      {/* The edge sits above the gradient, so a swatch the color of its card keeps its outline. */}
+      <span
+        className="absolute inset-0 rounded-full"
+        style={{ boxShadow: themePreviewEdgeShadow(mode) }}
       />
     </span>
   );

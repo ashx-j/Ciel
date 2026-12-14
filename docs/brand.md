@@ -38,6 +38,8 @@ The script does not write these 2 files, so a logo change leaves them as they ar
 
 The send button shows the logo's sunset sky behind its icon, as 3 SVG gradients in `apps/web/src/components/chat/SendButtonSkyArt.tsx`, on every build and with every Appearance setting. The colors are sampled from the blurred sky crop. The sky has no sun and no grain, because the white icon sits where the sun would be and grain does not show at 32 px. Ash chose it on 2026-12-09 over the photo itself.
 
+With the Ciel theme, a disabled send button shows the sky in grayscale at full strength, so it reads as off and still stands out from the composer. While a message sends, the button keeps the colored sky at 64% opacity.
+
 ## Photo
 
 The sky is a crop of a photo by Jason Leung on Unsplash, photo ID `iBZEei_i0WU`. The Unsplash License allows use in a shipped product without credit.
@@ -47,3 +49,5 @@ The sky is a crop of a photo by Jason Leung on Unsplash, photo ID `iBZEei_i0WU`.
 Ciel follows the system appearance by default. In dark mode the sidebar is `#161616`, the chat canvas is `#1e1e1e` and cards are `#292929`. The sunset coral `#e8806f` marks actions and focus, with dark text on filled buttons. Light mode uses a `#eeeeee` sidebar, a `#f8f8f8` canvas, white cards and a deeper coral `#ad402e`.
 
 Borders sit one small step above the surface they edge (`#303030` in dark mode, `#e2e2e2` in light), so fills, not lines, separate panels. Section cards carry a `data-section-card` attribute, and Ciel puts a soft shadow under each one. Black and white keeps the original light and dark colors.
+
+Theme swatches in Settings > Appearance have a 1 px edge drawn over their colors, white at 24% in dark mode and black at 10% in light, so a swatch close to its card's color keeps its outline.
