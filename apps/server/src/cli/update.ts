@@ -384,7 +384,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   if (targetChannel === "preview" && currentChannel !== "preview") {
     yield* Console.log(
       [
-        `t3@${targetVersion} is a preview build.`,
+        `ciel ${targetVersion} is a preview build.`,
         "  Preview builds are cut by maintainers from unreleased branches to exercise the release",
         "  pipeline. They can be broken, receive no fixes, and are never offered as updates; you",
         `  will have to switch back to ${currentChannel} yourself with \`ciel update --channel ${currentChannel} --allow-downgrade\`.`,
@@ -438,7 +438,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   }
   if (!input.allowDowngrade && compareExactServiceVersions(targetVersion, newestInstalled) < 0) {
     return yield* new CliUpdateError({
-      reason: `t3@${targetVersion} is older than the installed ${newestInstalled}. Pass --allow-downgrade to install it anyway.`,
+      reason: `ciel ${targetVersion} is older than the installed ${newestInstalled}. Pass --allow-downgrade to install it anyway.`,
     });
   }
 
@@ -514,7 +514,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
                 ? error
                 : new PinnedRuntimePreflightBlockedError({
                     version: targetVersion,
-                    reason: `t3@${targetVersion} could not confirm it supports this database (its check exited with code ${error.exitCode}), so ciel did not switch to it.`,
+                    reason: `ciel ${targetVersion} could not confirm it supports this database (its check exited with code ${error.exitCode}), so ciel did not switch to it.`,
                   }),
             ),
         }),
@@ -538,8 +538,8 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
             reason: !isUnpublishedRelease(error)
               ? failedStep
               : mirror === undefined
-                ? `No release archive was published for t3@${targetVersion}.`
-                : `${mirror.organization}'s update mirror has no t3@${targetVersion} for this machine.`,
+                ? `No release archive was published for ciel ${targetVersion}.`
+                : `${mirror.organization}'s update mirror has no ciel ${targetVersion} for this machine.`,
             cause: error,
           }),
         );
@@ -577,7 +577,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
       Effect.mapError(
         (error) =>
           new CliUpdateError({
-            reason: `t3@${targetVersion} is installed but the background service could not be ${restartService ? "updated" : "pointed at it"}: ${error.message}`,
+            reason: `ciel ${targetVersion} is installed but the background service could not be ${restartService ? "updated" : "pointed at it"}: ${error.message}`,
           }),
       ),
     );

@@ -253,6 +253,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         installed: true,
         reportStatus: true,
         prints: [
+          `installed · ciel ${packageJson.version}`,
           "Turn it off: `ciel up --base-dir <baseDir> --no-lan`.",
           "Change access: `ciel up --base-dir <baseDir>`.",
         ],
