@@ -19,7 +19,3 @@ macOS uses the id as the name of the background service and of the settings doma
 ## Turn the plugin agent tools on and off without a client
 
 Settings → Plugins turns the `ciel_plugins_*` agent tools (`agentTools` in `plugins.json`) on and off. A server without a client, such as a headless one, has no way to do it yet.
-
-## Plugin commands in the desktop menu, tray and global shortcuts
-
-The fork let a plugin command appear in the macOS menu bar and a tray menu, and run from a global shortcut (`desktop` on a command, `apps/desktop/src/ipc/methods/pluginCommands.ts`, `apps/web/src/plugins/desktopPluginCommands.ts`). Ash moved it to its own pull request after the client port. In-app keybindings and the command palette already run plugin commands. The SDK does not offer `desktop` until then.
