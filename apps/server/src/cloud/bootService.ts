@@ -1638,7 +1638,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
       state?.activeVersion === input.cliVersion &&
       state?.update?.status !== "pending";
     const current = currentApartFromUnit && rendersAs(planForUnit(unit));
-    const unitInstallBinDir = serviceUnitEnvironmentValueOf(unit, "CIEL_INSTALL_BIN_DIR");
+    const unitInstallBinDir = serviceUnitEnvironmentValueOf(thisHomeUnit, "CIEL_INSTALL_BIN_DIR");
     const installBinDirChanged =
       !current &&
       currentApartFromUnit &&

@@ -768,8 +768,14 @@ it.layer(Layer.merge(NodeServices.layer, Layer.succeed(UpdateChannelConfigured, 
       "reports a service that differs only in this CLI's install bin directory on %s",
       (platform) =>
         Effect.gen(function* () {
-          const { service, makeService } = yield* makeHarness(platform, "");
-          yield* service.install();
+          const { service, makeService, fs } = yield* makeHarness(
+            platform,
+            "",
+            undefined,
+            undefined,
+            "/installed/bin",
+          );
+          const plan = yield* service.install();
           const withBinDir = (version: string) =>
             makeService("", version, undefined, false, undefined, false, "/replacement/bin");
 
@@ -780,6 +786,48 @@ it.layer(Layer.merge(NodeServices.layer, Layer.succeed(UpdateChannelConfigured, 
           const newer = yield* (yield* withBinDir("1.2.4")).status;
           expect(newer.current).toBe(false);
           expect(newer.installBinDirChanged).toBeUndefined();
+
+          const unit = yield* fs.readFileString(plan.unitPath);
+          yield* fs.writeFileString(plan.unitPath, unit.replace("__service-launcher", "__other"));
+          const edited = yield* (yield* withBinDir("1.2.3")).status;
+          expect(edited.current).toBe(false);
+          expect(edited.installBinDirChanged).toBeUndefined();
+        }),
+    );
+
+    it.effect.skipIf(windowsHost)(
+      "reports only the install bin directory as changed through a symlinked home",
+      () =>
+        Effect.gen(function* () {
+          const { fs, baseDir, makeService } = yield* makeHarness();
+          const path = yield* Path.Path;
+          const installer = yield* makeService(
+            undefined,
+            "1.2.3",
+            undefined,
+            false,
+            undefined,
+            false,
+            path.join(baseDir, "bin"),
+          );
+          yield* installer.install();
+          const linkDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-symlink-home-" });
+          const aliasDir = path.join(linkDir, "home");
+          yield* fs.symlink(baseDir, aliasDir);
+
+          const alias = yield* makeService(
+            undefined,
+            "1.2.3",
+            aliasDir,
+            false,
+            undefined,
+            false,
+            "/replacement/bin",
+          );
+          expect(yield* alias.status).toMatchObject({
+            current: false,
+            installBinDirChanged: true,
+          });
         }),
     );
 
