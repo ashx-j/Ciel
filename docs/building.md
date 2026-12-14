@@ -4,7 +4,7 @@
 
 Every change lands through a pull request on `ashx-j/Ciel`. Ash reviews and merges.
 
-`.github/workflows/ci.yml` runs on every pull request: format, lint, unused code, generated GraphQL operations, typecheck, and every test suite except `apps/server`. No check is required before a merge, so CI only reports. The `apps/server` suite takes 40 to 50 minutes, so it stays a local run before pull requests open.
+`.github/workflows/ci.yml` runs on every pull request: format, lint, unused code, generated GraphQL operations, typecheck, and every test suite. The `apps/server` suite runs in its own job beside the other checks. No check is required before a merge, so CI only reports.
 
 ## Working with subagents
 
@@ -18,7 +18,7 @@ On a machine that has `agent-build`, heavy commands go through it. Across all ag
 
 - Run a command that only runs tests as `agent-build --tests COMMAND`. It shares the machine with 1 other test run, never runs next to a build, and is capped at 4 GiB of memory.
 - Run every type check and build as `agent-build COMMAND`, and every command that mixes one of them with tests. It runs alone.
-- The full `apps/server` suite takes 40 to 50 minutes on a 2-core machine, and about 20% longer next to another test run. While working, run the type check and the test files the change touches. Run every suite on the top of the stack before pull requests open.
+- The full `apps/server` suite takes 40 to 50 minutes on a 2-core machine, and about 20% longer next to another test run. While working, run the type check and the test files the change touches. CI runs every suite on each pull request.
 - The `apps/server` suite needs the pinned Node (see `docs/stack.md`) and a C compiler as `cc` on the PATH. 3 tests in `CodexInstallation.test.ts` compile small launcher programs with it.
 
 ## Done means tested
