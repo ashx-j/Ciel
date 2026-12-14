@@ -1405,7 +1405,7 @@ describe("DesktopUpdates without an update channel", () => {
       },
     },
   ])("never sets $feed or checks, and offers no update", ({ policy }) => {
-    const harness = makeHarness({ productionUpdateChannel: true, policy });
+    const harness = makeHarness({ withoutUpdateChannel: true, policy });
 
     return Effect.scoped(
       Effect.gen(function* () {
@@ -1420,6 +1420,47 @@ describe("DesktopUpdates without an update channel", () => {
         assert.deepEqual(harness.feedUrls(), []);
         assert.equal(harness.checkCount(), 0);
         assert.equal(harness.listenerCount(), 0);
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+});
+
+describe("DesktopUpdates from Ciel's release feed", () => {
+  const appUpdateYml = {
+    "/missing/resources/app-update.yml": "provider: github\nowner: ashx-j\nrepo: Ciel\n",
+  };
+  const feed = (appVersion?: string) =>
+    makeHarness({
+      env: { CIEL_DESKTOP_MOCK_UPDATES: "false" },
+      files: appUpdateYml,
+      ...(appVersion === undefined ? {} : { appVersion }),
+    });
+
+  it.effect("reads the feed that app-update.yml names, with no token", () => {
+    const harness = feed();
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.equal((yield* updates.getState).status, "idle");
+        // electron-updater reads app-update.yml itself, so nothing replaces its feed.
+        assert.deepEqual(harness.feedUrls(), []);
+        assert.equal(harness.updaterChannel(), "latest");
+      }),
+    ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+
+  it.effect("follows prereleases from a preview build", () => {
+    const harness = feed("0.0.1-preview.20261213.1");
+
+    return Effect.scoped(
+      Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        yield* updates.configure;
+        assert.isTrue(harness.allowPrerelease());
+        // The GitHub provider skips a prerelease whose tag names another channel than this one.
+        assert.equal(harness.updaterChannel(), "preview");
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
   });

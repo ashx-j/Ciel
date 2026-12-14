@@ -128,7 +128,7 @@ Some names from the removed features remain in copied code, because orchestrator
 
 The update code from T3 Code stays, because the service launcher in `apps/server/src/cloud/` owns it. It reads Ciel's release feed, the GitHub releases of `ashx-j/Ciel`, instead of T3's npm package, GitHub releases and install scripts. It downloads from the same public release URLs as upstream, with Ciel's repository in place of T3's, and `docs/releasing.md` describes the feed. The lookup behind `server.getNpmRelease` keeps its name and reads the feed, which has no database migration numbers, so a switch between Stable and Nightly is refused until Ciel publishes them.
 
-The switch `UpdateChannelConfigured` in `apps/server/src/ciel/updateChannel.ts` turns all of it on and is on. Its tests cover a build without a channel. The desktop app has its own switch, `UpdateChannelConfigured` in `apps/desktop/src/ciel/updateChannel.ts`, still off, so its updater sets no feed and the SSH remote installer in `packages/ssh/src/tunnel.ts` never downloads. An SSH host must already have `ciel` at the desktop app's version.
+The switch `UpdateChannelConfigured` in `apps/server/src/ciel/updateChannel.ts` turns all of it on and is on. Its tests cover a build without a channel. The desktop app has its own switch, `UpdateChannelConfigured` in `apps/desktop/src/ciel/updateChannel.ts`, also on. Its updater and the SSH remote installer in `packages/ssh/src/tunnel.ts` read the same feed.
 
 One thing stays in the code and is switched off instead:
 
@@ -195,7 +195,7 @@ Not ported from that range: `82a879acd97` (#47244), a feature that prefers a PAT
 
 Idle memory:
 
-- `ca82379a01` (#50119): the server bundle is minified with ASCII output, so V8 keeps less module source in memory. Its change to the desktop artifact's inlined-package scan is left out, since Ciel has no such scan.
+- `ca82379a01` (#50119): the server bundle is minified with ASCII output, so V8 keeps less module source in memory. The desktop artifact's inlined-package scan reads the server bundle's source maps, since minifying drops the region comments it read before.
 
 Pull requests:
 
@@ -271,6 +271,8 @@ Applied:
 - A moved thread carries the conversation its timeline shows. A fork brings what it inherited from the thread it forked, and a rewound thread leaves out the runs it rolled back. Upstream sends only the thread's own messages, so a fork arrives with none of its inherited history and a rewind brings back what it discarded. `ThreadHandoff.ts` reads the conversation with the readers `ContextHandoffService.ts` uses for provider handoffs. Upstream main at `ec4afc4a9d` still has both bugs.
 - A moved thread whose project is a folder inside its repository works in that folder of its new checkout. Upstream sets it to the checkout's root. `HandoffGit.ts` returns the project's path in the checkout. Upstream main at `ec4afc4a9d` still has this bug.
 - The thread shell carries `latestRunWorkStartedAt`: when the work of the latest run began, where a wake run keeps the start of the work it continues. Upstream sends that time only while a run is active, as `activityRunStartedAt`, so its sidebar timer restarts from the end of the last run each time a thread waits on background work. Ash wants 1 timer per piece of work that keeps counting through waits. `ProjectionStore.ts` fills the field in both shell paths, and `resolveWaitingStartedAt` in `apps/web/src/components/Sidebar.logic.ts` reads it.
+- The SSH launcher waits for a host's server at `/.well-known/t3/environment`, where upstream asks `/`. A Ciel server serves no UI, so `/` answers 503.
+- A preview desktop build follows prereleases. Upstream gives a preview build no update feed. Ciel's test builds are previews published as prereleases, so a test build updates to the next one.
 - The `schedule_task` tool description says this server returns no `webhookUrl`. Upstream's text pointed at T3 Connect.
 - Thread links always use the thread URL scheme. Upstream gave MCP clients other than its own app a link to its hosted web app, which Ciel does not have.
 - On Windows, adding a repository below a linked folder of a task folder accepts a link whose target differs from the project path only in letter case, when both name the same folder on disk. Upstream compares them as text, so it refuses a repository whose tracked path differs from the disk's spelling in letter case.

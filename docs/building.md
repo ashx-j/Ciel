@@ -25,7 +25,7 @@ On a machine that has `agent-build`, heavy commands go through it. Across all ag
 
 - Test each feature before calling it done.
 - Live harness tests use Claude Code and Codex. Verify the other 4 harnesses through the replay tests and leave them alone otherwise.
-- The Linux tests do not cover Windows. `docs/windows-test.md` is the task for a session that Ash runs on a Windows PC. Keep it in step with what the Linux tests check.
+- The Linux tests do not cover Windows. `docs/windows-test.md` and `docs/windows-release-test.md` are tasks for sessions that Ash runs on a Windows PC. Keep them in step with what the Linux tests check.
 
 ## Testing a feature live
 

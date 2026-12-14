@@ -474,6 +474,62 @@ describe("ssh tunnel scripts", () => {
     },
   );
 
+  it.skipIf(windowsHost)("installs from Ciel's public release URLs without credentials", () => {
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-runner-"));
+    try {
+      const bin = NodePath.join(root, "bin");
+      const release = NodePath.join(root, "release");
+      const home = NodePath.join(root, "home");
+      const archive = `ciel-${ARCHIVE.archiveVersion}-linux-x64.tar.gz`;
+      NodeFS.mkdirSync(bin);
+      NodeFS.mkdirSync(home);
+      NodeFS.mkdirSync(NodePath.join(release, "stem"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(release, "stem", "ciel"),
+        `#!/bin/sh\necho "ciel v${ARCHIVE.archiveVersion}"\n`,
+        { mode: 0o755 },
+      );
+      NodeChildProcess.execFileSync("tar", ["-czf", archive, "stem"], { cwd: release });
+      NodeChildProcess.execFileSync("sh", ["-c", `sha256sum ${archive} > SHA256SUMS`], {
+        cwd: release,
+      });
+      NodeFS.writeFileSync(
+        NodePath.join(bin, "uname"),
+        '#!/bin/sh\ncase "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n',
+        { mode: 0o755 },
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(bin, "curl"),
+        [
+          "#!/bin/sh",
+          `printf '%s\\n' "$@" >> "${root}/args.log"`,
+          "for last; do :; done",
+          `for a; do case "$a" in http*) src="${release}/\${a##*/}" ;; esac; done`,
+          'exec cat "$src" > "$last"',
+          "",
+        ].join("\n"),
+        { mode: 0o755 },
+      );
+      const runner = NodePath.join(root, "run-ciel.sh");
+      NodeFS.writeFileSync(runner, SshTunnel.buildRemoteT3RunnerScript(ARCHIVE));
+      const result = NodeChildProcess.spawnSync("sh", [runner, "--version"], {
+        encoding: "utf8",
+        env: { HOME: home, PATH: `${bin}:${process.env.PATH ?? ""}` },
+      });
+      assert.equal(result.stderr, "");
+      assert.equal(result.stdout, `ciel v${ARCHIVE.archiveVersion}\n`);
+      const args = NodeFS.readFileSync(NodePath.join(root, "args.log"), "utf8").split("\n");
+      const download = `https://github.com/ashx-j/Ciel/releases/download/v${ARCHIVE.archiveVersion}`;
+      assert.deepStrictEqual(
+        args.filter((arg) => arg.startsWith("http")),
+        [`${download}/SHA256SUMS`, `${download}/${archive}`],
+      );
+      assert.isFalse(args.some((arg) => /authorization|--config/i.test(arg)));
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it.skipIf(windowsHost)("requires an installed ciel and never downloads when told not to", () => {
     const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-runner-"));
     try {

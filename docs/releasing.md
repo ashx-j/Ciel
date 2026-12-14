@@ -82,3 +82,11 @@ tar -xzf ciel-<version>-linux-x64.tar.gz
 `ciel service install` downloads its own version from the feed into `~/.ciel/runtime/versions/<version>` and installs the user service `ciel.service`, which runs that copy. Run `~/.ciel/runtime/versions/<version>/ciel install` to put `ciel` on the PATH, then delete the folder.
 
 A service updates when a client asks it to, as the desktop app does for a server older than itself, or when `ciel update` runs on the machine. Either way the machine downloads the newer release, checks it, and restarts the service on it.
+
+## The desktop app and SSH hosts
+
+The desktop app reads the feed from the `app-update.yml` the build puts in its resources, without a token. A Stable build follows published releases, and a preview build follows prereleases.
+
+When the app connects to an SSH host that has no `ciel` at the app's version, the host downloads it from the release of that version, checks it against `SHA256SUMS`, and installs it. The host needs `curl` or `wget`, `tar` and `gzip`.
+
+`docs/windows-release-test.md` is the task for a session on the PC that tests the installer and its updates.

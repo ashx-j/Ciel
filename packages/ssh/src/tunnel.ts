@@ -504,7 +504,7 @@ t3_runtime_ready() {
   [ -x "$T3_RUNTIME_DIR/ciel" ] && [ "$(cat "$T3_RUNTIME_DIR/.install-complete" 2>/dev/null)" = "$T3_ARCHIVE_VERSION" ]
 }
 if [ @@T3_ARCHIVE_DOWNLOAD@@ != 1 ] && ! t3_runtime_ready; then
-  printf 'ciel %s is not installed on this host, and Ciel publishes no release to download it from. Install ciel %s on the host, on PATH or in %s, and connect again.\\n' "$T3_ARCHIVE_VERSION" "$T3_ARCHIVE_VERSION" "$T3_RUNTIME_DIR" >&2
+  printf 'ciel %s is not installed on this host, and this build of Ciel does not download it. Install ciel %s on the host, on PATH or in %s, and connect again.\\n' "$T3_ARCHIVE_VERSION" "$T3_ARCHIVE_VERSION" "$T3_RUNTIME_DIR" >&2
   exit 1
 fi
 if ! t3_runtime_ready; then

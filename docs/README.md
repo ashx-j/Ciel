@@ -11,6 +11,7 @@
 - [Building](./building.md): how to run, test and connect to the server today
 - [Releasing](./releasing.md)
 - [Windows test](./windows-test.md)
+- [Windows release test](./windows-release-test.md)
 - [Open questions](./open-questions.md)
 - [To do](./todo.md)
 
