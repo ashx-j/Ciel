@@ -41,3 +41,9 @@ The send button shows the logo's sunset sky behind its icon, as 3 SVG gradients 
 ## Photo
 
 The sky is a crop of a photo by Jason Leung on Unsplash, photo ID `iBZEei_i0WU`. The Unsplash License allows use in a shipped product without credit.
+
+## Theme
+
+Ciel follows the system appearance by default. In dark mode the sidebar is `#161616`, the chat canvas is `#1e1e1e` and cards are `#292929`. The sunset coral `#e8806f` marks actions and focus, with dark text on filled buttons. Light mode uses a `#eeeeee` sidebar, a `#f8f8f8` canvas, white cards and a deeper coral `#ad402e`.
+
+Borders sit one small step above the surface they edge (`#303030` in dark mode, `#e2e2e2` in light), so fills, not lines, separate panels. Section cards carry a `data-section-card` attribute, and Ciel puts a soft shadow under each one. Black and white keeps the original light and dark colors.
