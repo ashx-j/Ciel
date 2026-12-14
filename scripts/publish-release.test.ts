@@ -9,6 +9,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 
 import { parseChecksums } from "@t3tools/shared/cliRelease";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import { cliArchiveFileName } from "./build-cli-archive.ts";
 import { isChecksummedReleaseFile, mergeChecksums, publishRelease } from "./publish-release.ts";
@@ -106,7 +107,12 @@ const publishWith = (
       files,
       prerelease: true,
       publish: true,
-    }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.result);
+    }).pipe(
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+      // On Windows and macOS resolveSpawnCommand would hand the fake git's full path, or a shell line.
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.result,
+    );
     return { outcome, ghCalls };
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
