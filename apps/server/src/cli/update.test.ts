@@ -771,7 +771,7 @@ it.layer(withUpdateChannel)("ciel update checks the database before switching", 
     stdoutInvalidUtf8: false,
     stderrInvalidUtf8: false,
   });
-  const blockedReason = "This database has migrations that t3@0.1.8 does not know: 79_example.";
+  const blockedReason = "This database has migrations that ciel 0.1.8 does not know: 79_example.";
 
   it.effect.each([
     {
@@ -798,7 +798,7 @@ it.layer(withUpdateChannel)("ciel update checks the database before switching", 
       launcherProtocol: 3,
       preflight: preflightOutput("", 1),
       failure:
-        "t3@0.1.8 could not confirm it supports this database (its check exited with code 1), so ciel did not switch to it.",
+        "ciel 0.1.8 could not confirm it supports this database (its check exited with code 1), so ciel did not switch to it.",
     },
     {
       // Newer builds keep accepting the current launcher protocol, which may drop 3.
