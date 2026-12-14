@@ -764,6 +764,25 @@ it.layer(Layer.merge(NodeServices.layer, Layer.succeed(UpdateChannelConfigured, 
         }),
     );
 
+    it.effect.each(harnessPlatforms)(
+      "reports a service that differs only in this CLI's install bin directory on %s",
+      (platform) =>
+        Effect.gen(function* () {
+          const { service, makeService } = yield* makeHarness(platform, "");
+          yield* service.install();
+          const withBinDir = (version: string) =>
+            makeService("", version, undefined, false, undefined, false, "/replacement/bin");
+
+          expect(yield* (yield* withBinDir("1.2.3")).status).toMatchObject({
+            current: false,
+            installBinDirChanged: true,
+          });
+          const newer = yield* (yield* withBinDir("1.2.4")).status;
+          expect(newer.current).toBe(false);
+          expect(newer.installBinDirChanged).toBeUndefined();
+        }),
+    );
+
     it.effect.each([
       "unset",
       "empty",
