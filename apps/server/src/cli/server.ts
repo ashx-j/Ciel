@@ -35,8 +35,13 @@ const runServerCommand = Effect.fn("server.runServerCommand")(function* (
   const config = yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort });
   const run = Effect.raceFirst(
     runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config)),
-    Effect.raceFirst(awaitServiceLauncherStop(), awaitDesktopStop(config.desktopStopFd)).pipe(
-      Effect.andThen(Effect.interrupt),
+    Effect.raceFirst(
+      awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),
+      // Stop as a SIGTERM would, so the provider session manager sees the shutdown signal.
+      awaitDesktopStop(config.desktopStopFd).pipe(
+        Effect.andThen(Effect.sync(() => void process.emit("SIGTERM"))),
+        Effect.andThen(Effect.never),
+      ),
     ),
   ).pipe(
     // Settings' Reclaim stops the server; repair once the database is closed, before the restart.
