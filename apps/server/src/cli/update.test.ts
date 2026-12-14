@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
+import { CliError } from "effect/cli";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -885,6 +886,76 @@ it.layer(withUpdateChannel)("ciel update checks the database before switching", 
       ]);
     }).pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Environment, { PATH: "" }),
+    ),
+  );
+});
+
+it.layer(withUpdateChannel)("ciel update with a bad download", (it) => {
+  it.effect.each([
+    {
+      name: "refuses an archive that does not match SHA256SUMS",
+      archiveStatus: 200,
+      message:
+        "Could not install ciel 99.0.0. It failed while verifying the ciel release archive checksum.",
+    },
+    {
+      name: "names the HTTP status of a refused archive download",
+      archiveStatus: 403,
+      message:
+        "Could not install ciel 99.0.0. It failed while downloading the ciel release archive (HTTP 403 from github.com).",
+    },
+  ])("$name with a one-line message", ({ archiveStatus, message }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
+      const service = Layer.mock(BootService.BootService, {
+        status: Effect.succeed<BootService.BootServiceStatus>({
+          supported: true,
+          installed: false,
+          current: false,
+          unitPath: path.join(baseDir, "ciel.service"),
+          logPath: path.join(baseDir, "boot-service.log"),
+        }),
+      });
+      const release = HttpClient.make((request) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            request.url.endsWith("/SHA256SUMS")
+              ? new Response(`${"0".repeat(64)}  ciel-99.0.0-linux-x64.tar.gz\n`)
+              : new Response("not the archive SHA256SUMS lists", { status: archiveStatus }),
+          ),
+        ),
+      );
+
+      const error = yield* runUpdate({
+        baseDir,
+        logsDir: baseDir,
+        databasePath: path.join(baseDir, "statev2.sqlite"),
+        serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
+        channel: undefined,
+        requestedVersion: "99.0.0",
+        allowDowngrade: false,
+        assumeYes: true,
+      }).pipe(
+        Effect.flip,
+        Effect.provide(
+          Layer.mergeAll(
+            service,
+            Layer.mock(ProcessRunner.ProcessRunner, {}),
+            ManagedPolicy.layerTest(),
+            Layer.succeed(HttpClient.HttpClient, release),
+            Layer.fresh(TestConsole.layer),
+          ),
+        ),
+      );
+
+      assert.equal(CliError.getUserMessage(error), message);
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Architecture, "x64"),
       Effect.provideService(HostProcess.Environment, { PATH: "" }),
     ),
   );
