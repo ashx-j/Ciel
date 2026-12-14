@@ -255,7 +255,7 @@ The desktop app runs from the clone in development mode. It starts the web dev s
 42. Open Notepad beside Ciel so both show, click into Notepad and press Ctrl+Shift+Y. Ciel shows a "Pinged" toast, and Notepad keeps the focus. Type F in Notepad: the letter appears and Ciel does nothing.
 43. Back in Ciel, reload the window with Ctrl+R. The tray icon stays through the reload, and the 2 toasts from step 40 do not show again. Ctrl+Shift+Y in Notepad still shows "Pinged".
 44. In Settings > Plugins, turn "Desktop commands" off. The tray icon goes away within 5 seconds, and Ctrl+Shift+Y in Notepad no longer makes Ciel show a toast. Turn it on again: the tray icon comes back and no toast from step 40 shows again.
-45. Close the window. Within 10 seconds the tray icon is gone and nothing listens on the server port from step 34. Then stop the dev runner with Ctrl+C and check that the web port is free too.
+45. Before you close the window, record the server's process ID with `$server = (Get-NetTCPConnection -LocalPort <server port from step 34> -State Listen).OwningProcess`, and check that `<S>\desktop-home\userdata\server-runtime.json` exists. Close the window. Within 10 seconds the tray icon is gone, nothing listens on the server port, `Get-Process -Id $server` finds nothing, `Get-CimInstance Win32_Process -Filter "ParentProcessId=$server"` lists no process the server started, and `server-runtime.json` is gone. A file still there means the app ended the server without letting it run its shutdown. Then stop the dev runner with Ctrl+C and check that the web port is free too.
 46. Start a server on the same data folder, in the background, from `apps\server`:
 
     ```
