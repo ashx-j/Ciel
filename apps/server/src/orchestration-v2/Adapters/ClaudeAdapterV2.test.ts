@@ -3387,6 +3387,30 @@ describe("ClaudeAdapterV2 native fork", () => {
   );
 });
 
+const compactionQuerySession = (
+  messages: Stream.Stream<SDKMessage>,
+  offer: (message: SDKUserMessage) => Effect.Effect<void> = () => Effect.void,
+  close: Effect.Effect<void> = Effect.void,
+): ClaudeAdapterV2.ClaudeAgentSdkQuerySession => ({
+  messages,
+  offer,
+  setModel: () => Effect.void,
+  applyFlagSettings: () => Effect.void,
+  setPermissionMode: () => Effect.void,
+  renameSession: () => Effect.void,
+  backgroundTasks: () => Effect.succeed(false),
+  mcpServerStatus: Effect.succeed([]),
+  readMcpResource: () => Effect.die("unexpected MCP resource read"),
+  callMcpTool: () => Effect.die("unexpected MCP tool call"),
+  mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
+  mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
+  reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
+  listPermissionRules: Effect.succeed([]),
+  stopTask: () => Effect.void,
+  interrupt: Effect.void,
+  close,
+});
+
 describe("ClaudeAdapterV2 background compaction", () => {
   it("cuts only where every tool call has its result, and copies only a tail that answers its own calls", () => {
     const sessionId = "44444444-4444-4444-8444-444444444444";
@@ -3633,29 +3657,7 @@ describe("ClaudeAdapterV2 background compaction", () => {
         const liveMessages = yield* Queue.unbounded<SDKMessage>();
         const openedQueries: Array<ClaudeAdapterV2.ClaudeAgentSdkQueryOpenInput> = [];
         const compactionPrompts: Array<SDKUserMessage> = [];
-        const querySession = (
-          messages: Stream.Stream<SDKMessage>,
-          offer: (message: SDKUserMessage) => Effect.Effect<void> = () => Effect.void,
-          close: Effect.Effect<void> = Effect.void,
-        ): ClaudeAdapterV2.ClaudeAgentSdkQuerySession => ({
-          messages,
-          offer,
-          setModel: () => Effect.void,
-          applyFlagSettings: () => Effect.void,
-          setPermissionMode: () => Effect.void,
-          renameSession: () => Effect.void,
-          backgroundTasks: () => Effect.succeed(false),
-          mcpServerStatus: Effect.succeed([]),
-          readMcpResource: () => Effect.die("unexpected MCP resource read"),
-          callMcpTool: () => Effect.die("unexpected MCP tool call"),
-          mcpAuthenticate: () => Effect.die("unexpected MCP sign-in"),
-          mcpSubmitOAuthCallbackUrl: () => Effect.die("unexpected MCP sign-in"),
-          reconnectMcpServer: () => Effect.die("unexpected MCP reconnect"),
-          listPermissionRules: Effect.succeed([]),
-          stopTask: () => Effect.void,
-          interrupt: Effect.void,
-          close,
-        });
+        const querySession = compactionQuerySession;
         const frame = (value: unknown) => value as SDKMessage;
         const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
           instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
@@ -4053,6 +4055,180 @@ describe("ClaudeAdapterV2 background compaction", () => {
           newest.uuid,
         );
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("compacts a copy whose cut still records a background task", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const attachmentsDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-claude-bg-cmp-task-attachments-",
+      });
+      const configDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-claude-bg-cmp-task-",
+      });
+      const sourceSessionId = "33333333-3333-4333-8333-333333333333";
+      const projectDir = NodePath.join(configDir, "projects", "-workspace");
+      yield* fileSystem.makeDirectory(projectDir, { recursive: true });
+      const sourcePath = NodePath.join(projectDir, `${sourceSessionId}.jsonl`);
+      const uuid = (index: number) => `cccccccc-0000-4000-8000-${String(index).padStart(12, "0")}`;
+      const entry = (index: number, type: "user" | "assistant", content: unknown) =>
+        JSON.stringify({
+          type,
+          uuid: uuid(index),
+          parentUuid: index === 1 ? null : uuid(index - 1),
+          sessionId: sourceSessionId,
+          cwd: "/workspace",
+          isSidechain: false,
+          timestamp: "2026-12-10T00:00:00.000Z",
+          message:
+            type === "user"
+              ? { role: "user", content }
+              : { role: "assistant", content, stop_reason: "tool_use" },
+        });
+      const transcript = [
+        entry(1, "user", [{ type: "text", text: "Start the build in the background" }]),
+        entry(2, "assistant", [{ type: "tool_use", id: "tool-1", name: "Bash", input: {} }]),
+        JSON.stringify({
+          ...JSON.parse(
+            entry(3, "user", [
+              { type: "tool_result", tool_use_id: "tool-1", content: "Running in background" },
+            ]),
+          ),
+          toolUseResult: { backgroundTaskId: "bg-build" },
+        }),
+        entry(4, "assistant", [{ type: "tool_use", id: "tool-2", name: "Bash", input: {} }]),
+      ];
+      yield* fileSystem.writeFileString(sourcePath, `${transcript[0]}\n`);
+
+      const realRunner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.pipe(
+        Effect.provide(
+          ClaudeAdapterV2.layerQueryRunner.pipe(
+            Layer.provide(PortScanner.layerTest),
+            Layer.provide(
+              Layer.succeed(ProviderEventLoggers.ProviderEventLoggers, {
+                native: undefined,
+                canonical: undefined,
+              }),
+            ),
+          ),
+        ),
+      );
+      const frame = (value: unknown) => value as SDKMessage;
+      const result = (index: number, sessionId: string) =>
+        frame({
+          type: "result",
+          subtype: "success",
+          duration_ms: 10,
+          duration_api_ms: 10,
+          is_error: false,
+          num_turns: 1,
+          result: "",
+          stop_reason: "end_turn",
+          total_cost_usd: 0,
+          usage: {
+            input_tokens: 1,
+            output_tokens: 1,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+          modelUsage: {},
+          permission_denials: [],
+          uuid: uuid(index),
+          session_id: sessionId,
+          terminal_reason: "completed",
+        });
+      const liveMessages = yield* Queue.unbounded<SDKMessage>();
+      const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+        instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+        settings: DEFAULT_CLAUDE_SETTINGS,
+        environment: { CLAUDE_CONFIG_DIR: configDir },
+        attachmentsDir,
+        fileSystem,
+        path: yield* Path.Path,
+        random: yield* SecureRandom.SecureRandom,
+        idAllocator: yield* IdAllocator.IdAllocatorV2,
+        queryRunner: {
+          allocateSessionId: Effect.succeed(sourceSessionId),
+          open: (input) => {
+            const copyId = input.options.resume;
+            if (copyId === undefined) {
+              return Effect.succeed(compactionQuerySession(Stream.fromQueue(liveMessages)));
+            }
+            // Recorded from Claude Code 2.1.321: the copy first reports the inherited job,
+            // settles that with its own result, and only then runs the queued /compact.
+            return Effect.succeed(
+              compactionQuerySession(
+                Stream.make(
+                  frame({
+                    type: "system",
+                    subtype: "task_notification",
+                    task_id: "bg-build",
+                    tool_use_id: "tool-1",
+                    status: "stopped",
+                    output_file: "",
+                    summary: "",
+                    uuid: uuid(98),
+                    session_id: copyId,
+                  }),
+                  result(100, copyId),
+                  frame({
+                    type: "system",
+                    subtype: "compact_boundary",
+                    compact_metadata: { trigger: "manual", pre_tokens: 50_000, post_tokens: 8_000 },
+                    uuid: uuid(101),
+                    session_id: copyId,
+                  }),
+                  result(102, copyId),
+                ),
+              ),
+            );
+          },
+          forkSession: realRunner.forkSession,
+          subagentLaunchToolUseId: () => Effect.succeed(null),
+          subagentModel: () => Effect.succeed(null),
+          assertComplete: Effect.void,
+        },
+      });
+      const threadId = ThreadId.make("thread-claude-bg-compaction-task");
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-claude-bg-compaction-task"),
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+        backgroundCompaction: Effect.succeed(true),
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+      });
+      yield* runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId,
+          providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("attempt-claude-bg-compaction-task"),
+          text: "Start the build in the background",
+          attachments: [],
+        }),
+      );
+      const terminal = yield* runtime.events.pipe(
+        Stream.filter((event) => event.type === "turn.terminal"),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* Queue.offer(liveMessages, result(99, sourceSessionId));
+      yield* Fiber.join(terminal);
+      yield* fileSystem.writeFileString(sourcePath, `${transcript.join("\n")}\n`);
+
+      const prepared = yield* runtime.prepareCompaction!({
+        providerThread,
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+      });
+      assert.isNotNull(prepared);
+      assert.equal(prepared.afterTokenCount, 8_000);
+      assert.equal(prepared.tokensAtCut, 50_000);
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 });
 
