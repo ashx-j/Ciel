@@ -16,7 +16,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag, Prompt } from "effect/cli";
+import { Argument, CliError, Command, Flag, GlobalFlag, Prompt } from "effect/cli";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
@@ -58,6 +58,11 @@ export class CliUpdateError extends Schema.TaggedError<CliUpdateError>()("CliUpd
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
+    return this.reason;
+  }
+
+  // The reason is the whole answer, so the CLI prints it without a stack trace.
+  override get [CliError.userMessage]() {
     return this.reason;
   }
 }
@@ -519,17 +524,20 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     Effect.catchTags({
       PinnedRuntimePreflightBlockedError: (error) =>
         Effect.fail(new CliUpdateError({ reason: error.reason })),
+      PinnedRuntimeInstallError: (error) => {
+        const failedStep = `Could not install ciel ${targetVersion}. It failed while ${error.step}${error.exitCode === undefined ? "" : ` (exit code ${error.exitCode})`}.`;
+        return Effect.fail(
+          new CliUpdateError({
+            reason: !isUnpublishedRelease(error)
+              ? failedStep
+              : mirror === undefined
+                ? `No release archive was published for t3@${targetVersion}.`
+                : `${mirror.organization}'s update mirror has no t3@${targetVersion} for this machine.`,
+            cause: error,
+          }),
+        );
+      },
     }),
-    Effect.catchIf(isUnpublishedRelease, () =>
-      Effect.fail(
-        new CliUpdateError({
-          reason:
-            mirror === undefined
-              ? `No release archive was published for t3@${targetVersion}.`
-              : `${mirror.organization}'s update mirror has no t3@${targetVersion} for this machine.`,
-        }),
-      ),
-    ),
   );
 
   const launchedAs = (yield* HostProcess.IsExecutable) ? yield* resolveLauncherPath : undefined;
