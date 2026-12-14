@@ -13,6 +13,7 @@ import {
 } from "@electron/asar";
 
 import { CIEL_BUNDLE_ID, CIEL_PRODUCT_NAME, CIEL_URL_SCHEME } from "@t3tools/shared/cielIdentity";
+import { cliReleaseChannelOf } from "@t3tools/shared/cliRelease";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
@@ -1634,10 +1635,12 @@ export function resolvePackageManagerUserAgent(packageManager: string): string {
   return `${trimmed.slice(0, versionSeparator)}/${trimmed.slice(versionSeparator + 1)}`;
 }
 
+// Names the .exe, its shortcuts and the uninstall entry, with the stage label the window title shows.
 export function resolveDesktopProductName(version: string): string {
-  return resolveDesktopUpdateChannel(version) === "nightly"
-    ? `${CIEL_PRODUCT_NAME} (Nightly)`
-    : (desktopPackageJson.productName ?? CIEL_PRODUCT_NAME);
+  const channel = cliReleaseChannelOf(version);
+  if (channel === "nightly") return `${CIEL_PRODUCT_NAME} (Nightly)`;
+  if (channel === "preview") return `${CIEL_PRODUCT_NAME} (Preview)`;
+  return desktopPackageJson.productName ?? CIEL_PRODUCT_NAME;
 }
 
 export const createBuildConfig = Effect.fn("createBuildConfig")(function* (

@@ -85,7 +85,7 @@ A service updates when a client asks it to, as the desktop app does for a server
 
 ## The desktop app and SSH hosts
 
-The desktop app reads the feed from the `app-update.yml` the build puts in its resources, without a token. A Stable build follows published releases, and a preview build follows prereleases. A preview build's window title reads `Ciel (Preview)`, and its update track in Settings > About reads Preview and cannot be switched.
+The desktop app reads the feed from the `app-update.yml` the build puts in its resources, without a token. A Stable build follows published releases, and a preview build follows prereleases. A preview build's window title, `.exe`, shortcuts and uninstall entry read `Ciel (Preview)`, and its update track in Settings > About reads Preview and cannot be switched.
 
 Uninstalling the app removes the user PATH entry that Install added, and electron-updater's download cache `%LOCALAPPDATA%\ciel-updater`. It leaves the data folder.
 
