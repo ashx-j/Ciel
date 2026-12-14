@@ -5,6 +5,7 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import {
   ChatFileAttachment,
@@ -58,6 +59,7 @@ import { ANTIGRAVITY_SIGN_IN_REQUIRED_MESSAGE } from "../../provider/antigravity
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerConfig from "../../config.ts";
+import { linkPath } from "../../fileLinks.ts";
 import * as SqlitePersistence from "../../persistence/Sqlite.ts";
 import * as ProviderInstanceRegistry from "../../provider/ProviderInstanceRegistry.ts";
 import * as GitVcsDriver from "../../vcs/GitVcsDriver.ts";
@@ -1106,9 +1108,13 @@ describe("AntigravityAdapterV2 workspace changes", () => {
         yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-ag-links-" }),
         "linked",
       );
-      yield* fileSystem.symlink(linkTarget.folder, linkedFolder);
+      const platform = yield* HostProcess.Platform;
+      yield* linkPath(fileSystem, platform, linkTarget.folder, linkedFolder);
+      const escapingFolder = path.join(added.folder, "escape");
+      yield* linkPath(fileSystem, platform, unrelated.folder, escapingFolder);
       const escapingLink = path.join(added.folder, "escape.txt");
-      yield* fileSystem.symlink(unrelated.file, escapingLink);
+      // A hard link is the file itself, so only a symlink can escape the workspace.
+      if (symlinksSupported) yield* fileSystem.symlink(unrelated.file, escapingLink);
 
       const policyFor = (extraRoots: ReadonlyArray<string>) =>
         ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
@@ -1186,7 +1192,9 @@ describe("AntigravityAdapterV2 workspace changes", () => {
       const viaLinkedFolder = path.join(linkedFolder, "note.txt");
       assert.equal(yield* read(viaLinkedFolder), "from link-target");
       assert.equal(yield* read(linkTarget.file), "from link-target");
-      assert.equal(yield* read(escapingLink), outside(escapingLink));
+      if (symlinksSupported) assert.equal(yield* read(escapingLink), outside(escapingLink));
+      const viaEscapingFolder = path.join(escapingFolder, "note.txt");
+      assert.equal(yield* read(viaEscapingFolder), outside(viaEscapingFolder));
       assert.equal(yield* read(unrelated.file), outside(unrelated.file));
       assert.equal(yield* read(replacement.file), outside(replacement.file));
 

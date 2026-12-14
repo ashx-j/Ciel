@@ -23,19 +23,3 @@ Settings → Plugins turns the `ciel_plugins_*` agent tools (`agentTools` in `pl
 ## Plugin commands in the desktop menu, tray and global shortcuts
 
 The fork let a plugin command appear in the macOS menu bar and a tray menu, and run from a global shortcut (`desktop` on a command, `apps/desktop/src/ipc/methods/pluginCommands.ts`, `apps/web/src/plugins/desktopPluginCommands.ts`). Ash moved it to its own pull request after the client port. In-app keybindings and the command palette already run plugin commands. The SDK does not offer `desktop` until then.
-
-## Narrow the Windows test skips
-
-An earlier change made the unit tests pass on Windows without Developer Mode by skipping whole tests that need a symlink or a POSIX fixture. A review found that some of those tests also check things that work on Windows, so Windows runs lose that coverage. Linux runs every test it ran before.
-
-Do it in a session on the PC, since only a Windows run can prove each change. For each test below, skip only the symlink or POSIX part, or use a Windows fixture, and keep the other checks:
-
-- `ThreadLaunchService.test.ts`, `TaskFolders.test.ts` and the worktree handoff `handlers.test.ts`: the Full access checks for linked callers, retries and agents asking for a thread with less access, and revoking an approval while a request waits.
-- `threadSnapshotBody.test.ts`: the flat values and the chunk size limit.
-- `TaskFolders.test.ts`: the repository checks in partial removal, adding and restoring, through the hard link fallback.
-- `storageCleanup.test.ts`: the clean nested worktree and dirty sibling case, disabled cleanup, and the unreadable cleanup record. Inject the removal failure for the locked metadata case. Its git shell fixture also splits a path with spaces.
-- `ReviewService.test.ts`, `AntigravityChildWork.test.ts`, `AntigravityTurnOutcome.test.ts` and `provider-acp` `clientPolicy.test.ts` (a junction works there without Developer Mode).
-- `WorkspaceFolders.test.ts`, `AgentSessionScanner.test.ts` and `worktreeContainer.test.ts`: the cases where the symlink is 1 input of several.
-- `CodexInstallation.test.ts`, `up.test.ts`, `ServerEnvironment.test.ts`, `update.test.ts`, `serviceLauncherClient.test.ts`, `ClaudeSkills.test.ts` and `nodeSqliteClient.test.ts`.
-- `GitVcsDriverCore.test.ts`: 2 git shell fixtures split a path with spaces, and the negative SSH case can pass when git cannot start the fixture.
-- `install.test.ts`: with Developer Mode on, the POSIX fixture gets drive paths it cannot parse.

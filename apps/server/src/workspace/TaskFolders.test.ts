@@ -38,8 +38,10 @@ import {
 } from "./TaskFolders.testkit.ts";
 
 const threadId = ThreadId.make("thread:task-folders");
-// The layout commands below are POSIX shell, and Windows runs them with cmd.exe.
-const layoutCommandsUseSh = HostProcess.Platform.defaultValue() !== "win32";
+const onWindows = HostProcess.Platform.defaultValue() === "win32";
+// The layout commands with no cmd.exe variant below are POSIX shell, and Windows runs them with cmd.exe.
+const layoutCommandsUseSh = !onWindows;
+const layoutCommand = (posix: string, cmd: string) => (onWindows ? cmd : posix);
 
 const layerFor = (
   state: TaskFoldersTestState,
@@ -79,12 +81,17 @@ const fixture = Effect.gen(function* () {
   });
   const isLink = (target: string) =>
     fileSystem.readLink(target).pipe(Effect.option, Effect.map(Option.isSome));
+  // Without Developer Mode, Windows shares a file by a hard link, which has no target to read.
+  const assertSharedFile = Effect.fnUntraced(function* (link: string, original: string) {
+    if (symlinksSupported) assert.equal(yield* fileSystem.readLink(link), original);
+    else assert.isTrue(yield* isSameFile(fileSystem, link, original));
+  });
   const worktreeCount = (folder: string) =>
     run(folder, "worktree", "list", "--porcelain").pipe(
       Effect.map((listed) => listed.split("\n").filter((line) => line.startsWith("worktree "))),
       Effect.map((worktrees) => worktrees.length),
     );
-  return { fileSystem, path, tmp, run, repository, isLink, worktreeCount };
+  return { fileSystem, path, tmp, run, repository, isLink, assertSharedFile, worktreeCount };
 });
 
 const tracked = (...folders: ReadonlyArray<string>): ReadonlyArray<ProjectTrackedFolder> =>
@@ -543,137 +550,147 @@ it.live.skipIf(!layoutCommandsUseSh)(
     ),
 );
 
-it.live.skipIf(!layoutCommandsUseSh)(
-  "keeps a checkout that gained work while its folder's remove command waited its turn",
-  () =>
-    withState((state) =>
-      Effect.gen(function* () {
-        const { fileSystem, path, tmp, repository } = yield* fixture;
-        const shop = path.join(tmp, "shop");
-        const api = yield* repository("shop/api");
-        const ran = path.join(tmp, "ran");
-        // The project's teardown clears a checkout's drafts.
-        yield* fileSystem.writeFileString(
-          path.join(shop, "ciel.json"),
-          JSON.stringify({
-            worktreeLayout: {
-              create: `mkdir -p "$CIEL_WORKTREE_PROJECT_PATH" && git -C "$CIEL_PROJECT_ROOT/api" worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH/api"`,
-              remove: `echo "$CIEL_WORKTREE_ROOT" >> "${ran}"; rm -f "$CIEL_WORKTREE_PROJECT_PATH/api/draft.txt"`,
-            },
-          }),
-        );
-        state.workspaceRoot = shop;
-        state.trackedFolders = tracked(api);
-        yield* approveLayoutCommands;
-        const first = (yield* create("first")).taskFolder;
-        const second = (yield* create("second")).taskFolder;
-        const draft = path.join(second.root, "api", "draft.txt");
-        const taskFolders = yield* TaskFolders.TaskFolders;
+it.live("keeps a checkout that gained work while its folder's remove command waited its turn", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, repository } = yield* fixture;
+      const shop = path.join(tmp, "shop");
+      const api = yield* repository("shop/api");
+      const ran = path.join(tmp, "ran");
+      // The project's teardown clears a checkout's drafts.
+      yield* fileSystem.writeFileString(
+        path.join(shop, "ciel.json"),
+        JSON.stringify({
+          worktreeLayout: {
+            // The project's folder is the task folder's root, which exists before the command runs.
+            create: layoutCommand(
+              `mkdir -p "$CIEL_WORKTREE_PROJECT_PATH" && git -C "$CIEL_PROJECT_ROOT/api" worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH/api"`,
+              `git -C %CIEL_PROJECT_ROOT%\\api worktree add -q -b %CIEL_WORKTREE_BRANCH% %CIEL_WORKTREE_PROJECT_PATH%\\api`,
+            ),
+            remove: layoutCommand(
+              `echo "$CIEL_WORKTREE_ROOT" >> "${ran}"; rm -f "$CIEL_WORKTREE_PROJECT_PATH/api/draft.txt"`,
+              `(echo %CIEL_WORKTREE_ROOT%)>>${ran} & if exist %CIEL_WORKTREE_PROJECT_PATH%\\api\\draft.txt del %CIEL_WORKTREE_PROJECT_PATH%\\api\\draft.txt`,
+            ),
+          },
+        }),
+      );
+      state.workspaceRoot = shop;
+      state.trackedFolders = tracked(api);
+      yield* approveLayoutCommands;
+      const first = (yield* create("first")).taskFolder;
+      const second = (yield* create("second")).taskFolder;
+      const draft = path.join(second.root, "api", "draft.txt");
+      const taskFolders = yield* TaskFolders.TaskFolders;
 
-        // The first removal's command holds the project's turn until it is let go.
-        const started = yield* Deferred.make<void>();
-        const finish = yield* Deferred.make<void>();
-        state.onLayoutCommand = Deferred.succeed(started, undefined).pipe(
-          Effect.andThen(Deferred.await(finish)),
-        );
-        const holding = yield* taskFolders
-          .remove({ root: first.root, force: true, forget: true, projectCommands: "permitted" })
-          .pipe(Effect.forkScoped);
-        yield* Deferred.await(started);
+      // The first removal's command holds the project's turn until it is let go.
+      const started = yield* Deferred.make<void>();
+      const finish = yield* Deferred.make<void>();
+      state.onLayoutCommand = Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(finish)),
+      );
+      const holding = yield* taskFolders
+        .remove({ root: first.root, force: true, forget: true, projectCommands: "permitted" })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(started);
 
-        // The second removal finds its checkout clean, then waits for the first one's command.
-        const inspected = yield* Deferred.make<void>();
-        const waiting = yield* taskFolders
-          .remove({
-            root: second.root,
-            force: false,
-            forget: true,
-            projectCommands: "permitted",
-            inspect: () =>
-              fileSystem.exists(draft).pipe(
-                Effect.orElseSucceed(() => true),
-                Effect.map((hasDraft) => ({
-                  keep: hasDraft ? "has a draft" : null,
-                  force: false,
-                })),
-                Effect.tap(() => Deferred.succeed(inspected, undefined)),
-              ),
-          })
-          .pipe(Effect.forkScoped);
-        yield* Deferred.await(inspected);
-        yield* fileSystem.writeFileString(draft, "work in progress\n");
-        yield* Deferred.succeed(finish, undefined);
+      // The second removal finds its checkout clean, then waits for the first one's command.
+      const inspected = yield* Deferred.make<void>();
+      const waiting = yield* taskFolders
+        .remove({
+          root: second.root,
+          force: false,
+          forget: true,
+          projectCommands: "permitted",
+          inspect: () =>
+            fileSystem.exists(draft).pipe(
+              Effect.orElseSucceed(() => true),
+              Effect.map((hasDraft) => ({
+                keep: hasDraft ? "has a draft" : null,
+                force: false,
+              })),
+              Effect.tap(() => Deferred.succeed(inspected, undefined)),
+            ),
+        })
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(inspected);
+      yield* fileSystem.writeFileString(draft, "work in progress\n");
+      yield* Deferred.succeed(finish, undefined);
 
-        yield* Fiber.join(holding);
-        const removal = yield* Fiber.join(waiting);
-        assert.equal(yield* fileSystem.readFileString(ran), `${first.root}\n`);
-        assert.equal(yield* fileSystem.readFileString(draft), "work in progress\n");
-        assert.deepInclude(removal.kept, {
-          path: path.join(second.root, "api"),
-          reason: "has a draft",
-        });
-      }),
-    ),
+      yield* Fiber.join(holding);
+      const removal = yield* Fiber.join(waiting);
+      assert.equal(
+        (yield* fileSystem.readFileString(ran)).replaceAll("\r\n", "\n"),
+        `${first.root}\n`,
+      );
+      assert.equal(yield* fileSystem.readFileString(draft), "work in progress\n");
+      assert.deepInclude(removal.kept, {
+        path: path.join(second.root, "api"),
+        reason: "has a draft",
+      });
+    }),
+  ),
 );
 
-it.live.skipIf(!layoutCommandsUseSh)(
-  "leaves a project's layout commands out for a request that may not run them",
-  () =>
-    withState((state) =>
-      Effect.gen(function* () {
-        const { fileSystem, path, tmp, run, repository, worktreeCount } = yield* fixture;
-        const shop = path.join(tmp, "shop");
-        const api = yield* repository("shop/api");
-        const ran = path.join(tmp, "ran");
-        yield* fileSystem.writeFileString(
-          path.join(shop, "ciel.json"),
-          JSON.stringify({
-            worktreeLayout: {
-              create: `echo create >> "${ran}" && mkdir -p "$CIEL_WORKTREE_PROJECT_PATH" && git -C "$CIEL_PROJECT_ROOT/api" worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH/api"`,
-              remove: `echo remove >> "${ran}"`,
-            },
-          }),
-        );
-        state.workspaceRoot = shop;
-        state.trackedFolders = tracked(api);
-        yield* approveLayoutCommands;
-        const taskFolders = yield* TaskFolders.TaskFolders;
+it.live("leaves a project's layout commands out for a request that may not run them", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, run, repository, worktreeCount } = yield* fixture;
+      const shop = path.join(tmp, "shop");
+      const api = yield* repository("shop/api");
+      const ran = path.join(tmp, "ran");
+      yield* fileSystem.writeFileString(
+        path.join(shop, "ciel.json"),
+        JSON.stringify({
+          worktreeLayout: {
+            // The project's folder is the task folder's root, which exists before the command runs.
+            create: layoutCommand(
+              `echo create >> "${ran}" && mkdir -p "$CIEL_WORKTREE_PROJECT_PATH" && git -C "$CIEL_PROJECT_ROOT/api" worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH/api"`,
+              `(echo create)>>${ran} && git -C %CIEL_PROJECT_ROOT%\\api worktree add -q -b %CIEL_WORKTREE_BRANCH% %CIEL_WORKTREE_PROJECT_PATH%\\api`,
+            ),
+            remove: layoutCommand(`echo remove >> "${ran}"`, `(echo remove)>>${ran}`),
+          },
+        }),
+      );
+      state.workspaceRoot = shop;
+      state.trackedFolders = tracked(api);
+      yield* approveLayoutCommands;
+      const taskFolders = yield* TaskFolders.TaskFolders;
 
-        const refused = yield* taskFolders
-          .createForProjectFolder(
-            { cwd: shop, refName: "main", newRefName: "feature", path: null },
-            { projectCommands: "request-not-permitted" },
-          )
-          .pipe(Effect.flip);
-        assert.include(refused.detail, "not permitted to run");
-        assert.isFalse(yield* fileSystem.exists(ran));
-        assert.equal(yield* worktreeCount(api), 1);
-        assert.equal(yield* run(api, "branch", "--list", "feature"), "");
+      const refused = yield* taskFolders
+        .createForProjectFolder(
+          { cwd: shop, refName: "main", newRefName: "feature", path: null },
+          { projectCommands: "request-not-permitted" },
+        )
+        .pipe(Effect.flip);
+      assert.include(refused.detail, "not permitted to run");
+      assert.isFalse(yield* fileSystem.exists(ran));
+      assert.equal(yield* worktreeCount(api), 1);
+      assert.equal(yield* run(api, "branch", "--list", "feature"), "");
 
-        const { taskFolder } = yield* create("feature");
-        assert.equal(yield* fileSystem.readFileString(ran), "create\n");
-        // A missing checkout comes back plain, and the folder goes without the project's teardown.
-        yield* fileSystem.remove(path.join(taskFolder.root, "api"), { recursive: true });
-        yield* run(api, "worktree", "prune");
-        yield* taskFolders.restore({
-          taskFolder,
-          branch: "feature",
+      const { taskFolder } = yield* create("feature");
+      assert.equal((yield* fileSystem.readFileString(ran)).replaceAll("\r\n", "\n"), "create\n");
+      // A missing checkout comes back plain, and the folder goes without the project's teardown.
+      yield* fileSystem.remove(path.join(taskFolder.root, "api"), { recursive: true });
+      yield* run(api, "worktree", "prune");
+      yield* taskFolders.restore({
+        taskFolder,
+        branch: "feature",
+        projectCommands: "request-not-permitted",
+        recreate: (checkout) =>
+          run(checkout.repositoryPath, "worktree", "add", "-q", checkout.worktreePath, "feature"),
+      });
+      assert.equal(yield* worktreeCount(api), 2);
+      assert.isTrue(
+        yield* taskFolders.removeIfTaskFolder({
+          path: taskFolder.root,
+          force: true,
           projectCommands: "request-not-permitted",
-          recreate: (checkout) =>
-            run(checkout.repositoryPath, "worktree", "add", "-q", checkout.worktreePath, "feature"),
-        });
-        assert.equal(yield* worktreeCount(api), 2);
-        assert.isTrue(
-          yield* taskFolders.removeIfTaskFolder({
-            path: taskFolder.root,
-            force: true,
-            projectCommands: "request-not-permitted",
-          }),
-        );
-        assert.equal(yield* fileSystem.readFileString(ran), "create\n");
-        assert.isFalse(yield* fileSystem.exists(taskFolder.root));
-      }),
-    ),
+        }),
+      );
+      assert.equal((yield* fileSystem.readFileString(ran)).replaceAll("\r\n", "\n"), "create\n");
+      assert.isFalse(yield* fileSystem.exists(taskFolder.root));
+    }),
+  ),
 );
 
 it.live.skipIf(!layoutCommandsUseSh)(
@@ -967,194 +984,185 @@ it.live("selects every tracked repository up to eight and none beyond", () =>
   ),
 );
 
-it.live.skipIf(!symlinksSupported)(
-  "adds a repository to an existing task folder on the thread's branch",
-  () =>
-    withState((state) =>
-      Effect.gen(function* () {
-        const { fileSystem, path, tmp, run, repository, isLink } = yield* fixture;
-        const taskFolders = yield* TaskFolders.TaskFolders;
-        const shop = path.join(tmp, "shop");
-        const api = yield* repository("shop/api");
-        const web = yield* repository("shop/web");
-        yield* fileSystem.makeDirectory(path.join(shop, "tools"), { recursive: true });
-        yield* fileSystem.makeDirectory(path.join(shop, "taken"), { recursive: true });
-        yield* fileSystem.makeDirectory(path.join(shop, "unborn"), { recursive: true });
-        yield* fileSystem.writeFileString(path.join(shop, "tools", "run.sh"), "#!/bin/sh\n");
-        state.workspaceRoot = shop;
-        const { taskFolder } = yield* create("feature", [{ path: api }]);
-        const root = taskFolder.root;
-        assert.isTrue(yield* isLink(path.join(root, "tools")));
-        state.thread = { worktreePath: root, branch: "feature" };
-        // `late` and `taken` become repositories only after the task folder exists.
-        const late = yield* repository("shop/tools/late");
-        const taken = yield* repository("shop/taken");
+it.live("adds a repository to an existing task folder on the thread's branch", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, run, repository, isLink, assertSharedFile } = yield* fixture;
+      const taskFolders = yield* TaskFolders.TaskFolders;
+      const shop = path.join(tmp, "shop");
+      const api = yield* repository("shop/api");
+      const web = yield* repository("shop/web");
+      yield* fileSystem.makeDirectory(path.join(shop, "tools"), { recursive: true });
+      yield* fileSystem.makeDirectory(path.join(shop, "taken"), { recursive: true });
+      yield* fileSystem.makeDirectory(path.join(shop, "unborn"), { recursive: true });
+      yield* fileSystem.writeFileString(path.join(shop, "tools", "run.sh"), "#!/bin/sh\n");
+      state.workspaceRoot = shop;
+      const { taskFolder } = yield* create("feature", [{ path: api }]);
+      const root = taskFolder.root;
+      assert.isTrue(yield* isLink(path.join(root, "tools")));
+      state.thread = { worktreePath: root, branch: "feature" };
+      // `late` and `taken` become repositories only after the task folder exists.
+      const late = yield* repository("shop/tools/late");
+      const taken = yield* repository("shop/taken");
 
-        const withWeb = yield* taskFolders.addRepository({ threadId, repositoryPath: web });
-        assert.deepEqual(
-          withWeb.repositories.map((entry) => entry.worktreePath),
-          [path.join(root, "api"), path.join(root, "web")],
-        );
-        assert.equal(
-          yield* run(path.join(root, "web"), "symbolic-ref", "--short", "HEAD"),
-          "feature",
-        );
+      const withWeb = yield* taskFolders.addRepository({ threadId, repositoryPath: web });
+      assert.deepEqual(
+        withWeb.repositories.map((entry) => entry.worktreePath),
+        [path.join(root, "api"), path.join(root, "web")],
+      );
+      assert.equal(
+        yield* run(path.join(root, "web"), "symbolic-ref", "--short", "HEAD"),
+        "feature",
+      );
 
-        // The thread's record can lag a rename of its branch; the checkouts say which one it is.
-        state.thread = { worktreePath: root, branch: "name-before-the-rename" };
-        // The link that stood for `tools` becomes a folder: the worktree, and links to the rest.
-        yield* taskFolders.addRepository({ threadId, repositoryPath: late });
-        assert.isFalse(yield* isLink(path.join(root, "tools")));
-        assert.equal(
-          yield* fileSystem.readLink(path.join(root, "tools", "run.sh")),
-          path.join(shop, "tools", "run.sh"),
-        );
-        assert.equal(
-          yield* run(path.join(root, "tools", "late"), "symbolic-ref", "--short", "HEAD"),
-          "feature",
-        );
-        assert.equal(yield* run(late, "symbolic-ref", "--short", "HEAD"), "main");
+      // The thread's record can lag a rename of its branch; the checkouts say which one it is.
+      state.thread = { worktreePath: root, branch: "name-before-the-rename" };
+      // The link that stood for `tools` becomes a folder: the worktree, and links to the rest.
+      yield* taskFolders.addRepository({ threadId, repositoryPath: late });
+      assert.isFalse(yield* isLink(path.join(root, "tools")));
+      yield* assertSharedFile(
+        path.join(root, "tools", "run.sh"),
+        path.join(shop, "tools", "run.sh"),
+      );
+      assert.equal(
+        yield* run(path.join(root, "tools", "late"), "symbolic-ref", "--short", "HEAD"),
+        "feature",
+      );
+      assert.equal(yield* run(late, "symbolic-ref", "--short", "HEAD"), "main");
 
-        // The link to the original checkout is one this service made; a folder with files is not.
-        yield* fileSystem.remove(path.join(root, "taken"));
-        yield* fileSystem.makeDirectory(path.join(root, "taken"));
-        yield* fileSystem.writeFileString(path.join(root, "taken", "draft.md"), "mine\n");
-        for (const [repositoryPath, detail] of [
-          [taken, "already holds files"],
-          [web, "already has a worktree"],
-          [path.join(shop, "nowhere"), "is not a tracked folder"],
-        ] as const) {
-          const error = yield* taskFolders
-            .addRepository({ threadId, repositoryPath })
-            .pipe(Effect.flip);
-          assert.include(error.detail, detail);
-        }
-        assert.lengthOf((yield* taskFolders.find(root))!.repositories, 3);
-
-        // A repository with no commit gets no worktree, and the link it stood behind comes back.
-        const unborn = path.join(shop, "unborn");
-        yield* run(unborn, "init", "-b", "main");
-        yield* taskFolders.addRepository({ threadId, repositoryPath: unborn }).pipe(Effect.flip);
-        assert.equal(yield* fileSystem.readLink(path.join(root, "unborn")), unborn);
-
-        // A copy of a checkout Git registered elsewhere is not the thread's worktree: it is not
-        // restored over, nor resumed in.
-        const webWorktree = path.join(root, "web");
-        const moved = path.join(tmp, "web-moved");
-        yield* run(web, "worktree", "move", webWorktree, moved);
-        yield* fileSystem.copy(moved, webWorktree);
-        const refused = yield* taskFolders
-          .restore({
-            taskFolder: (yield* taskFolders.find(root))!,
-            branch: "feature",
-            projectCommands: "permitted",
-            recreate: () => Effect.die("an existing checkout is never recreated"),
-          })
+      // The link to the original checkout is one this service made; a folder with files is not.
+      yield* fileSystem.remove(path.join(root, "taken"));
+      yield* fileSystem.makeDirectory(path.join(root, "taken"));
+      yield* fileSystem.writeFileString(path.join(root, "taken", "draft.md"), "mine\n");
+      for (const [repositoryPath, detail] of [
+        [taken, "already holds files"],
+        [web, "already has a worktree"],
+        [path.join(shop, "nowhere"), "is not a tracked folder"],
+      ] as const) {
+        const error = yield* taskFolders
+          .addRepository({ threadId, repositoryPath })
           .pipe(Effect.flip);
-        assert.include(refused.detail, "is not a worktree of");
-      }),
-    ),
-);
+        assert.include(error.detail, detail);
+      }
+      assert.lengthOf((yield* taskFolders.find(root))!.repositories, 3);
 
-it.live.skipIf(!symlinksSupported)(
-  "keeps a repository git will not remove and removes the rest",
-  () =>
-    withState((state) =>
-      Effect.gen(function* () {
-        const { fileSystem, path, tmp, repository, worktreeCount } = yield* fixture;
-        const taskFolders = yield* TaskFolders.TaskFolders;
-        const shop = path.join(tmp, "shop");
-        const api = yield* repository("shop/api");
-        const web = yield* repository("shop/web");
-        yield* fileSystem.writeFileString(path.join(shop, "AGENTS.md"), "rules\n");
-        state.workspaceRoot = shop;
-        state.trackedFolders = tracked(api, web);
-        const { taskFolder } = yield* create("feature");
-        const root = taskFolder.root;
-        yield* fileSystem.writeFileString(path.join(root, "api", "README.md"), "uncommitted\n");
+      // A repository with no commit gets no worktree, and the link it stood behind comes back.
+      const unborn = path.join(shop, "unborn");
+      yield* run(unborn, "init", "-b", "main");
+      yield* taskFolders.addRepository({ threadId, repositoryPath: unborn }).pipe(Effect.flip);
+      assert.equal(yield* fileSystem.readLink(path.join(root, "unborn")), unborn);
 
-        const first = yield* taskFolders.remove({
-          root,
-          force: false,
-          forget: true,
-          projectCommands: "permitted",
-        });
-
-        assert.deepEqual(first.removed, [path.join(root, "web")]);
-        assert.deepEqual(
-          first.kept.map((entry) => entry.path),
-          [path.join(root, "api")],
-        );
-        assert.equal(
-          yield* fileSystem.readFileString(path.join(root, "api", "README.md")),
-          "uncommitted\n",
-        );
-        assert.equal(yield* worktreeCount(web), 1);
-        // The folder stays, so the files it shares with the project stay reachable in it.
-        assert.equal(
-          yield* fileSystem.readLink(path.join(root, "AGENTS.md")),
-          path.join(shop, "AGENTS.md"),
-        );
-        // The record now lists only what is still on disk.
-        assert.deepEqual(
-          (yield* taskFolders.find(root))?.repositories.map((entry) => entry.repositoryPath),
-          [api],
-        );
-
-        const second = yield* taskFolders.remove({
-          root,
-          force: true,
-          forget: true,
-          projectCommands: "permitted",
-        });
-
-        assert.deepEqual(second.kept, []);
-        assert.isFalse(yield* fileSystem.exists(root));
-        assert.isNull(yield* taskFolders.find(root));
-        assert.equal(yield* worktreeCount(api), 1);
-        // Links went; what they pointed at did not.
-        assert.equal(yield* fileSystem.readFileString(path.join(shop, "AGENTS.md")), "rules\n");
-      }),
-    ),
-);
-
-it.live.skipIf(!symlinksSupported)(
-  "restores a recorded repository the project stopped tracking as its worktree",
-  () =>
-    withState((state) =>
-      Effect.gen(function* () {
-        const { fileSystem, path, tmp, run, repository, isLink } = yield* fixture;
-        const shop = path.join(tmp, "shop");
-        const api = yield* repository("shop/api");
-        const web = yield* repository("shop/web");
-        state.workspaceRoot = shop;
-        const { taskFolder } = yield* create("feature");
-        const root = taskFolder.root;
-
-        yield* fileSystem.remove(root, { recursive: true });
-        yield* fileSystem.writeFileString(
-          path.join(shop, "ciel.json"),
-          JSON.stringify({ ignoreRepositories: ["web"] }),
-        );
-        yield* (yield* TaskFolders.TaskFolders).restore({
-          taskFolder,
+      // A copy of a checkout Git registered elsewhere is not the thread's worktree: it is not
+      // restored over, nor resumed in.
+      const webWorktree = path.join(root, "web");
+      const moved = path.join(tmp, "web-moved");
+      yield* run(web, "worktree", "move", webWorktree, moved);
+      yield* fileSystem.copy(moved, webWorktree);
+      const refused = yield* taskFolders
+        .restore({
+          taskFolder: (yield* taskFolders.find(root))!,
           branch: "feature",
           projectCommands: "permitted",
-          recreate: ({ repositoryPath, worktreePath }) =>
-            run(repositoryPath, "worktree", "prune").pipe(
-              Effect.andThen(run(repositoryPath, "worktree", "add", "-q", worktreePath, "feature")),
-            ),
-        });
+          recreate: () => Effect.die("an existing checkout is never recreated"),
+        })
+        .pipe(Effect.flip);
+      assert.include(refused.detail, "is not a worktree of");
+    }),
+  ),
+);
 
-        // A link there would be the original checkout, on its own branch.
-        for (const repositoryPath of [api, web]) {
-          const worktree = path.join(root, path.basename(repositoryPath));
-          assert.isFalse(yield* isLink(worktree));
-          assert.equal(yield* run(worktree, "symbolic-ref", "--short", "HEAD"), "feature");
-        }
-        assert.isTrue(yield* isLink(path.join(root, "ciel.json")));
-      }),
-    ),
+it.live("keeps a repository git will not remove and removes the rest", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, repository, worktreeCount, assertSharedFile } = yield* fixture;
+      const taskFolders = yield* TaskFolders.TaskFolders;
+      const shop = path.join(tmp, "shop");
+      const api = yield* repository("shop/api");
+      const web = yield* repository("shop/web");
+      yield* fileSystem.writeFileString(path.join(shop, "AGENTS.md"), "rules\n");
+      state.workspaceRoot = shop;
+      state.trackedFolders = tracked(api, web);
+      const { taskFolder } = yield* create("feature");
+      const root = taskFolder.root;
+      yield* fileSystem.writeFileString(path.join(root, "api", "README.md"), "uncommitted\n");
+
+      const first = yield* taskFolders.remove({
+        root,
+        force: false,
+        forget: true,
+        projectCommands: "permitted",
+      });
+
+      assert.deepEqual(first.removed, [path.join(root, "web")]);
+      assert.deepEqual(
+        first.kept.map((entry) => entry.path),
+        [path.join(root, "api")],
+      );
+      assert.equal(
+        yield* fileSystem.readFileString(path.join(root, "api", "README.md")),
+        "uncommitted\n",
+      );
+      assert.equal(yield* worktreeCount(web), 1);
+      // The folder stays, so the files it shares with the project stay reachable in it.
+      yield* assertSharedFile(path.join(root, "AGENTS.md"), path.join(shop, "AGENTS.md"));
+      // The record now lists only what is still on disk.
+      assert.deepEqual(
+        (yield* taskFolders.find(root))?.repositories.map((entry) => entry.repositoryPath),
+        [api],
+      );
+
+      const second = yield* taskFolders.remove({
+        root,
+        force: true,
+        forget: true,
+        projectCommands: "permitted",
+      });
+
+      assert.deepEqual(second.kept, []);
+      assert.isFalse(yield* fileSystem.exists(root));
+      assert.isNull(yield* taskFolders.find(root));
+      assert.equal(yield* worktreeCount(api), 1);
+      // Links went; what they pointed at did not.
+      assert.equal(yield* fileSystem.readFileString(path.join(shop, "AGENTS.md")), "rules\n");
+    }),
+  ),
+);
+
+it.live("restores a recorded repository the project stopped tracking as its worktree", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, tmp, run, repository, isLink, assertSharedFile } = yield* fixture;
+      const shop = path.join(tmp, "shop");
+      const api = yield* repository("shop/api");
+      const web = yield* repository("shop/web");
+      state.workspaceRoot = shop;
+      const { taskFolder } = yield* create("feature");
+      const root = taskFolder.root;
+
+      yield* fileSystem.remove(root, { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(shop, "ciel.json"),
+        JSON.stringify({ ignoreRepositories: ["web"] }),
+      );
+      yield* (yield* TaskFolders.TaskFolders).restore({
+        taskFolder,
+        branch: "feature",
+        projectCommands: "permitted",
+        recreate: ({ repositoryPath, worktreePath }) =>
+          run(repositoryPath, "worktree", "prune").pipe(
+            Effect.andThen(run(repositoryPath, "worktree", "add", "-q", worktreePath, "feature")),
+          ),
+      });
+
+      // A link there would be the original checkout, on its own branch.
+      for (const repositoryPath of [api, web]) {
+        const worktree = path.join(root, path.basename(repositoryPath));
+        assert.isFalse(yield* isLink(worktree));
+        assert.equal(yield* run(worktree, "symbolic-ref", "--short", "HEAD"), "feature");
+      }
+      yield* assertSharedFile(path.join(root, "ciel.json"), path.join(shop, "ciel.json"));
+    }),
+  ),
 );
 
 it.live("resumes once an excluded dependency's worktree is replaced by a clone", () =>
@@ -1203,8 +1211,14 @@ const layoutProject = Effect.gen(function* () {
       JSON.stringify({
         worktreeLayout: {
           // Restore runs it again, when the branch is already there.
-          create: `touch "${path.join(tmp, create)}" && (git worktree add -q "$CIEL_WORKTREE_PROJECT_PATH" "$CIEL_WORKTREE_BRANCH" 2>/dev/null || git worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH")`,
-          remove: `touch "${path.join(tmp, remove)}"`,
+          create: layoutCommand(
+            `touch "${path.join(tmp, create)}" && (git worktree add -q "$CIEL_WORKTREE_PROJECT_PATH" "$CIEL_WORKTREE_BRANCH" 2>/dev/null || git worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH")`,
+            `type nul > ${path.join(tmp, create)} && (git worktree add -q %CIEL_WORKTREE_PROJECT_PATH% %CIEL_WORKTREE_BRANCH% 2>nul || git worktree add -q -b %CIEL_WORKTREE_BRANCH% %CIEL_WORKTREE_PROJECT_PATH%)`,
+          ),
+          remove: layoutCommand(
+            `touch "${path.join(tmp, remove)}"`,
+            `type nul > ${path.join(tmp, remove)}`,
+          ),
         },
       }),
     );
@@ -1226,101 +1240,97 @@ const layoutProject = Effect.gen(function* () {
   return { fileSystem, path, run, project, ran, writeLayout, createFor, approved };
 });
 
-it.live.skipIf(!layoutCommandsUseSh)(
-  "runs a project's layout command only once its exact text is approved",
-  () =>
-    withState((state) =>
-      Effect.gen(function* () {
-        const { run, project, ran, writeLayout, createFor, approved } = yield* layoutProject;
-        yield* writeLayout("create-1", "remove-1");
-        state.workspaceRoot = project;
+it.live("runs a project's layout command only once its exact text is approved", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { run, project, ran, writeLayout, createFor, approved } = yield* layoutProject;
+      yield* writeLayout("create-1", "remove-1");
+      state.workspaceRoot = project;
 
-        const unapproved = yield* createFor("one").pipe(Effect.flip);
-        assert.include(unapproved.detail, "nobody has approved as it is written now");
-        assert.include(unapproved.detail, "Worktree layout in the project's settings");
-        assert.isFalse(yield* ran("create-1"));
-        assert.equal(yield* run(project, "branch", "--list", "one"), "");
-        assert.deepEqual(yield* approved, [false, false]);
+      const unapproved = yield* createFor("one").pipe(Effect.flip);
+      assert.include(unapproved.detail, "nobody has approved as it is written now");
+      assert.include(unapproved.detail, "Worktree layout in the project's settings");
+      assert.isFalse(yield* ran("create-1"));
+      assert.equal(yield* run(project, "branch", "--list", "one"), "");
+      assert.deepEqual(yield* approved, [false, false]);
 
-        yield* approveLayoutCommands;
-        assert.deepEqual(yield* approved, [true, true]);
-        assert.isNotNull(yield* createFor("one"));
-        assert.isTrue(yield* ran("create-1"));
+      yield* approveLayoutCommands;
+      assert.deepEqual(yield* approved, [true, true]);
+      assert.isNotNull(yield* createFor("one"));
+      assert.isTrue(yield* ran("create-1"));
 
-        // New text is a new command: the approval of the old one does not carry over.
-        yield* writeLayout("create-2", "remove-2");
-        assert.deepEqual(yield* approved, [false, false]);
-        const changed = yield* createFor("two").pipe(Effect.flip);
-        assert.include(changed.detail, "nobody has approved as it is written now");
-        assert.isFalse(yield* ran("create-2"));
+      // New text is a new command: the approval of the old one does not carry over.
+      yield* writeLayout("create-2", "remove-2");
+      assert.deepEqual(yield* approved, [false, false]);
+      const changed = yield* createFor("two").pipe(Effect.flip);
+      assert.include(changed.detail, "nobody has approved as it is written now");
+      assert.isFalse(yield* ran("create-2"));
 
-        // The old text coming back is the approved text again.
-        yield* writeLayout("create-1", "remove-1");
-        assert.deepEqual(yield* approved, [true, true]);
-      }),
-    ),
+      // The old text coming back is the approved text again.
+      yield* writeLayout("create-1", "remove-1");
+      assert.deepEqual(yield* approved, [true, true]);
+    }),
+  ),
 );
 
-it.live.skipIf(!layoutCommandsUseSh)(
-  "removes and restores a thread folder without layout commands nobody approved",
-  () =>
-    withState((state) =>
-      Effect.gen(function* () {
-        const { fileSystem, run, project, ran, writeLayout, createFor } = yield* layoutProject;
-        yield* writeLayout("create-1", "remove-1");
-        state.workspaceRoot = project;
-        yield* approveLayoutCommands;
-        const kept = yield* createFor("kept");
-        const gone = yield* createFor("gone");
-        const taskFolders = yield* TaskFolders.TaskFolders;
-        const keptFolder = (yield* taskFolders.find(kept!.worktree.path))!;
-        yield* writeLayout("create-2", "remove-2");
+it.live("removes and restores a thread folder without layout commands nobody approved", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, run, project, ran, writeLayout, createFor } = yield* layoutProject;
+      yield* writeLayout("create-1", "remove-1");
+      state.workspaceRoot = project;
+      yield* approveLayoutCommands;
+      const kept = yield* createFor("kept");
+      const gone = yield* createFor("gone");
+      const taskFolders = yield* TaskFolders.TaskFolders;
+      const keptFolder = (yield* taskFolders.find(kept!.worktree.path))!;
+      yield* writeLayout("create-2", "remove-2");
 
-        // A missing checkout comes back plain.
-        yield* fileSystem.remove(kept!.worktree.path, { recursive: true });
-        yield* run(project, "worktree", "prune");
-        yield* taskFolders.restore({
-          taskFolder: keptFolder,
-          branch: "kept",
-          projectCommands: "permitted",
-          recreate: (checkout) =>
-            run(checkout.repositoryPath, "worktree", "add", "-q", checkout.worktreePath, "kept"),
-        });
-        assert.isFalse(yield* ran("create-2"));
-        assert.equal(yield* run(kept!.worktree.path, "symbolic-ref", "--short", "HEAD"), "kept");
+      // A missing checkout comes back plain.
+      yield* fileSystem.remove(kept!.worktree.path, { recursive: true });
+      yield* run(project, "worktree", "prune");
+      yield* taskFolders.restore({
+        taskFolder: keptFolder,
+        branch: "kept",
+        projectCommands: "permitted",
+        recreate: (checkout) =>
+          run(checkout.repositoryPath, "worktree", "add", "-q", checkout.worktreePath, "kept"),
+      });
+      assert.isFalse(yield* ran("create-2"));
+      assert.equal(yield* run(kept!.worktree.path, "symbolic-ref", "--short", "HEAD"), "kept");
 
-        // The folder goes, its checkouts with it, and the project's teardown stays unrun.
-        assert.isTrue(
-          yield* taskFolders.removeIfTaskFolder({
-            path: gone!.worktree.path,
-            force: true,
-            projectCommands: "permitted",
-          }),
-        );
-        assert.isFalse(yield* ran("remove-1"));
-        assert.isFalse(yield* ran("remove-2"));
-        assert.isFalse(yield* fileSystem.exists(gone!.worktree.path));
-
-        // Approved as written now, both run again.
-        yield* approveLayoutCommands;
-        yield* fileSystem.remove(kept!.worktree.path, { recursive: true });
-        yield* run(project, "worktree", "prune");
-        yield* taskFolders.restore({
-          taskFolder: keptFolder,
-          branch: "kept",
-          projectCommands: "permitted",
-          recreate: () => Effect.die("the layout command rebuilds the folder"),
-        });
-        assert.isTrue(yield* ran("create-2"));
-        yield* taskFolders.remove({
-          root: keptFolder.root,
+      // The folder goes, its checkouts with it, and the project's teardown stays unrun.
+      assert.isTrue(
+        yield* taskFolders.removeIfTaskFolder({
+          path: gone!.worktree.path,
           force: true,
-          forget: true,
           projectCommands: "permitted",
-        });
-        assert.isTrue(yield* ran("remove-2"));
-      }),
-    ),
+        }),
+      );
+      assert.isFalse(yield* ran("remove-1"));
+      assert.isFalse(yield* ran("remove-2"));
+      assert.isFalse(yield* fileSystem.exists(gone!.worktree.path));
+
+      // Approved as written now, both run again.
+      yield* approveLayoutCommands;
+      yield* fileSystem.remove(kept!.worktree.path, { recursive: true });
+      yield* run(project, "worktree", "prune");
+      yield* taskFolders.restore({
+        taskFolder: keptFolder,
+        branch: "kept",
+        projectCommands: "permitted",
+        recreate: () => Effect.die("the layout command rebuilds the folder"),
+      });
+      assert.isTrue(yield* ran("create-2"));
+      yield* taskFolders.remove({
+        root: keptFolder.root,
+        force: true,
+        forget: true,
+        projectCommands: "permitted",
+      });
+      assert.isTrue(yield* ran("remove-2"));
+    }),
+  ),
 );
 
 it.live("leaves an approved layout command unrun for an agent below Full access", () =>
@@ -1402,7 +1412,7 @@ const afterWaitingItsTurn = <A, E, R, E1, E2, R2>(
     return yield* Fiber.await(waiting);
   });
 
-it.live.skipIf(!layoutCommandsUseSh)(
+it.live(
   "leaves a layout command unrun when its approval is withdrawn while it waits its turn",
   () =>
     withState((state) =>
@@ -1429,7 +1439,7 @@ it.live.skipIf(!layoutCommandsUseSh)(
     ),
 );
 
-it.live.skipIf(!layoutCommandsUseSh)(
+it.live(
   "leaves a layout command unrun when the thread that asked leaves Full access while it waits its turn",
   () =>
     withState((state) =>
@@ -1459,7 +1469,7 @@ it.live.skipIf(!layoutCommandsUseSh)(
     ),
 );
 
-it.live.skipIf(!layoutCommandsUseSh)(
+it.live(
   "keeps a branch that appeared while a layout command waited its turn when the command fails",
   () =>
     withState((state) =>
@@ -1470,7 +1480,10 @@ it.live.skipIf(!layoutCommandsUseSh)(
           path.join(project, "ciel.json"),
           JSON.stringify({
             worktreeLayout: {
-              create: `[ "$CIEL_WORKTREE_BRANCH" = one ] && git worktree add -q -b one "$CIEL_WORKTREE_PROJECT_PATH"`,
+              create: layoutCommand(
+                `[ "$CIEL_WORKTREE_BRANCH" = one ] && git worktree add -q -b one "$CIEL_WORKTREE_PROJECT_PATH"`,
+                `if %CIEL_WORKTREE_BRANCH%==one (git worktree add -q -b one %CIEL_WORKTREE_PROJECT_PATH%) else (exit 1)`,
+              ),
             },
           }),
         );

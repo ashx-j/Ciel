@@ -10,6 +10,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
@@ -50,6 +51,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   CheckpointScopeId,
   EventId,
+  GitCommandError,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -686,6 +688,100 @@ const annexWorktree = Effect.fnUntraced(function* (
   yield* fixture.fs.symlink(adminDir.trim(), `${worktree}/.git`);
 });
 
+/** Locks `folder`, inside `worktree`'s git metadata, against removal; the effect it returns unlocks it. */
+type LockAgainstRemoval = (
+  folder: string,
+  worktree: string,
+) => Effect.Effect<
+  Effect.Effect<void, PlatformError.PlatformError>,
+  PlatformError.PlatformError,
+  Scope.Scope
+>;
+
+// Windows ignores directory modes, so chmod cannot lock a folder there: Git and the file system
+// fail to remove it instead, the way they fail on a read-only folder elsewhere.
+const withRemovalLocks = <A, E, R>(test: (lock: LockAgainstRemoval) => Effect.Effect<A, E, R>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const git = yield* GitVcsDriver.GitVcsDriver;
+    const path = yield* Path.Path;
+    const locks = new Map<string, string>();
+    const holdsLock = (target: string) =>
+      [...locks.keys()].some((folder) => {
+        const inside = path.relative(target, folder);
+        return !inside.startsWith("..") && !path.isAbsolute(inside);
+      });
+    const metadataLocked = (worktree: string) =>
+      [...locks.values()].some((locked) => path.relative(locked, worktree) === "");
+    const metadataRefused = (operation: string, cwd: string) =>
+      new GitCommandError({
+        operation,
+        command: "git worktree remove",
+        cwd,
+        detail: "error: failed to delete git metadata: Permission denied",
+      });
+    const lock: LockAgainstRemoval = (folder, worktree) =>
+      HostProcess.Platform.defaultValue() === "win32"
+        ? Effect.sync(() => {
+            locks.set(folder, worktree);
+            return Effect.sync(() => {
+              locks.delete(folder);
+            });
+          })
+        : fs
+            .chmod(folder, 0o555)
+            .pipe(
+              Effect.andThen(
+                Effect.addFinalizer(() => fs.chmod(folder, 0o755).pipe(Effect.ignore)),
+              ),
+              Effect.as(fs.chmod(folder, 0o755)),
+            );
+    return yield* test(lock).pipe(
+      Effect.provideService(FileSystem.FileSystem, {
+        ...fs,
+        remove: (target, options) =>
+          holdsLock(target)
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "PermissionDenied",
+                  module: "FileSystem",
+                  method: "remove",
+                  pathOrDescriptor: target,
+                }),
+              )
+            : fs.remove(target, options),
+      }),
+      Effect.provideService(GitVcsDriver.GitVcsDriver, {
+        ...git,
+        execute: (input) => {
+          const target = input.args.at(-1);
+          return input.args.includes("worktree") &&
+            input.args.includes("remove") &&
+            target !== undefined &&
+            metadataLocked(path.resolve(input.cwd, target))
+            ? Effect.fail(metadataRefused(input.operation, input.cwd))
+            : git.execute(input);
+        },
+        // Git deletes the checkout, then fails on the metadata.
+        removeWorktree: (input) => {
+          const target = path.resolve(input.cwd, input.path);
+          return metadataLocked(target)
+            ? fs
+                .remove(target, { recursive: true })
+                .pipe(
+                  Effect.orDie,
+                  Effect.andThen(
+                    Effect.fail(metadataRefused("GitVcsDriver.removeWorktree", input.cwd)),
+                  ),
+                )
+            : git.removeWorktree(input);
+        },
+        // Pruning fails on the locked metadata too, and leaves it.
+        pruneWorktrees: (input) => (holdsLock(input.cwd) ? Effect.void : git.pruneWorktrees(input)),
+      }),
+    );
+  });
+
 const runCleanupTest = <A, E>(
   effect: Effect.Effect<
     A,
@@ -1025,20 +1121,21 @@ it.live("keeps an ignored repository inside a registered submodule", () =>
   ),
 );
 
-// Windows ignores directory modes, so chmod cannot make the git metadata below undeletable there.
-it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-  "removes a task folder's clean worktrees and keeps the one with uncommitted work",
-  () =>
-    runCleanupTest(
+it.live("removes a task folder's clean worktrees and keeps the one with uncommitted work", () =>
+  runCleanupTest(
+    withRemovalLocks((lock) =>
       Effect.gen(function* () {
-        const { service, fs, repo, command, setTaskFolders, setThreads } = yield* cleanupFixture();
+        const { service, fs, path, repo, command, setTaskFolders, setThreads } =
+          yield* cleanupFixture();
         const trackedRepository = Effect.fnUntraced(function* (name: string) {
-          const folder = `${repo}/dist/${name}`;
+          const folder = path.join(repo, "dist", name);
           yield* fs.makeDirectory(folder, { recursive: true });
           yield* command(folder, ["init", "-b", "main"]);
           yield* command(folder, ["config", "user.email", "cleanup@example.test"]);
           yield* command(folder, ["config", "user.name", "Cleanup test"]);
           yield* fs.writeFileString(`${folder}/tracked.txt`, "original\n");
+          // NTFS keeps tiny files in its file table, where they take no disk space to measure.
+          yield* fs.writeFileString(`${folder}/bundle.js`, "x".repeat(64 * 1024));
           yield* command(folder, ["add", "."]);
           yield* command(folder, ["commit", "-m", "initial"]);
           return { name, path: folder };
@@ -1062,8 +1159,10 @@ it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
           projectCommands: "permitted",
         });
         const root = taskFolder.root;
+        const apiCheckout = path.join(root, "dist", "api");
+        const webCheckout = path.join(root, "dist", "web");
         // A nested worktree's uncommitted work must survive its thread's cleanup.
-        yield* fs.writeFileString(`${root}/dist/api/tracked.txt`, "uncommitted\n");
+        yield* fs.writeFileString(path.join(apiCheckout, "tracked.txt"), "uncommitted\n");
         setTaskFolders(taskFolders);
         setThreads([shell({ branch: "task", worktreePath: root })]);
 
@@ -1077,57 +1176,59 @@ it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         ).toEqual([
           { path: root, outcome: "kept", reason: "Holds a repository that was kept" },
           {
-            path: `${root}/dist/api`,
+            path: apiCheckout,
             outcome: "kept",
             reason: "Has uncommitted changes (1 file)",
           },
-          { path: `${root}/dist/web`, outcome: "removed", reason: expect.any(String) },
+          { path: webCheckout, outcome: "removed", reason: expect.any(String) },
         ]);
-        expect(
-          report.entries.find((entry) => entry.path === `${root}/dist/web`)?.bytes,
-        ).toBeGreaterThan(0);
-        expect(yield* fs.readFileString(`${root}/dist/api/tracked.txt`)).toBe("uncommitted\n");
-        expect(yield* fs.exists(`${root}/dist/web`)).toBe(false);
+        expect(report.entries.find((entry) => entry.path === webCheckout)?.bytes).toBeGreaterThan(
+          0,
+        );
+        expect(yield* fs.readFileString(path.join(apiCheckout, "tracked.txt"))).toBe(
+          "uncommitted\n",
+        );
+        expect(yield* fs.exists(webCheckout)).toBe(false);
         // The thread is alive, so the record keeps the whole layout for when it resumes.
         expect((yield* taskFolders.find(root))?.repositories).toHaveLength(2);
 
-        yield* command(`${root}/dist/api`, ["checkout", "--", "tracked.txt"]);
+        yield* command(apiCheckout, ["checkout", "--", "tracked.txt"]);
         // Git deletes the checkout, then fails on metadata it cannot delete.
-        const adminDir = (yield* command(`${root}/dist/api`, [
+        const adminDir = (yield* command(apiCheckout, [
           "rev-parse",
           "--absolute-git-dir",
         ])).stdout.trim();
         const stuck = `${adminDir}/scratch`;
         yield* fs.makeDirectory(stuck);
         yield* fs.writeFileString(`${stuck}/f`, "x\n");
-        yield* fs.chmod(stuck, 0o555);
-        yield* Effect.addFinalizer(() => fs.chmod(stuck, 0o755).pipe(Effect.ignore));
+        const unlock = yield* lock(stuck, apiCheckout);
         const second = yield* service.runNow;
 
         expect(second.entries.filter((entry) => entry.path?.startsWith(root))).toEqual(
-          [`${root}/dist/api`, root].map((path) =>
-            expect.objectContaining({ path, outcome: "kept" }),
+          [apiCheckout, root].map((kept) =>
+            expect.objectContaining({ path: kept, outcome: "kept" }),
           ),
         );
-        expect(yield* fs.exists(`${root}/dist/api`)).toBe(false);
+        expect(yield* fs.exists(apiCheckout)).toBe(false);
         // The checkout is gone, so the folder goes and only the record keeps the metadata in view.
         expect(
           (yield* service.runNow).entries.filter((entry) => entry.path?.startsWith(root)),
         ).toEqual(
           [
-            { path: `${root}/dist/api`, outcome: "failed" },
+            { path: apiCheckout, outcome: "failed" },
             { path: root, outcome: "removed" },
           ].map((entry) => expect.objectContaining(entry)),
         );
         expect(yield* fs.exists(root)).toBe(false);
-        yield* fs.chmod(stuck, 0o755);
+        yield* unlock;
         expect((yield* service.runNow).entries).toEqual([
-          expect.objectContaining({ path: `${root}/dist/api`, outcome: "removed" }),
+          expect.objectContaining({ path: apiCheckout, outcome: "removed" }),
         ]);
         expect(yield* fs.exists(adminDir)).toBe(false);
         expect(yield* fs.readFileString(`${api.path}/tracked.txt`)).toBe("original\n");
       }),
     ),
+  ),
 );
 
 it.live("removes clean submodules recursively, including deinitialized repositories", () =>
@@ -2385,7 +2486,7 @@ describe("orphan worktree reports", () => {
           const loop = `${fixture.repo}/loop`;
           yield* fixture.fs.symlink(loop, loop);
           fixture.setProjectRoots([fixture.repo, loop]);
-          const orphan = `${fixture.config.worktreesDir}/repository/orphan`;
+          const orphan = fixture.path.join(fixture.config.worktreesDir, "repository", "orphan");
           yield* fixture.fs.makeDirectory(orphan, { recursive: true });
           yield* fixture.fs.utimes(orphan, 1, 1);
           expect((yield* fixture.service.runNow).entries).toEqual([
@@ -2403,7 +2504,11 @@ describe("orphan worktree reports", () => {
           if (!symlinksSupported) return ctx.skip();
           const fixture = yield* cleanupFixture();
           fixture.setThreads([]);
-          const orphan = `${fixture.config.worktreesDir}/${location === "nested" ? "repository/" : ""}orphan`;
+          const orphan = fixture.path.join(
+            fixture.config.worktreesDir,
+            ...(location === "nested" ? ["repository"] : []),
+            "orphan",
+          );
           yield* fixture.command(fixture.repo, ["worktree", "add", "-b", "orphan", orphan]);
           if (location === "annexed") yield* annexWorktree(fixture, orphan);
           const sizes = yield* Effect.forEach(
@@ -2574,28 +2679,32 @@ describe("orphan worktree reports", () => {
       ),
   );
 
-  it.live.skipIf(!symlinksSupported)(
-    "skips symbolic links at both directory levels and disabled cleanup",
-    () =>
-      runCleanupTest(
-        Effect.gen(function* () {
-          const fixture = yield* cleanupFixture();
-          fixture.setThreads([]);
-          const outside = yield* fixture.fs.makeTempDirectoryScoped();
-          yield* fixture.fs.makeDirectory(`${outside}/checkout`);
-          const projectDirectory = `${fixture.config.worktreesDir}/repository`;
-          yield* fixture.fs.makeDirectory(projectDirectory);
+  it.live("skips symbolic links at both directory levels and disabled cleanup", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const fixture = yield* cleanupFixture();
+        fixture.setThreads([]);
+        const outside = yield* fixture.fs.makeTempDirectoryScoped();
+        yield* fixture.fs.makeDirectory(`${outside}/checkout`);
+        // Cleanup passes over folders younger than an hour, whatever its settings.
+        yield* fixture.fs.utimes(`${outside}/checkout`, 1, 1);
+        yield* fixture.fs.utimes(outside, 1, 1);
+        const projectDirectory = `${fixture.config.worktreesDir}/repository`;
+        yield* fixture.fs.makeDirectory(projectDirectory);
+        if (symlinksSupported) {
           yield* fixture.fs.symlink(outside, `${fixture.config.worktreesDir}/linked-project`);
           yield* fixture.fs.symlink(`${outside}/checkout`, `${projectDirectory}/linked-checkout`);
           yield* fixture.fs.symlink(`${outside}/missing`, `${projectDirectory}/dangling-link`);
-          expect((yield* fixture.service.runNow).entries).toEqual([]);
-          const orphan = `${projectDirectory}/orphan`;
-          yield* fixture.fs.makeDirectory(orphan);
-          fixture.disable();
-          expect((yield* fixture.service.runNow).entries).toEqual([]);
-          expect(yield* fixture.fs.exists(orphan)).toBe(true);
-        }),
-      ),
+        }
+        expect((yield* fixture.service.runNow).entries).toEqual([]);
+        const orphan = `${projectDirectory}/orphan`;
+        yield* fixture.fs.makeDirectory(orphan);
+        yield* fixture.fs.utimes(orphan, 1, 1);
+        fixture.disable();
+        expect((yield* fixture.service.runNow).entries).toEqual([]);
+        expect(yield* fixture.fs.exists(orphan)).toBe(true);
+      }),
+    ),
   );
 
   it.live("reports ordinary folders with an honest reason and keeps their files", () =>
@@ -3142,11 +3251,9 @@ describe("storage cleanup reports and local file policies", () => {
       }),
     ),
   );
-  // Windows ignores directory modes, so chmod cannot make the git metadata undeletable there.
-  it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-    "keeps reporting a worktree whose git metadata cannot be deleted",
-    () =>
-      runCleanupTest(
+  it.live("keeps reporting a worktree whose git metadata cannot be deleted", () =>
+    runCleanupTest(
+      withRemovalLocks((lock) =>
         Effect.gen(function* () {
           const fixture = yield* cleanupFixture();
           const adminDir = (yield* fixture.command(fixture.worktree, [
@@ -3157,8 +3264,7 @@ describe("storage cleanup reports and local file policies", () => {
           const stuck = `${adminDir}/scratch/fanal`;
           yield* fixture.fs.makeDirectory(stuck, { recursive: true });
           yield* fixture.fs.writeFileString(`${stuck}/f`, "x\n");
-          yield* fixture.fs.chmod(stuck, 0o555);
-          yield* Effect.addFinalizer(() => fixture.fs.chmod(stuck, 0o755).pipe(Effect.ignore));
+          const unlock = yield* lock(stuck, fixture.worktree);
           yield* fixture.service.runNow;
           // Git may delete these before it reaches the folder it cannot, and then stops listing
           // the worktree.
@@ -3173,14 +3279,17 @@ describe("storage cleanup reports and local file policies", () => {
           ]);
           expect((yield* fixture.service.runNow).entries).toEqual(later.entries);
           expect(yield* fixture.fs.exists(stuck)).toBe(true);
-          yield* fixture.fs.chmod(stuck, 0o755);
+          yield* unlock;
           expect((yield* fixture.service.runNow).entries).toEqual([
             expect.objectContaining({ path: fixture.worktree, outcome: "removed" }),
           ]);
           expect(yield* fixture.fs.exists(adminDir)).toBe(false);
           expect((yield* fixture.service.runNow).entries).toEqual([]);
           // An unreadable record may still name leftovers, so it is reported and kept as it is.
-          const record = `${fixture.config.stateDir}/storage-cleanup-leftovers.json`;
+          const record = fixture.path.join(
+            fixture.config.stateDir,
+            "storage-cleanup-leftovers.json",
+          );
           yield* fixture.fs.writeFileString(record, "{");
           expect((yield* fixture.service.runNow).entries).toEqual([
             expect.objectContaining({ path: record, outcome: "failed" }),
@@ -3188,6 +3297,7 @@ describe("storage cleanup reports and local file policies", () => {
           expect(yield* fixture.fs.readFileString(record)).toBe("{");
         }),
       ),
+    ),
   );
   it.live("leaves git metadata that a recreated worktree took over from a failed removal", () =>
     runCleanupTest(
@@ -3980,11 +4090,11 @@ describe("storage cleanup reports and local file policies", () => {
           `#!/bin/sh\necho fetch >> '${fetchLog}'\nexec git-upload-pack "$@"\n`,
         );
         yield* fs.chmod(uploadPack, 0o755);
-        // Git runs this through sh, which reads a Windows path's backslashes as escapes.
+        // Git runs this through sh, which reads a Windows path's backslashes as escapes and splits it at spaces.
         yield* command(repo, [
           "config",
           "remote.origin.uploadpack",
-          uploadPack.replaceAll("\\", "/"),
+          `'${uploadPack.replaceAll("\\", "/")}'`,
         ]);
 
         const report = yield* service.runNow;
