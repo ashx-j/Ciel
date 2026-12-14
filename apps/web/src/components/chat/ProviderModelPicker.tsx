@@ -130,7 +130,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
     active: boolean;
   }) => ModelPickerRowOptions | null;
   /**
-   * Rows under the model list, such as the selected model's speed and the permissions. Without
+   * Rows under the model list, such as the selected model's options and the permissions. Without
    * `showModelOptions`, another provider's tab shows, so leave out what belongs to the model.
    */
   renderOptions?: (showModelOptions: boolean) => ReactNode;

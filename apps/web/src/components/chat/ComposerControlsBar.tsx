@@ -30,6 +30,7 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   ComposerPickerOptions,
   ComposerUltracodeToggle,
+  ModelRowSpeedToggle,
   describeComposerEffort,
   describeModelRowEffort,
   ModelLevelsMenu,
@@ -190,9 +191,13 @@ export function ComposerControlsBar(props: {
   const projectEffortLevels = useProjectEffortLevels(project);
   /**
    * A model row's effort: the selected model's own. Another model would run at the level it last
-   * got in this project, or at High in a project where it has none.
+   * got in this project, or at High in a project where it has none. A change to another model's
+   * options picks it, unless `pick` is false, which only remembers them for its next pick.
    */
-  const rowTraits = (model: { instanceId: ProviderInstanceId; slug: string; active: boolean }) => {
+  const rowTraits = (
+    model: { instanceId: ProviderInstanceId; slug: string; active: boolean },
+    pick = true,
+  ) => {
     if (model.active) return traitsInput;
     // Several picked models share the selected model's options, so only its row offers levels.
     if (!traitsInput || multipleModelSelections !== null) return null;
@@ -216,7 +221,7 @@ export function ComposerControlsBar(props: {
       onModelOptionsChange: (options) => {
         // The pick reads the remembered options, so a refused pick changes no thread.
         rememberModelOptions(model.instanceId, model.slug, options);
-        onProviderModelSelect(model.instanceId, model.slug);
+        if (pick) onProviderModelSelect(model.instanceId, model.slug);
       },
     });
     return withReasoningLevel(
@@ -303,6 +308,8 @@ export function ComposerControlsBar(props: {
               const { detail, hasLevels } = describeModelRowEffort(traits, m);
               return {
                 detail,
+                // The bolt switches a model's speed and leaves the selection as it is.
+                speed: <ModelRowSpeedToggle traits={rowTraits(model, false)} />,
                 menu: hasLevels
                   ? (close) => (
                       <ModelLevelsMenu

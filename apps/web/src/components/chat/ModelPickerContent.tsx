@@ -186,6 +186,8 @@ function listRowsUnits(rows: number) {
 export type ModelPickerRowOptions = {
   /** Shown muted after the model's name. */
   detail: string | null;
+  /** Sits between the name and the detail, such as the bolt that switches the model's speed. */
+  speed?: ReactNode;
   /** The levels popup's content. It calls `close` after a pick that should close the picker. */
   menu: ((close: () => void) => ReactNode) | null;
 };
@@ -1354,6 +1356,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     showNewBadge={model.badge === "new"}
                     unavailable={model.isUnavailable === true}
                     detail={options?.detail ?? null}
+                    speed={options?.speed}
                     disabledReason={disabledReason}
                     onToggleFavorite={toggleFavorite}
                   />

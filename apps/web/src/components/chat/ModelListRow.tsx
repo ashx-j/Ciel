@@ -1,6 +1,6 @@
 import { type ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import { CheckIcon, StarIcon } from "lucide-react";
 import { getDisplayModelName } from "./providerIconUtils";
 import { ComboboxItem } from "../ui/combobox";
@@ -28,6 +28,8 @@ export const ModelListRow = memo(function ModelListRow(props: {
   showProviderIcon: boolean;
   /** Shown muted after the name, such as the effort the model would run at. */
   detail?: string | null;
+  /** Between the name and the detail, such as the model's speed bolt. */
+  speed?: ReactNode;
   /** Marks this instance apart from another of the same provider. */
   showInstanceBadge: boolean;
   showNewBadge?: boolean;
@@ -83,6 +85,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
           {/* The logo is decorative, so name the provider for screen readers. */}
           <span className="sr-only">, {props.providerDisplayName}</span>
         </div>
+        {props.speed}
         {props.detail ? (
           <span className="shrink-0 text-sm text-muted-foreground" data-model-row-detail>
             {props.detail}

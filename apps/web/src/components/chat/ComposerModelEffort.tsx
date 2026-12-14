@@ -26,8 +26,6 @@ import {
   MenuTrigger,
 } from "../ui/menu";
 import { Switch } from "../ui/switch";
-import { Toggle, ToggleGroup } from "../ui/toggle-group";
-import { UltrafastIcon } from "../Icons";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import type { ComposerControlSize } from "./ComposerControl";
 import { ComposerPermissionsSection, type RuntimeModeOption } from "./ComposerFooterControls";
@@ -43,7 +41,7 @@ import {
 type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 type BooleanDescriptor = Extract<ProviderOptionDescriptor, { type: "boolean" }>;
 
-/** Service tiers and Claude's Fast mode get a row under the model list, Ultracode an icon. */
+/** Service tiers and Claude's Fast mode are a bolt on each model's row, Ultracode an icon. */
 function splitSpeed(
   selects: ReadonlyArray<SelectDescriptor>,
   toggles: ReadonlyArray<BooleanDescriptor>,
@@ -522,12 +520,7 @@ function OptionSwitchRow(props: {
   );
 }
 
-type SpeedTier = {
-  id: string;
-  label: string;
-  description?: string | undefined;
-  icon: "fast" | "ultrafast" | null;
-};
+type SpeedTier = { id: string; label: string; icon: "fast" | "ultrafast" | null };
 
 function speedTierIcon(label: string): SpeedTier["icon"] {
   return label === "Ultrafast" ? "ultrafast" : label === "Fast" ? "fast" : null;
@@ -538,57 +531,89 @@ function speedTierLabel(label: string, gt: ReturnType<typeof useGT>) {
   return label === "Standard" ? gt("Normal", { $context: "model speed" }) : label;
 }
 
-/** The speed tiers side by side across the picker, so each is one click and the current one shows. */
-function SpeedRow(props: {
-  label: string;
-  tiers: ReadonlyArray<SpeedTier>;
-  value: string | undefined;
-  onChange: (id: string) => void;
-}) {
-  return (
-    <ToggleGroup
-      aria-label={props.label}
-      className="w-full shrink-0"
-      value={props.value === undefined ? [] : [props.value]}
-      onValueChange={(next) => {
-        const id = next[0];
-        if (id) props.onChange(id);
-      }}
-    >
-      {props.tiers.map((tier) => {
-        const Icon =
-          tier.icon === "ultrafast" ? UltrafastIcon : tier.icon === "fast" ? ZapIcon : null;
-        const toggle = (
-          <Toggle
-            key={tier.id}
-            value={tier.id}
-            className="flex-1"
-            // Only the pressed tier is a row, so Up and Down skip the others; Left and Right move between them.
-            {...(tier.id === props.value
-              ? { "data-effort-row": true, "data-effort-level": props.label }
-              : {})}
-          >
-            {Icon ? <Icon aria-hidden="true" className="size-3 fill-current" /> : null}
-            {tier.label}
-          </Toggle>
-        );
-        if (!tier.description) return toggle;
-        return (
-          <Tooltip key={tier.id}>
-            <TooltipTrigger render={toggle} />
-            <TooltipPopup side="top" className="max-w-56">
-              {tier.description}
-            </TooltipPopup>
-          </Tooltip>
-        );
-      })}
-    </ToggleGroup>
+/**
+ * A model's speed as a bolt on its picker row: dim at normal speed, filled when fast. A click
+ * steps to the next tier, so a model with Fast and Ultrafast cycles through all three.
+ */
+function ModelRowSpeed(props: { traits: TraitsSelectionInput }) {
+  const gt = useGT();
+  const traits = useTraitsSelection(props.traits);
+  if (traits.modelIsUnavailable) return null;
+  const { speedSelect, fastToggle } = splitSpeed(
+    traits.selectDescriptors,
+    traits.booleanDescriptors,
   );
+  const speedChoices = speedSelect ? selectableProviderOptionChoices(speedSelect) : [];
+  // A longer list of tiers keeps its menu under the model list.
+  const tiers: ReadonlyArray<SpeedTier> =
+    speedSelect && speedChoices.length <= 3
+      ? speedChoices.map((choice) => ({
+          id: choice.id,
+          label: speedTierLabel(choice.label, gt),
+          icon: speedTierIcon(choice.label),
+        }))
+      : !speedSelect && fastToggle
+        ? [
+            { id: "standard", label: gt("Normal", { $context: "model speed" }), icon: null },
+            { id: "fast", label: gt("Fast", { $context: "speed tier" }), icon: "fast" },
+          ]
+        : [];
+  if (tiers.length < 2) return null;
+  const value = speedSelect
+    ? traits.selectValue(speedSelect)
+    : fastToggle?.currentValue === true
+      ? "fast"
+      : "standard";
+  const index = Math.max(
+    0,
+    tiers.findIndex((tier) => tier.id === value),
+  );
+  const current = tiers[index]!;
+  const next = tiers[(index + 1) % tiers.length]!;
+  const label = gt("Speed: {speed}. Switch to {next}", {
+    speed: current.label,
+    next: next.label,
+  });
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            aria-label={label}
+            data-model-row-speed={current.icon ?? "normal"}
+            className={cn(
+              "flex size-5 shrink-0 cursor-pointer items-center justify-center rounded-sm outline-none hover:bg-foreground/[0.09] hover:text-foreground focus-visible:bg-foreground/[0.09]",
+              current.icon ? "text-foreground" : "text-muted-foreground/45",
+            )}
+            // The row picks the model on click and on Enter; the bolt only sets its speed.
+            onClick={(event) => {
+              event.stopPropagation();
+              if (speedSelect) traits.changeSelect(speedSelect, next.id);
+              else if (fastToggle) traits.changeBoolean(fastToggle.id, next.id === "fast");
+            }}
+            onKeyDown={(event) => event.stopPropagation()}
+          />
+        }
+      >
+        {current.icon ? (
+          <FastBolt ultra={current.icon === "ultrafast"} />
+        ) : (
+          <ZapIcon aria-hidden="true" className="size-3" />
+        )}
+      </TooltipTrigger>
+      <TooltipPopup side="top">{label}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+/** The bolt for a model row, or nothing for a model without a speed to switch. */
+export function ModelRowSpeedToggle(props: { traits: TraitsSelectionInput | null }) {
+  return props.traits ? <ModelRowSpeed traits={props.traits} /> : null;
 }
 
 /** The selected model's options besides its reasoning level, one row each. */
 function ModelOptionRows(props: { traits: TraitsSelectionInput }) {
-  const gt = useGT();
   const traits = useTraitsSelection(props.traits);
   if (traits.modelIsUnavailable) {
     return (
@@ -605,39 +630,14 @@ function ModelOptionRows(props: { traits: TraitsSelectionInput }) {
       </>
     );
   }
-  const { speedSelect, fastToggle } = splitSpeed(
-    traits.selectDescriptors,
-    traits.booleanDescriptors,
-  );
+  const { speedSelect } = splitSpeed(traits.selectDescriptors, traits.booleanDescriptors);
   const { others } = columnControls(traits.selectDescriptors, traits.booleanDescriptors);
   const speedChoices = speedSelect ? selectableProviderOptionChoices(speedSelect) : [];
   return (
     <>
-      {/* Up to 3 tiers fit side by side; a longer list opens a menu. */}
-      {speedSelect && speedChoices.length <= 3 ? (
-        <SpeedRow
-          label={speedSelect.label}
-          tiers={speedChoices.map((choice) => ({
-            id: choice.id,
-            label: speedTierLabel(choice.label, gt),
-            description: choice.description,
-            icon: speedTierIcon(choice.label),
-          }))}
-          value={traits.selectValue(speedSelect)}
-          onChange={(id) => traits.changeSelect(speedSelect, id)}
-        />
-      ) : speedSelect ? (
+      {/* Up to 3 tiers are a bolt on the model's row; a longer list opens a menu here. */}
+      {speedSelect && speedChoices.length > 3 ? (
         <OptionMenuRow descriptor={speedSelect} traits={traits} />
-      ) : fastToggle ? (
-        <SpeedRow
-          label={fastToggle.label}
-          tiers={[
-            { id: "standard", label: gt("Normal", { $context: "model speed" }), icon: null },
-            { id: "fast", label: gt("Fast", { $context: "speed tier" }), icon: "fast" },
-          ]}
-          value={fastToggle.currentValue === true ? "fast" : "standard"}
-          onChange={(id) => traits.changeBoolean(fastToggle.id, id === "fast")}
-        />
       ) : null}
       {others.map((control) =>
         control.kind === "boolean" ? (
@@ -759,8 +759,8 @@ function PermissionsRow(props: {
 }
 
 /**
- * The rows under the picker's model list: the selected model's speed and other options, then
- * permissions.
+ * The rows under the picker's model list: the selected model's options besides its level and
+ * speed, then permissions.
  */
 export function ComposerPickerOptions(props: {
   traits: TraitsSelectionInput | null;
