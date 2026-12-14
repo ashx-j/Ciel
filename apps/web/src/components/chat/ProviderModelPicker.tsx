@@ -453,6 +453,7 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
         className="before:hidden"
         padding="none"
         touchBackdrop
+        followContentSize
       >
         {picker}
       </PopoverPopup>

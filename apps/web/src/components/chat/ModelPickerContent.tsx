@@ -568,14 +568,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     instanceId: selectedInstanceId === "favorites" ? undefined : selectedInstanceId,
   });
   const favoritesSet = new Set(favorites.map((fav) => providerModelKey(fav.provider, fav.model)));
+  // Older models open collapsed even when the selected one is among them, so a tab shows only the
+  // current models; the trigger already names the selected one.
   const [expandedLegacyInstances, setExpandedLegacyInstances] = useState(
-    () =>
-      new Set<ProviderInstanceId>(
-        activeModel?.isLegacy &&
-          !favoritesSet.has(providerModelKey(props.activeInstanceId, activeModelSlug))
-          ? [props.activeInstanceId]
-          : [],
-      ),
+    () => new Set<ProviderInstanceId>(),
   );
   // The thread's backend opens expanded, so its models show without a click.
   const [expandedSubProviderKeys, setExpandedSubProviderKeys] = useState(
@@ -1367,7 +1363,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             <ModelPickerProviderNotices
               setupEntries={providerSetupEntries}
               updateRequiredNotices={updateRequiredNotices}
-              emptyHeightUnits={listHeightUnits}
+              // An empty upward list has no rows to size it, so the note keeps one row's height.
+              emptyHeightUnits={Math.max(listHeightUnits, listRowsUnits(1) + LIST_PADDING_UNITS)}
               emptyLabel={
                 selectedInstanceId === "favorites" && !isSearching
                   ? gt("No favorites yet")
@@ -1453,9 +1450,12 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               sideOffset={({ anchor }) =>
                 -(anchor.height / 2 + anchorLevelOffset(levelsMenuRef.current))
               }
-              // Near a window edge the popup moves back in instead of flipping off the row.
+              // Near a window edge the popup moves back in instead of flipping off the row. Sticky lets
+              // it move past the row, which the negative offset would otherwise forbid.
               collisionAvoidance={{ side: "shift", align: "shift" }}
+              sticky
               padding="none"
+              followContentSize
               // As wide as the row plus its own padding, so each level covers the row's width. The
               // popup is measured before it knows its anchor, so the width cannot come from that.
               style={{ width: `calc(${levels.anchor.offsetWidth}px + var(--spacing) * 2)` }}
