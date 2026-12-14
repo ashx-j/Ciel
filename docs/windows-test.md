@@ -30,7 +30,7 @@ Every `ciel` command below is written with `--base-dir <H>`. If you write a comm
 
 ## 1. Setup
 
-1. Check the tools: `git --version`, `node --version`, `claude --version`, `gh auth status`. Ciel needs Node 26.13.1. If another version is installed, install 26.13.1 next to it without changing the system default (for example with `fnm` or `nvm-windows`, or the zip from nodejs.org unpacked into `<S>`) and use it for every command below. Claude Code must be signed in. `gh` must be signed in to an account that can read `ashx-j/Ciel`, which is private. If it is not, ask Ash to sign in. Without it the clone and the pull request check cannot run.
+1. Check the tools: `git --version`, `node --version`, `claude --version`, `gh auth status`. Ciel needs Node 26.13.1. If another version is installed, install 26.13.1 next to it without changing the system default (for example with `fnm` or `nvm-windows`, or the zip from nodejs.org unpacked into `<S>`) and use it for every command below. Claude Code must be signed in. `gh` must be signed in. If it is not, ask Ash to sign in. Without it the clone and the pull request check cannot run.
 2. Get the code with `gh repo clone ashx-j/Ciel <S>\project-2`, or fetch if that clone exists, and check out `main`, or the branch Ash names for the run. Record `git rev-parse HEAD`.
 3. Install pnpm 12.14.0 for that Node (`npm install --global pnpm@12.14.0`, or `corepack` if the Node build has it) and run `pnpm install` in the repo root. Record every warning about a native module that failed to build or download: `node-pty`, `@napi-rs/keyring`, `ffi-rs`, `@ff-labs/fff-node`, `transcribe-cpp`.
 4. Make the first test project, a git repository with 1 commit:
