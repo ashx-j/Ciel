@@ -433,18 +433,11 @@ export function BackgroundsSettingsPanel() {
             />
           ))}
         </div>
-        <p
-          role={problemMessage ? "alert" : undefined}
-          className={cn(
-            "px-3 pt-2.5 text-xs sm:px-4",
-            problemMessage ? "text-destructive-foreground" : "text-muted-foreground",
-          )}
-        >
-          {problemMessage ??
-            gt(
-              "The image shows behind the conversation and the composer. Drag a preview to choose which part of its image shows. A mode without its own image uses the other mode's. Images stay in this browser's storage on this device.",
-            )}
-        </p>
+        {problemMessage && (
+          <p role="alert" className="px-3 pt-2.5 text-xs text-destructive-foreground sm:px-4">
+            {problemMessage}
+          </p>
+        )}
       </SettingsSection>
 
       <SettingsSection id="chat-background-adjustments" title={gt("Adjustments")}>
