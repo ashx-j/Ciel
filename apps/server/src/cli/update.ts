@@ -525,7 +525,14 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
       PinnedRuntimePreflightBlockedError: (error) =>
         Effect.fail(new CliUpdateError({ reason: error.reason })),
       PinnedRuntimeInstallError: (error) => {
-        const failedStep = `Could not install ciel ${targetVersion}. It failed while ${error.step}${error.exitCode === undefined ? "" : ` (exit code ${error.exitCode})`}.`;
+        const details = [
+          error.exitCode === undefined ? undefined : `exit code ${error.exitCode}`,
+          error.httpStatus === undefined ? undefined : `HTTP ${error.httpStatus}`,
+          error.downloadHost === undefined ? undefined : `from ${error.downloadHost}`,
+        ]
+          .filter((part) => part !== undefined)
+          .join(" ");
+        const failedStep = `Could not install ciel ${targetVersion}. It failed while ${error.step}${details ? ` (${details})` : ""}.`;
         return Effect.fail(
           new CliUpdateError({
             reason: !isUnpublishedRelease(error)

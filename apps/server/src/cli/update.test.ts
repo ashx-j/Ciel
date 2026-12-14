@@ -892,7 +892,20 @@ it.layer(withUpdateChannel)("ciel update checks the database before switching", 
 });
 
 it.layer(withUpdateChannel)("ciel update with a bad download", (it) => {
-  it.effect("refuses an archive that does not match SHA256SUMS with a one-line message", () =>
+  it.effect.each([
+    {
+      name: "refuses an archive that does not match SHA256SUMS",
+      archiveStatus: 200,
+      message:
+        "Could not install ciel 99.0.0. It failed while verifying the ciel release archive checksum.",
+    },
+    {
+      name: "names the HTTP status of a refused archive download",
+      archiveStatus: 403,
+      message:
+        "Could not install ciel 99.0.0. It failed while downloading the ciel release archive (HTTP 403 from github.com).",
+    },
+  ])("$name with a one-line message", ({ archiveStatus, message }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -910,11 +923,9 @@ it.layer(withUpdateChannel)("ciel update with a bad download", (it) => {
         Effect.succeed(
           HttpClientResponse.fromWeb(
             request,
-            new Response(
-              request.url.endsWith("/SHA256SUMS")
-                ? `${"0".repeat(64)}  ciel-99.0.0-linux-x64.tar.gz\n`
-                : "not the archive SHA256SUMS lists",
-            ),
+            request.url.endsWith("/SHA256SUMS")
+              ? new Response(`${"0".repeat(64)}  ciel-99.0.0-linux-x64.tar.gz\n`)
+              : new Response("not the archive SHA256SUMS lists", { status: archiveStatus }),
           ),
         ),
       );
@@ -941,10 +952,7 @@ it.layer(withUpdateChannel)("ciel update with a bad download", (it) => {
         ),
       );
 
-      assert.equal(
-        CliError.getUserMessage(error),
-        "Could not install ciel 99.0.0. It failed while verifying the ciel release archive checksum.",
-      );
+      assert.equal(CliError.getUserMessage(error), message);
     }).pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(HostProcess.Architecture, "x64"),
