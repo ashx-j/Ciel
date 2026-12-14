@@ -11,6 +11,7 @@ Release `v<version>` holds:
 - `Ciel-<version>-x64.exe`, its `.blockmap`, and `latest.yml`: the Windows desktop app with its local server. The desktop updater reads `latest.yml`.
 - `ciel-<version>-linux-x64.tar.gz`: the server for Linux.
 - `SHA256SUMS`: the checksums of the server archives. An install refuses an archive that does not match.
+- `model-manifest.json`: the model list. Servers fetch it from the newest published Stable release about once an hour, so new models reach them without a server release.
 
 A version like `0.2.0-preview.20261213.1` is a preview, a test build. Publish it as a prerelease. A Stable install never sees it.
 
@@ -45,7 +46,7 @@ vp run release:publish --version <version> release/ciel-<version>-linux-x64.tar.
 vp run release:publish --version <version> release/Ciel-<version>-x64.exe release/Ciel-<version>-x64.exe.blockmap release/latest.yml
 ```
 
-Every upload adds its server archives to `SHA256SUMS`. Add `--prerelease` for a preview. Add `--publish` to the last upload, since installs see only published releases. Pass flags straight after `vp run release:publish`, without `--`.
+Every upload adds its server archives to `SHA256SUMS` and uploads the commit's `apps/server/src/provider/model-manifest.json`. Add `--prerelease` for a preview. Add `--publish` to the last upload, since installs see only published releases. Pass flags straight after `vp run release:publish`, without `--`.
 
 ## Left out of the ported scripts
 
@@ -54,3 +55,30 @@ Every upload adds its server archives to `SHA256SUMS`. Add `--prerelease` for a 
 - The `.deb` package, the KDE and Hyprland capture helpers, and the WSL runtime archive.
 - The resource monitor, the Cursor SDK, the Clerk natives and the relay config, which Ciel removed.
 - The mock update server and the web brand swap, whose scripts were not copied.
+
+To ship a new model list without a release, upload it to the newest published Stable release:
+
+```
+gh release upload v<version> apps/server/src/provider/model-manifest.json --clobber -R ashx-j/Ciel
+```
+
+## Downloads
+
+The repository is public, so no machine needs a token. `ciel update`, `ciel service install`, a server's own update and the model list fetch download from the release URLs on `github.com`. `ciel update`, and a server that tells its clients which version is newest, list releases through GitHub's API without signing in. GitHub allows 60 such requests an hour per network address.
+
+## Install the server on Linux
+
+Without Ciel on the machine yet, download the archive once into a new folder, check it, then let the archive's `ciel` install itself from the feed:
+
+```
+cd "$(mktemp -d)"
+curl -fLO https://github.com/ashx-j/Ciel/releases/download/v<version>/ciel-<version>-linux-x64.tar.gz
+curl -fLO https://github.com/ashx-j/Ciel/releases/download/v<version>/SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+tar -xzf ciel-<version>-linux-x64.tar.gz
+./ciel-<version>-linux-x64/ciel service install
+```
+
+`ciel service install` downloads its own version from the feed into `~/.ciel/runtime/versions/<version>` and installs the user service `ciel.service`, which runs that copy. Run `~/.ciel/runtime/versions/<version>/ciel install` to put `ciel` on the PATH, then delete the folder.
+
+A service updates when a client asks it to, as the desktop app does for a server older than itself, or when `ciel update` runs on the machine. Either way the machine downloads the newer release, checks it, and restarts the service on it.

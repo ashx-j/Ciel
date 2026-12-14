@@ -22,6 +22,7 @@ import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { requireReleaseVersion } from "./lib/release-version.ts";
 
 export const RELEASE_REPOSITORY = "ashx-j/Ciel";
+const MODEL_MANIFEST_PATH = "apps/server/src/provider/model-manifest.json";
 
 const RepoRoot = Effect.service(Path.Path).pipe(
   Effect.flatMap((path) => path.fromFileUrl(new URL("..", import.meta.url))),
@@ -119,7 +120,11 @@ export const publishRelease = Effect.fn("publishRelease")(function* (input: {
   const tag = `v${yield* requireReleaseVersion(input.version)}`;
   const repo = ["--repo", RELEASE_REPOSITORY];
 
-  const files = input.files.map((file) => path.resolve(file));
+  // Servers fetch the model list from the newest release, so every release carries this commit's.
+  const files = [
+    ...input.files.map((file) => path.resolve(file)),
+    path.join(yield* RepoRoot, MODEL_MANIFEST_PATH),
+  ];
   for (const file of files) {
     if (!(yield* fs.exists(file))) {
       return yield* new PublishReleaseInputError({ reason: `${file} does not exist.` });

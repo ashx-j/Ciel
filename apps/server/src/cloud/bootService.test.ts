@@ -433,25 +433,28 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   };
 });
 
-it.layer(NodeServices.layer)("boot service install without a release channel", (it) => {
-  it.effect("refuses before it reads or validates a runtime already on disk", () =>
-    Effect.gen(function* () {
-      const { service, fs, statePath, commands, runtime } = yield* makeHarness();
-      commands.length = 0;
+it.layer(Layer.merge(NodeServices.layer, Layer.succeed(UpdateChannelConfigured, false)))(
+  "boot service install without a release channel",
+  (it) => {
+    it.effect("refuses before it reads or validates a runtime already on disk", () =>
+      Effect.gen(function* () {
+        const { service, fs, statePath, commands, runtime } = yield* makeHarness();
+        commands.length = 0;
 
-      const error = yield* service.install().pipe(Effect.flip);
+        const error = yield* service.install().pipe(Effect.flip);
 
-      expect(error._tag).toBe("BootServiceNoReleaseChannelError");
-      expect(error.message).toBe(
-        "This build has no release channel, so the service cannot be installed yet.",
-      );
-      expect(commands).toEqual([]);
-      expect(yield* fs.exists(runtime.entryPath)).toBe(true);
-      expect(yield* fs.exists(statePath)).toBe(false);
-      expect((yield* service.status).installed).toBe(false);
-    }),
-  );
-});
+        expect(error._tag).toBe("BootServiceNoReleaseChannelError");
+        expect(error.message).toBe(
+          "This build has no release channel, so the service cannot be installed yet.",
+        );
+        expect(commands).toEqual([]);
+        expect(yield* fs.exists(runtime.entryPath)).toBe(true);
+        expect(yield* fs.exists(statePath)).toBe(false);
+        expect((yield* service.status).installed).toBe(false);
+      }),
+    );
+  },
+);
 
 it.layer(Layer.merge(NodeServices.layer, Layer.succeed(UpdateChannelConfigured, true)))(
   "boot service install",

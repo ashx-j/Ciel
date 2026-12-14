@@ -10,12 +10,6 @@ The server, agent tools, Labs setting, sidebar headings and group menus came fro
 - Drag and drop: dropping a thread on a heading or between a group's rows adds it, dragging it out removes it, and dragging a heading moves the group (`60e30d5237`, with `08573b2f7b`, `8e85b3e2ad`, `95685cb268`, `29abc8e4bd` and `2434b2bd39`). Today a drag acts on the thread alone, and the group gathers its rows again after the drop.
 - Stable order: a group keeps its place in Active while its threads run, and new threads join below the others (`fa678e8788`). Today a group lists at the place of its highest thread.
 
-## Serve the model list from Ciel's own release feed
-
-`apps/server/src/provider/ModelManifest.ts` fetches `model-manifest.json` from T3 Code's GitHub repository about once an hour. It adds new models without a server release. The request tells GitHub the machine's address and nothing else. A copy of the file ships in the server as the fallback.
-
-Ash keeps the fetch until Ciel has its own release feed. When the feed exists, serve the file from there and stop asking T3 Code's repository.
-
 ## Pick the domain of Ciel's bundle id before the first macOS install
 
 `CIEL_BUNDLE_ID` in `packages/shared/src/cielIdentity.ts` is `app.ciel`. launchd and the macOS policy domain use it. It is the reverse of `ciel.app`, a domain Ciel does not own, so another product's names could match.

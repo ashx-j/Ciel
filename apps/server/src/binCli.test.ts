@@ -25,18 +25,6 @@ import {
   persistServerRuntimeState,
 } from "./serverRuntimeState.ts";
 
-/** Whether `existsSync` reports the bundled client, or undefined to ask the disk. */
-const bundledClient = vi.hoisted(() => ({ exists: undefined as boolean | undefined }));
-
-vi.mock("node:fs", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs")>();
-  const existsSync: typeof actual.existsSync = (path) =>
-    bundledClient.exists !== undefined && /[\\/]client[\\/]index\.html$/.test(String(path))
-      ? bundledClient.exists
-      : actual.existsSync(path);
-  return { ...actual, existsSync, default: { ...actual, existsSync } };
-});
-
 it.live("keeps migration warnings out of JSON thread output", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -143,32 +131,24 @@ it.live("keeps migration warnings out of JSON thread output", () =>
 
 it("describes the root command for what the build has", () => {
   assert.equal(
-    rootCommandDescription({ hasClient: false, hasReleaseChannel: false }),
+    rootCommandDescription({ hasReleaseChannel: false }),
     "Run Ciel in this terminal and print pairing details for a client to connect with. To use it from your other devices, run `ciel serve --lan`.",
   );
   assert.equal(
-    rootCommandDescription({ hasClient: true, hasReleaseChannel: true }),
-    "Run Ciel in this terminal and open it in your browser. To use it from your other devices, run `ciel up`.",
+    rootCommandDescription({ hasReleaseChannel: true }),
+    "Run Ciel in this terminal and print pairing details for a client to connect with. To use it from your other devices, run `ciel up`.",
   );
 });
 
-// The mixed cases catch the 2 inputs swapped.
-it.effect.each([
-  { hasClient: false, hasReleaseChannel: false },
-  { hasClient: true, hasReleaseChannel: false },
-  { hasClient: false, hasReleaseChannel: true },
-  { hasClient: true, hasReleaseChannel: true },
-])(
-  "prints the root help for a build with client $hasClient and release channel $hasReleaseChannel",
+it.effect.each([{ hasReleaseChannel: false }, { hasReleaseChannel: true }])(
+  "prints the root help for a build with release channel $hasReleaseChannel",
   (build) =>
     Effect.gen(function* () {
-      bundledClient.exists = build.hasClient;
       const releaseChannel = vi
         .spyOn(UpdateChannelConfigured, "defaultValue")
         .mockReturnValue(build.hasReleaseChannel);
       // Help is static, so the build's values are read when the command is made.
       const cli = makeCli();
-      bundledClient.exists = undefined;
       releaseChannel.mockRestore();
       yield* Command.runWith(cli, { version: "0.0.0" })(["--help"]);
       assert.include((yield* TestConsole.logLines).join("\n"), rootCommandDescription(build));
