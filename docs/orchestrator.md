@@ -172,6 +172,7 @@ Provider sessions:
 - `a36b40bdb0e` (#49083): a runtime that can restore its session after a restart, such as an ACP agent that supports `session/load` or `session/resume`, or Pi, is released after 2 minutes idle instead of 30.
 - `8e77ecedef` (#47123): a Codex app-server's systemd scope is stopped when the app-server exits, so daemons its thread started end with it.
 - `ed2fccbf22d` (#52705): on Windows each agent runs in a job object, and ending its session ends the job, so background work whose launching shell has exited, such as a dev server, ends too. Claude, Codex, Pi, Muse and ACP agents are held. The Cursor and OpenCode parts are left out.
+- `528bc2d11d9` (#50554): the Codex probe no longer spawns `pgrep` on Windows, which has none. It counts Codex as not busy there, as the failed spawn did.
 - `36816d26be2` (#43558): a finished subagent or delegated child settles once its own run has ended and its parent holds its result, so a pinned or long-lived parent no longer keeps its finished children and their worktrees. Ciel keeps more of these children than upstream does. See "Intended differences from upstream".
 
 Antigravity and the shared ACP code, 65 commits. Most fix Antigravity's turns, questions, MCP tools, usage limits, skills and installs. Those that reach further:
