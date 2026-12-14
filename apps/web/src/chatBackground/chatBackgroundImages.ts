@@ -140,11 +140,11 @@ function loadChatBackgroundImages(): Promise<void> {
     ),
   ).then(
     async (saved) => {
+      const decoded = await Promise.all(saved.map(({ file }) => (file ? decode(file) : null)));
       for (const [index, slot] of SLOTS.entries()) {
-        const { file, position } = saved[index]!;
-        const decoded = file ? await decode(file) : null;
+        const image = decoded[index];
         // A save that finished while this read ran is newer than what was read.
-        if (decoded && images[slot] === null) replaceImage(slot, decoded, position);
+        if (image && images[slot] === null) replaceImage(slot, image, saved[index]!.position);
       }
     },
     (error: unknown) => console.error("Could not read the saved chat backgrounds.", error),

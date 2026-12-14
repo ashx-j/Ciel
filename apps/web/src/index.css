@@ -974,15 +974,16 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
-/* The desktop sidebar becomes a frosted pane over the same image. The change from frost to the
-   chat's veil marks its edge, so it drops its border line. A transparent border would leave a
-   1 px strip of bare image, so the border goes entirely. */
+/* Over a chat background the sidebar's border shows as a bright line, and the change from the
+   sidebar to the chat's veil already marks the edge. A transparent border would leave a 1 px strip
+   of bare image, so the border goes entirely. */
 html[data-theme-id]
-  [data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop="sidebar"])
+  [data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop])
   [data-slot="sidebar-container"] {
   border-inline-width: 0;
 }
 
+/* The desktop sidebar becomes a frosted pane over the same image. */
 [data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop="sidebar"])
   [data-slot="sidebar-container"]
   > [data-slot="sidebar-inner"] {

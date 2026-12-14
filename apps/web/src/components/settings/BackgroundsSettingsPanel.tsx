@@ -1,7 +1,7 @@
 import type { CSSProperties, DragEvent, KeyboardEvent, PointerEvent } from "react";
 import { useRef, useState } from "react";
 import { useGT } from "gt-react";
-import { ImagePlusIcon, LocateFixedIcon, MoonIcon, SunIcon } from "lucide-react";
+import { ImagePlusIcon, MoonIcon, SunIcon } from "lucide-react";
 import {
   DEFAULT_UNIFIED_SETTINGS,
   MAX_CHAT_BACKGROUND_BLUR_PX,
@@ -11,7 +11,6 @@ import {
 
 import {
   backgroundPositionCss,
-  CENTERED_CHAT_BACKGROUND,
   CHAT_BACKGROUND_FILE_TYPES,
   draggedChatBackgroundPosition,
   MAX_CHAT_BACKGROUND_FILE_BYTES,
@@ -77,9 +76,6 @@ function sliderStyle(value: number, min: number, max: number) {
 function veiled(color: string, dim: number) {
   return `color-mix(in srgb, ${color} ${dim}%, transparent)`;
 }
-
-const isCentered = (position: ChatBackgroundPosition) =>
-  position.x === CENTERED_CHAT_BACKGROUND.x && position.y === CENTERED_CHAT_BACKGROUND.y;
 
 /** A small app window in one mode's colors over the image, with the current adjustments applied. */
 function BackgroundPreview({
@@ -352,19 +348,6 @@ function BackgroundSlotCard({
                 : gt("No image")}
           </div>
         </div>
-        {shown && !isCentered(shown.position) ? (
-          <Button
-            aria-label={gt("Center the image")}
-            size="icon-sm"
-            title={gt("Center the image")}
-            variant="ghost"
-            onClick={() =>
-              void moveChatBackgroundImage(shownSlot, CENTERED_CHAT_BACKGROUND, { persist: true })
-            }
-          >
-            <LocateFixedIcon />
-          </Button>
-        ) : null}
         {own ? (
           <>
             <Button size="compact" variant="ghost" onClick={() => inputRef.current?.click()}>
