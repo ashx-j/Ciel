@@ -110,7 +110,7 @@ Some checks ask an agent to call a tool. Start a thread and tell the agent the e
 5. `thread send --wait` to the same thread: the agent remembers the earlier turn. `thread show` and `ciel thread list --base-dir <H> --project <P>` show the thread.
 6. Stop the server, start it again with the same command, and check the thread and its messages are still there and the agent still has its context.
 7. `ciel auth session issue --base-dir <H> --token-only`, `ciel auth pairing create --base-dir <H>`, `ciel auth pairing list --base-dir <H>`, `ciel auth pairing revoke --base-dir <H> <id>`.
-8. `ciel update --base-dir <H>` prints that the build has no update channel and exits with code 0.
+8. `ciel update --base-dir <H>` looks for the newest Stable release of `ashx-j/Ciel`, because the clone's version in `apps\server\package.json` is a Stable one, without `-nightly` or `-preview`. Run `gh release list -R ashx-j/Ciel` first. While every release there is a Pre-release, `ciel update` prints the error `No published stable release was found.` and exits with code 1. If a Stable release newer than the clone exists, it downloads that release into `<H>\runtime\versions\<version>`, prints `Installed Ciel <version>` and a line that the server on port 4951 still runs the old version, and exits with code 0. Either way the clone does not change.
 9. Ask an agent to print the names of its environment variables that start with `CIEL_`, `T3CODE_` or `T3_`. No name may start with `T3CODE_`.
 
 **Refusing T3 Code's data folder**
@@ -262,7 +262,15 @@ The desktop app runs from the clone in development mode. It starts the web dev s
     $attached = Start-Process node -ArgumentList 'src/bin.ts','serve','--base-dir','<S>\desktop-home','--port','4954','--host','127.0.0.1' -RedirectStandardOutput <S>\attached.log -RedirectStandardError <S>\attached.err.log -WindowStyle Hidden -PassThru
     ```
 
-    When `<S>\desktop-home\userdata\server-runtime.json` exists, start the dev runner again with the command from step 34. The window opens and shows the thread from step 36. Nothing listens on the dev runner's server port, and `<S>\desktop-home\userdata\logs\desktop.trace.ndjson` contains "bootstrap attached to the server owning the Ciel home".
+    Closing the window in step 45 may leave `<S>\desktop-home\userdata\server-runtime.json` behind with the old server's process ID and port, so wait for the new server to answer instead:
+
+    ```
+    $deadline = (Get-Date).AddMinutes(2)
+    do { Start-Sleep 1; $up = try { (Invoke-WebRequest http://127.0.0.1:4954/.well-known/t3/environment -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } until ($up -or (Get-Date) -gt $deadline)
+    $up
+    ```
+
+    If it prints `False`, record `<S>\attached.err.log` and mark steps 46 and 47 FAIL. When it prints `True`, start the dev runner again with the command from step 34. The window opens and shows the thread from step 36. Nothing listens on the dev runner's server port, and `<S>\desktop-home\userdata\logs\desktop.trace.ndjson` contains "bootstrap attached to the server owning the Ciel home".
 
 47. Close the window and stop the dev runner. The server from step 46 still runs, and `Invoke-WebRequest http://127.0.0.1:4954/.well-known/t3/environment` answers 200. Then stop it with `Stop-Process -Id $attached.Id`.
 
