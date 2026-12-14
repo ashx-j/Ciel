@@ -124,7 +124,14 @@ async function withStore<Value>(
   open.addEventListener("upgradeneeded", () => open.result.createObjectStore(STORE_NAME));
   const database = await settled(open);
   try {
-    return await run(database.transaction(STORE_NAME, mode).objectStore(STORE_NAME));
+    const transaction = database.transaction(STORE_NAME, mode);
+    // A write can fail after its request succeeds, such as a full disk, so wait for the commit.
+    const committed = new Promise<void>((resolve, reject) => {
+      transaction.addEventListener("complete", () => resolve());
+      transaction.addEventListener("abort", () => reject(transaction.error));
+    });
+    const [value] = await Promise.all([run(transaction.objectStore(STORE_NAME)), committed]);
+    return value;
   } finally {
     database.close();
   }
