@@ -1041,4 +1041,80 @@ describe("DesktopBackendManager", () => {
       assert.isTrue(yield* Deferred.isDone(teardownFinished));
     }).pipe(Effect.provide(TestClock.layer())),
   );
+
+  const stopFdConfig: DesktopBackendManager.DesktopBackendStartConfig = {
+    ...baseConfig,
+    bootstrap: { ...baseConfig.bootstrap, desktopStopFd: 8 },
+  };
+
+  // A backend that exits on the stop line only if `obeys`; closing its scope always ends it.
+  const makeStopFdBackend = Effect.fn(function* (obeys: boolean) {
+    const stopLine = yield* Deferred.make<string>();
+    const exited = yield* Deferred.make<void>();
+    const closedBeforeExit = yield* Deferred.make<boolean>();
+    const spawnerLayer = Layer.succeed(
+      ChildProcessSpawner.ChildProcessSpawner,
+      ChildProcessSpawner.make((command) =>
+        Effect.gen(function* () {
+          const scope = yield* Scope.Scope;
+          const fd8 =
+            command._tag === "StandardCommand" ? command.options.additionalFds?.fd8 : undefined;
+          if (fd8?.type === "input" && fd8.stream) {
+            yield* fd8.stream.pipe(
+              Stream.decodeText(),
+              Stream.mkString,
+              Effect.flatMap((line) => Deferred.succeed(stopLine, line)),
+              Effect.andThen(obeys ? Deferred.succeed(exited, undefined) : Effect.void),
+              Effect.forkIn(scope),
+            );
+          }
+          yield* Scope.addFinalizer(
+            scope,
+            Deferred.isDone(exited).pipe(
+              Effect.flatMap((done) => Deferred.succeed(closedBeforeExit, !done)),
+              Effect.andThen(Deferred.succeed(exited, undefined)),
+            ),
+          );
+          return makeProcess({
+            exitCode: Deferred.await(exited).pipe(Effect.as(ChildProcessSpawner.ExitCode(0))),
+          });
+        }),
+      ),
+    );
+    const instance = yield* makeTestInstance({ config: stopFdConfig, spawnerLayer });
+    return { instance, stopLine, closedBeforeExit };
+  });
+
+  it.effect("asks a backend with a stop fd to stop before closing its process", () =>
+    Effect.gen(function* () {
+      const { instance, stopLine, closedBeforeExit } = yield* makeStopFdBackend(true);
+      yield* instance.start;
+      yield* instance.waitForReady(Duration.seconds(1));
+      assert.isFalse(yield* Deferred.isDone(stopLine));
+
+      yield* instance.stop({ timeout: DesktopBackendManager.BACKEND_QUIT_STOP_TIMEOUT });
+
+      assert.equal(yield* Deferred.await(stopLine), "stop\n");
+      assert.isFalse(yield* Deferred.await(closedBeforeExit));
+    }),
+  );
+
+  it.effect("closes a backend that ignores the stop fd after the grace period", () =>
+    Effect.gen(function* () {
+      const { instance, stopLine, closedBeforeExit } = yield* makeStopFdBackend(false);
+      yield* instance.start;
+      yield* instance.waitForReady(Duration.seconds(1));
+
+      const stopFiber = yield* instance
+        .stop({ timeout: DesktopBackendManager.BACKEND_QUIT_STOP_TIMEOUT })
+        .pipe(Effect.forkChild);
+      yield* Deferred.await(stopLine);
+      yield* TestClock.adjust(Duration.millis(4_999));
+      assert.isFalse(yield* Deferred.isDone(closedBeforeExit));
+
+      yield* TestClock.adjust(Duration.millis(1));
+      yield* Fiber.join(stopFiber);
+      assert.isTrue(yield* Deferred.await(closedBeforeExit));
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
 });

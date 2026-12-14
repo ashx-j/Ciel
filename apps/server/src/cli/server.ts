@@ -10,7 +10,7 @@ import * as CliError from "effect/cli/CliError";
 import { UpdateChannelConfigured } from "../ciel/updateChannel.ts";
 import { awaitServiceLauncherStop } from "../cloud/serviceLauncherClient.ts";
 import * as ServerConfig from "../config.ts";
-import { stopOnLauncherLoss } from "../launcherWatch.ts";
+import { awaitDesktopStop, stopOnLauncherLoss } from "../launcherWatch.ts";
 import * as DatabaseMaintenance from "../persistence/DatabaseMaintenance.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as AutomaticPort from "./automaticPort.ts";
@@ -35,7 +35,9 @@ const runServerCommand = Effect.fn("server.runServerCommand")(function* (
   const config = yield* resolveServerConfig(flags, logLevel, { ...options, selectAutomaticPort });
   const run = Effect.raceFirst(
     runServer.pipe(Effect.provideService(ServerConfig.ServerConfig, config)),
-    awaitServiceLauncherStop().pipe(Effect.andThen(Effect.interrupt)),
+    Effect.raceFirst(awaitServiceLauncherStop(), awaitDesktopStop(config.desktopStopFd)).pipe(
+      Effect.andThen(Effect.interrupt),
+    ),
   ).pipe(
     // Settings' Reclaim stops the server; repair once the database is closed, before the restart.
     Effect.ensuring(

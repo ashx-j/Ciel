@@ -212,6 +212,8 @@ type TrackBackendProcess = (pid: number) => Effect.Effect<Effect.Effect<void>>;
 
 interface RunBackendProcessOptions extends DesktopBackendStartConfig {
   readonly desktopTelemetryStream: Stream.Stream<Uint8Array>;
+  /** Completes when the backend should stop; written to the bootstrap's stop fd. */
+  readonly stopRequested?: Effect.Effect<void>;
   readonly desktopBrowserStream?: Stream.Stream<Uint8Array>;
   readonly onDesktopBrowserCommand?: (line: string) => Effect.Effect<void>;
   readonly onDesktopTelemetryControl?: (
@@ -289,6 +291,8 @@ interface ActiveBackendRun {
   readonly pid: Option.Option<number>;
   readonly exitObserved: boolean;
   readonly stopRequested: boolean;
+  /** Set for a backend with a stop fd: asks it to stop before its process is closed. */
+  readonly stopSignal: Option.Option<Deferred.Deferred<void>>;
 }
 
 interface BackendManagerState {
@@ -335,7 +339,14 @@ const closeRun = (
     onNone: () => Effect.void,
     onSome: (fiber) => Fiber.await(fiber).pipe(Effect.asVoid),
   });
-  const close = Scope.close(run.scope, Exit.void).pipe(
+  const close = Option.match(run.stopSignal, {
+    onNone: () => Effect.void,
+    onSome: (stopSignal) =>
+      Deferred.succeed(stopSignal, undefined).pipe(
+        Effect.andThen(waitForFiber.pipe(Effect.timeoutOption(DEFAULT_BACKEND_TERMINATE_GRACE))),
+      ),
+  }).pipe(
+    Effect.andThen(Scope.close(run.scope, Exit.void)),
     Effect.withSpan("desktop.backendInstance.closeScope"),
     Effect.andThen(waitForFiber.pipe(Effect.withSpan("desktop.backendInstance.awaitRun"))),
   );
@@ -503,6 +514,14 @@ export const runBackendProcess = Effect.fn("runBackendProcess")(function* (
     }
     if (options.bootstrap.desktopBrowserControlFd !== undefined) {
       additionalFds[`fd${options.bootstrap.desktopBrowserControlFd}`] = { type: "output" };
+    }
+    if (options.bootstrap.desktopStopFd !== undefined && options.stopRequested !== undefined) {
+      additionalFds[`fd${options.bootstrap.desktopStopFd}`] = {
+        type: "input",
+        stream: Stream.encodeText(
+          Stream.fromEffect(options.stopRequested.pipe(Effect.as("stop\n"))),
+        ),
+      };
     }
   }
   const command = ChildProcess.make(options.executablePath, options.args, {
@@ -897,6 +916,10 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
         }
 
         const runScope = yield* Scope.make("sequential");
+        const stopSignal =
+          config.value.bootstrap.desktopStopFd === undefined
+            ? Option.none<Deferred.Deferred<void>>()
+            : Option.some(yield* Deferred.make<void>());
         const runId = yield* SubscriptionRef.modify(state, (latest) => [
           latest.nextRunId,
           {
@@ -908,6 +931,7 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
               pid: Option.none(),
               exitObserved: false,
               stopRequested: false,
+              stopSignal,
             } satisfies ActiveBackendRun),
             nextRunId: latest.nextRunId + 1,
           },
@@ -1007,6 +1031,10 @@ export const makeBackendInstance = Effect.fn("makeBackendInstance")(function* (
           ...config.value,
           ...(spec.trackProcess === undefined ? {} : { trackProcess: spec.trackProcess }),
           desktopTelemetryStream: desktopTelemetryPublisher.encoded,
+          ...Option.match(stopSignal, {
+            onNone: () => ({}),
+            onSome: (signal) => ({ stopRequested: Deferred.await(signal) }),
+          }),
           desktopBrowserStream: desktopBrowserHost.events,
           onDesktopBrowserCommand: desktopBrowserHost.handleCommandLine,
           onDesktopTelemetryControl: (message) =>
