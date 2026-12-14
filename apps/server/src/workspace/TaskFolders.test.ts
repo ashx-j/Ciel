@@ -1914,3 +1914,32 @@ it.live.skipIf(HostProcess.Platform.defaultValue() === "win32" || !symlinksSuppo
       windowsWithoutSymlinks(),
     ),
 );
+
+it.live("runs a layout command that quotes a path with a space", () =>
+  withState((state) =>
+    Effect.gen(function* () {
+      const { fileSystem, path, run, repository } = yield* fixture;
+      const project = yield* repository("project");
+      // The command runs in the project folder.
+      const create =
+        HostProcess.Platform.defaultValue() === "win32"
+          ? `type nul > "ran marker" && git worktree add -q -b "%CIEL_WORKTREE_BRANCH%" "%CIEL_WORKTREE_PROJECT_PATH%"`
+          : `touch "ran marker" && git worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH"`;
+      yield* fileSystem.writeFileString(
+        path.join(project, "ciel.json"),
+        JSON.stringify({ worktreeLayout: { create } }),
+      );
+      state.workspaceRoot = project;
+      yield* approveLayoutCommands;
+
+      const created = yield* (yield* TaskFolders.TaskFolders).createForProjectFolder(
+        { cwd: project, refName: "main", newRefName: "quoted", path: null },
+        { projectCommands: "permitted" },
+      );
+
+      assert.isTrue(yield* fileSystem.exists(path.join(project, "ran marker")));
+      assert.isNotNull(created);
+      assert.equal(yield* run(created!.worktree.path, "symbolic-ref", "--short", "HEAD"), "quoted");
+    }),
+  ),
+);
