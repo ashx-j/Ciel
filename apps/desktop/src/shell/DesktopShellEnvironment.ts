@@ -21,6 +21,7 @@ import * as Scope from "effect/Scope";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
@@ -220,6 +221,9 @@ const endMarker = (name: string) => `__CIEL_ENV_${name}_END__`;
 
 const executableName = (command: string): string => command.split(/[\\/]/u).at(-1) ?? command;
 
+const isMissingExecutable = (error: DesktopShellEnvironmentCommandError): boolean =>
+  error.cause instanceof PlatformError.PlatformError && error.cause.reason._tag === "NotFound";
+
 const logShellEnvironmentCommandError = (
   error: DesktopShellEnvironmentCommandError | DesktopShellEnvironmentCommandTimeoutError,
 ) =>
@@ -276,6 +280,7 @@ const runCommandOutput = Effect.fn("desktop.shellEnvironment.runCommandOutput")(
   readonly timeout: Duration.Duration;
   readonly terminateGrace?: Duration.Duration;
   readonly shell?: boolean;
+  readonly quietIfMissing?: boolean;
 }): Effect.fn.Return<
   string,
   DesktopShellEnvironmentCommandTimeoutError,
@@ -323,7 +328,9 @@ const runCommandOutput = Effect.fn("desktop.shellEnvironment.runCommandOutput")(
     Effect.map(([stdout]) => stdout),
     Effect.catchTags({
       DesktopShellEnvironmentCommandError: (error) =>
-        logShellEnvironmentCommandError(error).pipe(Effect.as("")),
+        input.quietIfMissing && isMissingExecutable(error)
+          ? Effect.succeed("")
+          : logShellEnvironmentCommandError(error).pipe(Effect.as("")),
     }),
     Effect.forkDetach,
   );
@@ -410,6 +417,8 @@ const readWindowsEnvironment = Effect.fn("desktop.shellEnvironment.readWindowsEn
         env,
         timeout: budget.timeout,
         terminateGrace: budget.terminateGrace,
+        // Most PCs lack PowerShell 7, and the next candidate covers it.
+        quietIfMissing: command !== WINDOWS_SHELL_CANDIDATES.at(-1),
       }).pipe(orEmptyOnTimeout);
       const environment = extractEnvironment(output, names);
       if (Object.keys(environment).length > 0) {
