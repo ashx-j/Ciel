@@ -12,12 +12,13 @@
   Push $1
   ${If} $IsPowerShellAvailable == 0
     System::Call 'kernel32::SetEnvironmentVariable(t "CIEL_INSTALL_DIR", t "$INSTDIR")'
-    nsExec::ExecToStack `"$PowerShellPath" -NoProfile -NonInteractive -C "Get-CimInstance -ClassName Win32_Process | Where-Object { $$_.ExecutablePath -and [IO.Path]::GetDirectoryName($$_.ExecutablePath) -eq $$env:CIEL_INSTALL_DIR } | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($$_.ExecutablePath) } | Where-Object { $$_ -in 'Ciel (Beta)', 'Ciel (Nightly)', 'Ciel (Dev)' } | Select-Object -First 1 | ForEach-Object { [Console]::Write($$_) }"`
+    nsExec::ExecToStack `"$PowerShellPath" -NoProfile -NonInteractive -C "Get-CimInstance -ClassName Win32_Process | Where-Object { $$_.ExecutablePath -and [IO.Path]::GetDirectoryName($$_.ExecutablePath) -eq $$env:CIEL_INSTALL_DIR } | ForEach-Object { [IO.Path]::GetFileNameWithoutExtension($$_.ExecutablePath) } | Where-Object { $$_ -in 'Ciel (Beta)', 'Ciel (Preview)', 'Ciel (Nightly)', 'Ciel (Dev)' } | Select-Object -First 1 | ForEach-Object { [Console]::Write($$_) }"`
     Pop $0
     Pop $1
     System::Call 'kernel32::SetEnvironmentVariable(t "CIEL_INSTALL_DIR", p 0)'
     ${If} $0 == 0
       ${If} $1 == "Ciel (Beta)"
+      ${OrIf} $1 == "Ciel (Preview)"
       ${OrIf} $1 == "Ciel (Nightly)"
       ${OrIf} $1 == "Ciel (Dev)"
         ${CielStrRep} $appRunningMessage $appRunningMessage "${PRODUCT_NAME}" $1
@@ -48,7 +49,8 @@
   ${ifNot} ${isUpdated}
     Push $0
     InitPluginsDir
-    File "/oname=$PLUGINSDIR\uninstall-cli-path.ps1" "${BUILD_RESOURCES_DIR}/uninstall-cli-path.ps1"
+    ; makensis on Windows finds no file behind a "/" separator. On Linux it reads "\" as "/".
+    File "/oname=$PLUGINSDIR\uninstall-cli-path.ps1" "${BUILD_RESOURCES_DIR}\uninstall-cli-path.ps1"
     nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\uninstall-cli-path.ps1"`
     Pop $0
     ; electron-updater's download cache, named after the package as electron-builder names it.

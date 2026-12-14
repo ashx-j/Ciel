@@ -418,6 +418,17 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("names the Windows app after the stage label its window title shows", () =>
+    Effect.gen(function* () {
+      const productNameOf = (version: string) =>
+        createBuildConfig("win", "nsis", version).pipe(Effect.map((config) => config.productName));
+
+      assert.strictEqual(yield* productNameOf("0.2.0"), "Ciel (Beta)");
+      assert.strictEqual(yield* productNameOf("0.0.1-preview.20261214.1"), "Ciel (Preview)");
+      assert.strictEqual(yield* productNameOf("0.2.1-nightly.20261213.4"), "Ciel (Nightly)");
+    }),
+  );
+
   it.effect("names updatable AppImages without a version and apart per channel", () =>
     Effect.gen(function* () {
       const appImageName = (version: string) =>
