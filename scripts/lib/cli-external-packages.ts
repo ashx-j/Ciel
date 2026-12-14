@@ -15,6 +15,8 @@ const CLI_RUNTIME_EXTERNAL_PREFIXES = [
   "node-addon-api",
   "bufferutil",
   "utf-8-validate",
+  // apps/server/src/outboundHttp.ts loads it with require at runtime on Node 26.
+  "undici",
 ] as const;
 
 export function isRuntimeExternalCliDependency(id: string): boolean {

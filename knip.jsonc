@@ -10,8 +10,9 @@
       "project": ["*.{js,mjs,cjs,ts,mts,cts}"],
     },
     "scripts": {
-      // Knip loads its preprocessor through a CLI option.
-      "entry": ["knip-schemas.ts"],
+      // Knip loads its preprocessor through a CLI option, and electron-builder loads the
+      // afterPack hook by path.
+      "entry": ["knip-schemas.ts", "prepare-server-compile-cache.cjs"],
       "ignoreDependencies": ["esbuild"],
       // knip-schemas.test.ts writes a throwaway project to .knip-test-*, which a
       // knip run beside it must not report.

@@ -40,6 +40,8 @@ describe("shouldBundleCliDependency", () => {
       "@transcribe-cpp/win32-x64-cpu-vulkan",
       "koffi",
       "node-addon-api",
+      // Loaded with require from disk at runtime by apps/server/src/outboundHttp.ts.
+      "undici",
     ]) {
       assert.strictEqual(shouldBundleCliDependency(id), false, id);
     }
