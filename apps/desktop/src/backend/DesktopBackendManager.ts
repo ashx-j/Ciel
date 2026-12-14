@@ -346,7 +346,7 @@ const closeRun = (
         Effect.andThen(waitForFiber.pipe(Effect.timeoutOption(DEFAULT_BACKEND_TERMINATE_GRACE))),
       ),
   }).pipe(
-    Effect.andThen(Scope.close(run.scope, Exit.void)),
+    Effect.ensuring(Scope.close(run.scope, Exit.void)),
     Effect.withSpan("desktop.backendInstance.closeScope"),
     Effect.andThen(waitForFiber.pipe(Effect.withSpan("desktop.backendInstance.awaitRun"))),
   );

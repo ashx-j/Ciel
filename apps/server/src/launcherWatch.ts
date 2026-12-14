@@ -81,8 +81,8 @@ class DesktopStopChannelUnavailable extends Schema.TaggedError<DesktopStopChanne
 }
 
 /**
- * Completes when the desktop app writes to `fd`. Windows turns SIGTERM into TerminateProcess,
- * so there the desktop asks for a stop here first. An fd that closes without data asks nothing.
+ * Completes when the desktop app writes to `fd`. On Windows the desktop's kill is `taskkill /F`,
+ * which skips shutdown, so there the desktop asks for a stop here first. An fd that closes without data asks nothing.
  */
 export const awaitDesktopStop = Effect.fn("launcherWatch.awaitDesktopStop")(function* (
   fd: number | undefined,

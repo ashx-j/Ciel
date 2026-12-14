@@ -1117,4 +1117,18 @@ describe("DesktopBackendManager", () => {
       assert.isTrue(yield* Deferred.await(closedBeforeExit));
     }).pipe(Effect.provide(TestClock.layer())),
   );
+
+  it.effect("closes the process when a stop is interrupted while it waits for the exit", () =>
+    Effect.gen(function* () {
+      const { instance, stopLine, closedBeforeExit } = yield* makeStopFdBackend(false);
+      yield* instance.start;
+      yield* instance.waitForReady(Duration.seconds(1));
+
+      const stopFiber = yield* instance.stop().pipe(Effect.forkChild);
+      yield* Deferred.await(stopLine);
+      yield* Fiber.interrupt(stopFiber);
+
+      assert.isTrue(yield* Deferred.await(closedBeforeExit));
+    }),
+  );
 });
