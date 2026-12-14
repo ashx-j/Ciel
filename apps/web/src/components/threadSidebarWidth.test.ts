@@ -28,4 +28,8 @@ describe("thread sidebar width", () => {
     expect(renderedWidth(sidebarWidth, 840)).toBe(208);
     expect(renderedWidth(sidebarWidth, 1638)).toBe(256);
   });
+
+  it("stops at the width of the sidebar sky image", () => {
+    expect(renderedWidth(900, 1638)).toBe(384);
+  });
 });
