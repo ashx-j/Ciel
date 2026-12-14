@@ -661,6 +661,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.enableAgentBrowserAccess !== DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess
       ? [gt("Agent browser access")]
       : []),
+    ...(settings.previewRenderScale !== DEFAULT_UNIFIED_SETTINGS.previewRenderScale
+      ? [gt("Streamed browser pixel density")]
+      : []),
   ];
 
   const restoreDefaults = async () => {
@@ -791,6 +794,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       browserAutoShowFloatingPreview: DEFAULT_UNIFIED_SETTINGS.browserAutoShowFloatingPreview,
       pullRequestLinksOpenInApp: DEFAULT_UNIFIED_SETTINGS.pullRequestLinksOpenInApp,
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
+      previewRenderScale: DEFAULT_UNIFIED_SETTINGS.previewRenderScale,
     });
     onRestored?.();
   };

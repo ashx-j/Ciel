@@ -44,7 +44,9 @@ import {
   DEFAULT_PREVIEW_APPEARANCE,
   DEFAULT_PREVIEW_ZOOM_FACTOR,
   FILL_PREVIEW_VIEWPORT,
+  DEFAULT_PREVIEW_RENDER_SCALE,
   PreviewAppearancePreference,
+  PreviewRenderScale,
   PreviewViewportSetting,
   PreviewZoomFactor,
 } from "./preview.ts";
@@ -1451,6 +1453,10 @@ export const ServerSettings = Schema.Struct({
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Chrome fixes its scale at launch, so a change applies after the server restarts. */
+  previewRenderScale: PreviewRenderScale.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_PREVIEW_RENDER_SCALE)),
+  ),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
     Schema.withDecodingDefault(Effect.succeed({ openai: "", xai: "", openrouter: "" })),
   ),
@@ -1922,6 +1928,7 @@ export const ServerSettingsPatch = Schema.Struct({
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
+  previewRenderScale: Schema.optionalKey(PreviewRenderScale),
   cloudSpeechCredentials: Schema.optionalKey(
     Schema.Struct({
       openai: Schema.optionalKey(SettingsSecretValue),

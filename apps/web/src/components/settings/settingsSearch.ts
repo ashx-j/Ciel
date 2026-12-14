@@ -1197,6 +1197,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("preview color scheme light dark system os")],
   },
   {
+    id: "preview-render-scale",
+    title: msg("Streamed browser pixel density"),
+    to: "/settings/browser",
+    searchTerms: [
+      msg("preview stream sharp blurry resolution device scale retina hidpi 1x 2x fast"),
+    ],
+  },
+  {
     id: "browser-recording-frame-rate",
     title: msg("Browser recording frame rate"),
     to: "/settings/browser",

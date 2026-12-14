@@ -208,12 +208,14 @@ export interface PreviewStreamTarget {
   /** Viewer backing-store size in device px. The server never sends larger frames. */
   readonly maxWidth: number;
   readonly maxHeight: number;
+  /** The viewer's device pixels per CSS pixel. Scrolling frames never drop below it. */
+  readonly ratio?: number;
   /** Passive viewers reduce their own access, including automatic control grants. */
   readonly interactive?: boolean;
 }
 
 export interface PreviewStreamEvents {
-  readonly onFrame: (jpeg: ArrayBuffer) => void;
+  readonly onFrame: (frame: ArrayBuffer) => void;
   readonly onViewport: (viewport: PreviewStreamViewport) => void;
   readonly onProbe?: (probe: PreviewStreamProbe) => void;
   readonly onPointer?: (pointer: PreviewStreamPointer) => void;
@@ -247,6 +249,7 @@ export function createPreviewStreamClient(
     maxWidth: String(Math.max(1, Math.round(target.maxWidth))),
     maxHeight: String(Math.max(1, Math.round(target.maxHeight))),
   });
+  if (target.ratio !== undefined) query.set("ratio", String(target.ratio));
   if (target.interactive === false) query.set("interactive", "false");
   const url = withDeviceHubQuery(`${target.access.wsBase}/ws?${query.toString()}`, target.access);
   let stopped = false;
@@ -457,11 +460,18 @@ export function createPreviewStreamClient(
 }
 
 export interface PreviewFramePainter {
-  readonly paint: (jpeg: ArrayBuffer) => void;
+  readonly paint: (frame: ArrayBuffer) => void;
   readonly stop: () => void;
 }
 
 /** One decode at a time, keeping only the latest waiting frame for slow viewers. */
+const PNG_SIGNATURE_BYTE = 0x89;
+/** A settled page streams PNG frames; moving ones are JPEG. */
+const frameType = (frame: ArrayBuffer) =>
+  new Uint8Array(frame, 0, Math.min(1, frame.byteLength))[0] === PNG_SIGNATURE_BYTE
+    ? "image/png"
+    : "image/jpeg";
+
 export function createPreviewFramePainter(
   canvas: HTMLCanvasElement,
   onPainted?: () => void,
@@ -470,9 +480,9 @@ export function createPreviewFramePainter(
   let stopped = false;
   let decoding = false;
   let waiting: ArrayBuffer | null = null;
-  const draw = (jpeg: ArrayBuffer) => {
+  const draw = (frame: ArrayBuffer) => {
     decoding = true;
-    void createImageBitmap(new Blob([jpeg], { type: "image/jpeg" }))
+    void createImageBitmap(new Blob([frame], { type: frameType(frame) }))
       .then((bitmap) => {
         if (stopped || !context) {
           bitmap.close();
@@ -495,10 +505,10 @@ export function createPreviewFramePainter(
       });
   };
   return {
-    paint: (jpeg) => {
+    paint: (frame) => {
       if (stopped) return;
-      if (decoding) waiting = jpeg;
-      else draw(jpeg);
+      if (decoding) waiting = frame;
+      else draw(frame);
     },
     stop: () => {
       stopped = true;

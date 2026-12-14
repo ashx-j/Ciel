@@ -113,12 +113,13 @@ export async function openServerPictureInPicture(input: {
         tabId: input.tabId,
         maxWidth: 1280,
         maxHeight: 1280,
+        ratio: window.devicePixelRatio || 1,
         interactive: false,
       },
       {
-        onFrame: (jpeg) => {
+        onFrame: (frame) => {
           refusals = 0;
-          painter.paint(jpeg);
+          painter.paint(frame);
         },
         onViewport: () => undefined,
         onConnectedChange: () => undefined,
