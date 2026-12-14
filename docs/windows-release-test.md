@@ -45,6 +45,8 @@ Record PASS, FAIL with the output, or NOT TESTED with the reason for each step.
 
    `gh release view v<V1> -R ashx-j/Ciel --json isDraft,isPrerelease,assets` shows a published prerelease with those 3 files and `model-manifest.json`.
 
+   The installed app takes the first preview in the release feed (see "Publish" in `docs/releasing.md`), so `v<V1>` must be the first tag with `-preview.` in `(Invoke-WebRequest https://github.com/ashx-j/Ciel/releases.atom).Content`. If another preview comes first, it was built from a commit at least as new as yours, and the app would be offered it instead of `<V2>`. Record the feed's order, mark steps 5 to 10 NOT TESTED, and go to cleanup.
+
 5. Point Ciel at the scratch data folder, then install:
 
    ```
@@ -66,7 +68,7 @@ Record PASS, FAIL with the output, or NOT TESTED with the reason for each step.
 
    In the app, add an environment and paste the link. The laptop shows as connected, with its test project. Then clear the clipboard with `Set-Clipboard -Value $null`.
 
-8. Build and publish the second version, as in steps 3 and 4 with `<V2>`.
+8. Build and publish the second version, as in steps 3 and 4 with `<V2>`. `v<V2>` is then the feed's first preview. Both versions point at the same commit, so GitHub lists the higher version first.
 9. Watch the installed app update. In the app, check for updates (Settings > About, or the app menu). It finds `<V2>`, downloads it, and offers to restart. Restart through the app. The app comes back, and Settings > About shows `<V2>`. `(Get-Item '<I>\<app exe>').VersionInfo.ProductVersion` is `<V2>`. The app still uses `<H>` and port 4952, as in step 6, and nothing in `%USERPROFILE%\.ciel` changed. The laptop is still listed. Record how long each part took and every prompt you saw. If the app finds no update, record what Settings > About says and the lines that mention updates in the logs under `<H>\userdata\logs`.
 10. Run the `ciel` command that step 6 installed: `& '<H>\bin\ciel.cmd' --version`. It prints `<V2>`.
 

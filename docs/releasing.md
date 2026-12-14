@@ -48,6 +48,8 @@ vp run release:publish --version <version> release/Ciel-<version>-x64.exe releas
 
 Every upload adds its server archives to `SHA256SUMS` and uploads the commit's `apps/server/src/provider/model-manifest.json`. Add `--prerelease` for a preview. Add `--publish` to the last upload, since installs see only published releases. Pass flags straight after `vp run release:publish`, without `--`.
 
+A published release always holds the desktop files. `--publish` refuses a release that has no `latest.yml`, so publish with the PC's upload or after it. An installed app picks 1 release and reads `latest.yml` from it alone. If that file is missing, the check fails and the app never tries an older release, so every install on that track stops updating. A preview build picks the first release whose tag holds `-preview.` in `https://github.com/ashx-j/Ciel/releases.atom`. A Stable build picks the release GitHub marks as latest. GitHub orders the feed by the date of the commit each release's tag points at, not by when the release was published, and orders releases of the same commit by version. A preview built from an older commit than another published preview is never offered. Publishing from GitHub's web page or with `gh release edit` skips the check.
+
 ## Left out of the ported scripts
 
 - macOS packaging, signing and notarization. Ciel ships no macOS build.
