@@ -938,11 +938,19 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   );
 }
 
+/* A thread with no messages yet has nothing scrolling behind the strip under the composer, so the
+   strip drops the page-coloured glass that hides it, which would show as a solid bar over the image. */
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop])
+  [data-chat-canvas]:has(> [data-chat-empty])
+  .surface-glass:has(+ [data-slot="composer-context-strip"]) {
+  display: none;
+}
+
 /* Center blur: a lane behind the message column and the composer blurs the image, and fades out
    over the column's side gutters and under the header. It is laid out like `.chat-composer-lane`,
-   so it follows the column. */
+   so it follows the column. A thread with no messages yet has no lane. */
 [data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop][data-center-blur])
-  [data-chat-canvas]:has(> [data-chat-backdrop-surface])::before {
+  [data-chat-canvas]:has(> [data-chat-backdrop-surface]:not([data-chat-empty]))::before {
   --lane-gutter: 0.75rem;
   content: "";
   position: absolute;

@@ -3644,6 +3644,7 @@ export default function ChatView(props: ChatViewProps) {
               {...conversationArea}
               className="relative flex min-h-0 flex-1 flex-col bg-background"
               data-chat-backdrop-surface={chatBackdropSurface}
+              data-chat-empty={isDraftHeroState || undefined}
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline
