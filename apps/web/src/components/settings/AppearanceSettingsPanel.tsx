@@ -15,6 +15,7 @@ import {
   MIN_GLASS_OPACITY,
   MIN_PANEL_ANIMATION_DURATION_MS,
 } from "@t3tools/contracts/settings";
+import { useChatBackdropBehindSidebar } from "../../chatBackground/ChatBackdrop";
 import { useCustomThemes } from "../../hooks/useCustomThemes";
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
@@ -75,11 +76,14 @@ export function AppearanceSettingsPanel() {
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const effectiveEnvironmentIdentificationMode = useEnvironmentIdentificationMode();
+  const backdropBehindSidebar = useChatBackdropBehindSidebar();
   const environmentIdentificationDescription =
     settings.environmentIdentificationMode === "artwork" &&
     effectiveEnvironmentIdentificationMode === "none"
       ? gt("Only built-in themes show artwork.")
-      : gt("Show the sunset sky in the sidebar header.");
+      : backdropBehindSidebar
+        ? gt("Your background image shows in the sidebar in place of the sunset sky.")
+        : gt("Show the sunset sky in the sidebar header.");
   const glassOpacityRatio =
     (settings.glassOpacity - MIN_GLASS_OPACITY) / (MAX_GLASS_OPACITY - MIN_GLASS_OPACITY);
   const glassOpacitySliderStyle = {

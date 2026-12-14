@@ -104,6 +104,12 @@ function startClientAppearance(): void {
         root.style.removeProperty("--glass-blur");
       }
     }
+    if (previous?.chatBackgroundDim !== settings.chatBackgroundDim) {
+      root.style.setProperty("--chat-backdrop-dim", `${settings.chatBackgroundDim}%`);
+    }
+    if (previous?.chatBackgroundBlurPx !== settings.chatBackgroundBlurPx) {
+      root.style.setProperty("--chat-backdrop-blur", `${settings.chatBackgroundBlurPx}px`);
+    }
     if (
       previous?.fontFamilySans !== settings.fontFamilySans ||
       previous.fontFamilyCode !== settings.fontFamilyCode ||

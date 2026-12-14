@@ -901,6 +901,31 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   display: none;
 }
 
+/* A custom chat background (ChatBackdrop) sits behind the app shell. The thread's page covers it
+   with the canvas color at the Dimming setting's strength, and the surfaces inside the page
+   clear their own fill. */
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop]) {
+  isolation: isolate;
+
+  & [data-chat-backdrop-surface] {
+    background-color: transparent;
+    background-image: none;
+  }
+
+  & [data-chat-backdrop-surface="veil"] {
+    background-color: color-mix(in srgb, var(--background) var(--chat-backdrop-dim), transparent);
+  }
+}
+
+/* The desktop sidebar becomes a frosted pane over the same image. */
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop="sidebar"])
+  [data-slot="sidebar-container"]
+  > [data-slot="sidebar-inner"] {
+  background-color: color-mix(in srgb, var(--sidebar) var(--chat-backdrop-dim), transparent);
+  background-image: none;
+  backdrop-filter: blur(40px) saturate(1.4);
+}
+
 /* Suppress all transitions during theme changes */
 .no-transitions,
 .no-transitions *,
