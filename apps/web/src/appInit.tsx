@@ -107,8 +107,15 @@ function startClientAppearance(): void {
     if (previous?.chatBackgroundDim !== settings.chatBackgroundDim) {
       root.style.setProperty("--chat-backdrop-dim", `${settings.chatBackgroundDim}%`);
     }
-    if (previous?.chatBackgroundBlurPx !== settings.chatBackgroundBlurPx) {
-      root.style.setProperty("--chat-backdrop-blur", `${settings.chatBackgroundBlurPx}px`);
+    if (
+      previous?.chatBackgroundBlurPx !== settings.chatBackgroundBlurPx ||
+      previous.chatBackgroundCenterBlur !== settings.chatBackgroundCenterBlur
+    ) {
+      // Center blur moves the blur from the whole image to the lane behind the message column.
+      const blur = `${settings.chatBackgroundBlurPx}px`;
+      const center = settings.chatBackgroundCenterBlur;
+      root.style.setProperty("--chat-backdrop-blur", center ? "0px" : blur);
+      root.style.setProperty("--chat-backdrop-center-blur", center ? blur : "0px");
     }
     if (
       previous?.fontFamilySans !== settings.fontFamilySans ||

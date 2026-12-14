@@ -412,6 +412,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("background wallpaper blur soften")],
   },
   {
+    id: "chat-background-center-blur",
+    title: msg("Center blur"),
+    to: "/settings/backgrounds",
+    searchTerms: [msg("background wallpaper blur messages column conversation sharp edges")],
+  },
+  {
     id: "chat-background-sidebar",
     title: msg("Show behind the sidebar"),
     to: "/settings/backgrounds",

@@ -523,6 +523,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.chatBackgroundBlurPx !== DEFAULT_UNIFIED_SETTINGS.chatBackgroundBlurPx
       ? [gt("Background blur")]
       : []),
+    ...(settings.chatBackgroundCenterBlur !== DEFAULT_UNIFIED_SETTINGS.chatBackgroundCenterBlur
+      ? [gt("Center blur")]
+      : []),
     ...(settings.chatBackgroundBehindSidebar !==
     DEFAULT_UNIFIED_SETTINGS.chatBackgroundBehindSidebar
       ? [gt("Background behind the sidebar")]
@@ -759,6 +762,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
       chatBackgroundDim: DEFAULT_UNIFIED_SETTINGS.chatBackgroundDim,
       chatBackgroundBlurPx: DEFAULT_UNIFIED_SETTINGS.chatBackgroundBlurPx,
+      chatBackgroundCenterBlur: DEFAULT_UNIFIED_SETTINGS.chatBackgroundCenterBlur,
       chatBackgroundBehindSidebar: DEFAULT_UNIFIED_SETTINGS.chatBackgroundBehindSidebar,
       panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,

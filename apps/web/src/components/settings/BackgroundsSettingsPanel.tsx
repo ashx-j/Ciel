@@ -42,10 +42,12 @@ import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings"
 const SLOTS = ["dark", "light"] as const satisfies ReadonlyArray<ChatBackgroundSlot>;
 /** The preview is about this fraction of a window's width, so its blur shrinks by the same. */
 const PREVIEW_SCALE = 0.3;
+const CENTER_BLUR_STARTING_PX = 16;
 
 interface PreviewLook {
   readonly dim: number;
   readonly blurPx: number;
+  readonly centerBlur: boolean;
   readonly behindSidebar: boolean;
 }
 
@@ -77,12 +79,25 @@ function BackgroundPreview({
     <span aria-hidden className="absolute inset-0 overflow-hidden">
       <span
         className="absolute bg-cover bg-center"
-        style={{
-          inset: -2 * blurPx,
-          backgroundImage: `url("${imageUrl}")`,
-          filter: `blur(${blurPx}px)`,
-        }}
+        style={
+          look.centerBlur
+            ? { inset: 0, backgroundImage: `url("${imageUrl}")` }
+            : {
+                inset: -2 * blurPx,
+                backgroundImage: `url("${imageUrl}")`,
+                filter: `blur(${blurPx}px)`,
+              }
+        }
       />
+      {look.centerBlur ? (
+        <span
+          className="absolute inset-y-0 right-[9%] left-[25%]"
+          style={{
+            backdropFilter: `blur(${blurPx}px)`,
+            maskImage: "linear-gradient(to right, transparent, black 8%, black 92%, transparent)",
+          }}
+        />
+      ) : null}
       <span
         className="absolute inset-y-0 right-0 left-[20%]"
         style={{ backgroundColor: veiled(colors.canvas, look.dim) }}
@@ -275,6 +290,7 @@ export function BackgroundsSettingsPanel() {
   const look: PreviewLook = {
     dim: settings.chatBackgroundDim,
     blurPx: settings.chatBackgroundBlurPx,
+    centerBlur: settings.chatBackgroundCenterBlur,
     behindSidebar: settings.chatBackgroundBehindSidebar,
   };
   const colorsFor = (slot: ChatBackgroundSlot) => {
@@ -430,6 +446,40 @@ export function BackgroundsSettingsPanel() {
                 value={settings.chatBackgroundBlurPx}
               />
             </div>
+          }
+        />
+        <SettingsRow
+          {...searchableSetting("chat-background-center-blur")}
+          description={gt(
+            "Blur only the column behind messages and the composer. The rest of the image stays sharp.",
+          )}
+          resetAction={
+            settings.chatBackgroundCenterBlur !==
+            DEFAULT_UNIFIED_SETTINGS.chatBackgroundCenterBlur ? (
+              <SettingResetButton
+                ariaLabel={gt("Reset center blur to default")}
+                onClick={() =>
+                  updateSettings({
+                    chatBackgroundCenterBlur: DEFAULT_UNIFIED_SETTINGS.chatBackgroundCenterBlur,
+                  })
+                }
+              />
+            ) : null
+          }
+          control={
+            <Switch
+              checked={settings.chatBackgroundCenterBlur}
+              onCheckedChange={(checked) =>
+                updateSettings({
+                  chatBackgroundCenterBlur: Boolean(checked),
+                  // With no blur the switch would change nothing on screen.
+                  ...(checked && settings.chatBackgroundBlurPx === 0
+                    ? { chatBackgroundBlurPx: CENTER_BLUR_STARTING_PX }
+                    : {}),
+                })
+              }
+              aria-label={gt("Blur only behind the conversation")}
+            />
           }
         />
         <SettingsRow

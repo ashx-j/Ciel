@@ -47,6 +47,8 @@ Settings > Backgrounds lets a user put their own image behind the conversation a
 - `apps/web/src/chatBackground/chatBackgroundImages.ts` keeps the image files in the browser's IndexedDB, in the database `ciel-chat-backgrounds`, so they stay on the device they were picked on.
 - `ChatBackdrop.tsx` in the same folder draws the image fixed behind the whole window. The thread's page covers it with the theme's canvas color at the Dimming setting's strength (70% by default), which keeps text readable in both modes with any theme. Rules in `apps/web/src/index.css` clear the fills of the chat surfaces marked `data-chat-backdrop-surface`.
 - With "Show behind the sidebar" on, the sidebar is a frosted pane over the same image: its own color at the Dimming strength over a 40 px blur.
+- The thread's top bar is frosted glass over the image: a 40 px blur that runs 1.5 rem past the bar and fades out there.
+- With "Center blur" on, the Blur setting applies only to a lane behind the message column and the composer, and the rest of the image stays sharp. The lane is a `::before` layer on the chat canvas in `index.css`. It uses the column's own layout variables, so it follows the column, and it fades out over the 3 rem gutter on each side of the column. Turning the switch on with Blur at 0 sets Blur to 16 px.
 - Panels beside the chat, Settings and the other pages keep their solid backgrounds.
 
 ## Photo

@@ -529,6 +529,7 @@ export const ClientSettingsSchema = Schema.Struct({
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_CHAT_BACKGROUND_DIM)),
   ),
   chatBackgroundBlurPx: ChatBackgroundBlurPx.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  chatBackgroundCenterBlur: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   chatBackgroundBehindSidebar: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(true)),
   ),
@@ -2192,6 +2193,7 @@ export const ClientSettingsPatch = Schema.Struct({
   glassOpacity: Schema.optionalKey(GlassOpacity),
   chatBackgroundDim: Schema.optionalKey(ChatBackgroundDim),
   chatBackgroundBlurPx: Schema.optionalKey(ChatBackgroundBlurPx),
+  chatBackgroundCenterBlur: Schema.optionalKey(Schema.Boolean),
   chatBackgroundBehindSidebar: Schema.optionalKey(Schema.Boolean),
   onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),

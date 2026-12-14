@@ -19,11 +19,15 @@ export function useChatBackdropBehindSidebar(): boolean {
 export function ChatBackdrop() {
   const image = useShownChatBackground();
   const behindSidebar = useClientSettings((settings) => settings.chatBackgroundBehindSidebar);
+  const centerBlur = useClientSettings(
+    (settings) => settings.chatBackgroundCenterBlur && settings.chatBackgroundBlurPx > 0,
+  );
   if (image === null) return null;
   return (
     <div
       aria-hidden
       data-chat-backdrop={behindSidebar ? "sidebar" : "chat"}
+      data-center-blur={centerBlur ? "" : undefined}
       className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
     >
       <div
