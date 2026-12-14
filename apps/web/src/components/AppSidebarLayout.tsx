@@ -41,6 +41,7 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
+import { ChatBackdrop, useChatBackdropBehindSidebar } from "../chatBackground/ChatBackdrop";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
@@ -387,7 +388,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const { toggleSidebar } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
-  const showSky = useEnvironmentIdentificationMode() === "artwork";
+  const backdropBehindSidebar = useChatBackdropBehindSidebar();
+  const showSky = useEnvironmentIdentificationMode() === "artwork" && !backdropBehindSidebar;
   const onSky = isSidebarVisible && showSky;
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
@@ -538,6 +540,7 @@ export function AppSidebarLayout({
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >
+        <ChatBackdrop />
         {showSidebar ? (
           <>
             <SidebarBrandWidthProbe onWidthChange={setBrandWidth} />

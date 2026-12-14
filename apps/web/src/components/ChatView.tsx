@@ -3526,10 +3526,13 @@ export default function ChatView(props: ChatViewProps) {
     worktreePath: detailsWorktreePath,
   } = activeThread;
 
+  // A side chat sits in a panel, which keeps its own solid background.
+  const chatBackdropSurface = embedded ? undefined : "clear";
   const content = (
     <div
       ref={setWorkspaceLayoutElement}
       className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden bg-background"
+      data-chat-backdrop-surface={chatBackdropSurface}
     >
       {embedded ? null : (
         <DeviceSetupDialogHost
@@ -3558,6 +3561,7 @@ export default function ChatView(props: ChatViewProps) {
           <header
             ref={threadPanelPopoverAnchorRef}
             data-chat-header
+            data-chat-backdrop-surface={chatBackdropSurface}
             className={cn(
               "relative bg-background [[data-panel-animations=true]_&]:motion-safe:transition-[padding-left] [[data-panel-animations=true]_&]:motion-safe:duration-(--panel-animation-duration) [[data-panel-animations=true]_&]:motion-safe:ease-out",
               isElectron
@@ -3639,6 +3643,8 @@ export default function ChatView(props: ChatViewProps) {
             <div
               {...conversationArea}
               className="relative flex min-h-0 flex-1 flex-col bg-background"
+              data-chat-backdrop-surface={chatBackdropSurface}
+              data-chat-empty={isDraftHeroState || undefined}
             >
               <WorkspaceMutationIdContext value={workspaceMutationId}>
                 <ThreadTimeline

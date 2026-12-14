@@ -901,6 +901,105 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   display: none;
 }
 
+/* A custom chat background (ChatBackdrop) sits behind the app shell. The thread's page covers it
+   with the canvas color at the Dimming setting's strength, and the surfaces inside the page
+   clear their own fill. */
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop]) {
+  isolation: isolate;
+
+  & [data-chat-backdrop-surface] {
+    background-color: transparent;
+    background-image: none;
+  }
+
+  & [data-chat-backdrop-surface="veil"] {
+    background-color: color-mix(in srgb, var(--background) var(--chat-backdrop-dim), transparent);
+  }
+}
+
+/* The thread's top bar is frosted glass over the image. The frost runs a little past the bar and
+   fades out there, so no line shows where it ends. */
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop])
+  [data-chat-header][data-chat-backdrop-surface]::before {
+  --frost-fade: 1.5rem;
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 calc(var(--frost-fade) * -1);
+  pointer-events: none;
+  backdrop-filter: blur(40px) saturate(1.4);
+  mask-image: linear-gradient(
+    to top,
+    transparent,
+    rgb(0 0 0 / 10%) calc(var(--frost-fade) * 0.2),
+    rgb(0 0 0 / 50%) calc(var(--frost-fade) * 0.5),
+    rgb(0 0 0 / 90%) calc(var(--frost-fade) * 0.8),
+    black var(--frost-fade)
+  );
+}
+
+/* A thread with no messages yet has nothing scrolling behind the strip under the composer, so the
+   strip drops the page-coloured glass that hides it, which would show as a solid bar over the image. */
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop])
+  [data-chat-canvas]:has(> [data-chat-empty])
+  .surface-glass:has(+ [data-slot="composer-context-strip"]) {
+  display: none;
+}
+
+/* Center blur: a lane behind the message column and the composer blurs the image, and fades out
+   over the column's side gutters and under the header. It is laid out like `.chat-composer-lane`,
+   so it follows the column. A thread with no messages yet has no lane. */
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop][data-center-blur])
+  [data-chat-canvas]:has(> [data-chat-backdrop-surface]:not([data-chat-empty]))::before {
+  --lane-gutter: 0.75rem;
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: calc(var(--chat-header-height, 0px) * -1);
+  bottom: 0;
+  inset-inline: var(--chat-lane-inset-start, 0px) var(--chat-lane-inset-end, 0px);
+  margin-inline: auto;
+  max-width: calc(var(--chat-content-max-width) + var(--lane-gutter) * 2);
+  pointer-events: none;
+  backdrop-filter: blur(var(--chat-backdrop-center-blur));
+  /* Eased stops, so the fade shows no line where it starts or ends. */
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    rgb(0 0 0 / 10%) calc(var(--lane-gutter) * 0.2),
+    rgb(0 0 0 / 50%) calc(var(--lane-gutter) * 0.5),
+    rgb(0 0 0 / 90%) calc(var(--lane-gutter) * 0.8),
+    black var(--lane-gutter),
+    black calc(100% - var(--lane-gutter)),
+    rgb(0 0 0 / 90%) calc(100% - var(--lane-gutter) * 0.8),
+    rgb(0 0 0 / 50%) calc(100% - var(--lane-gutter) * 0.5),
+    rgb(0 0 0 / 10%) calc(100% - var(--lane-gutter) * 0.2),
+    transparent
+  );
+
+  @media (min-width: 640px) {
+    --lane-gutter: 3rem;
+  }
+}
+
+/* Over a chat background the sidebar's border shows as a bright line, and the change from the
+   sidebar to the chat's veil already marks the edge. A transparent border would leave a 1 px strip
+   of bare image, so the border goes entirely. */
+html[data-theme-id]
+  [data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop])
+  [data-slot="sidebar-container"] {
+  border-inline-width: 0;
+}
+
+/* The desktop sidebar becomes a frosted pane over the same image. */
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop="sidebar"])
+  [data-slot="sidebar-container"]
+  > [data-slot="sidebar-inner"] {
+  background-color: color-mix(in srgb, var(--sidebar) var(--chat-backdrop-dim), transparent);
+  background-image: none;
+  backdrop-filter: blur(40px) saturate(1.4);
+}
+
 /* Suppress all transitions during theme changes */
 .no-transitions,
 .no-transitions *,

@@ -29,6 +29,7 @@ import {
 } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { CielSunWordmark, SidebarSky } from "./SidebarSky";
+import { useChatBackdropBehindSidebar } from "../../chatBackground/ChatBackdrop";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -39,7 +40,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
 }: {
   isElectron: boolean;
 }) {
-  const showSky = useEnvironmentIdentificationMode() === "artwork";
+  const backdropBehindSidebar = useChatBackdropBehindSidebar();
+  const showSky = useEnvironmentIdentificationMode() === "artwork" && !backdropBehindSidebar;
   const gt = useGT();
 
   return (

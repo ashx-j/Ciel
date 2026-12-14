@@ -18,7 +18,7 @@ Files:
 - `assets/logo/ciel-sun-13.svg`, `ciel-sun-19.svg`, and their `@2x` files: the sun alone on a 13 px and a 19 px square. `apps/web/src/components/CielSunIcon.tsx` shows either one in the text color. The web app's sidebar shows the 19 px sun before the name Ciel, and the conversation shows the 13 px sun as the icon of Ciel's own tool calls and of the row for a thread an agent created. Each plain file has 1 square per CSS pixel. A 2x screen gets the `@2x` file, drawn on a grid twice as fine with 1 square per screen pixel.
 - `assets/logo/sky-crop.png`: the piece of the photo behind the sun, before blur and grain.
 - `assets/logo/make-logo.py`: draws every logo and icon file above from the crop. Its header says how to run it.
-- `assets/logo/sidebar-sky.jpg`: a wide band of the photo, blurred to remove its own grain and compression noise, with even film grain added back, behind the web app's sidebar header, where it fades out toward the bottom. The sidebar stops at 384 px wide, the band's width, so the band never scales up. The Appearance setting "Environment identification" turns it off. `assets/logo/make-sidebar-sky.py` downloads the full photo and cuts the band from it.
+- `assets/logo/sidebar-sky.jpg`: a wide band of the photo, blurred to remove its own grain and compression noise, with even film grain added back, behind the web app's sidebar header, where it fades out toward the bottom. The sidebar stops at 384 px wide, the band's width, so the band never scales up. The Appearance setting "Environment identification" turns it off, and a chat background shown behind the sidebar replaces it. `assets/logo/make-sidebar-sky.py` downloads the full photo and cuts the band from it.
 - `apps/desktop/resources/dmg/dmg-background-*.svg`: the macOS installer backgrounds. Each embeds `ciel-logo-48.png` as base64, so after a logo change, embed the new file again.
 
 To change the logo, change the script and run it. Do not edit the logo files by hand.
@@ -39,6 +39,18 @@ The script does not write these 2 files, so a logo change leaves them as they ar
 The send button shows the logo's sunset sky behind its icon, as 3 SVG gradients in `apps/web/src/components/chat/SendButtonSkyArt.tsx`, on every build and with every Appearance setting. The colors are sampled from the blurred sky crop. The sky has no sun and no grain, because the white icon sits where the sun would be and grain does not show at 32 px. Ash chose it on 2026-12-09 over the photo itself.
 
 With the Ciel theme, a disabled send button shows the sky in grayscale at full strength, so it reads as off and still stands out from the composer. While a message sends, the button keeps the colored sky at 64% opacity.
+
+## Chat background
+
+Settings > Backgrounds lets a user put their own image behind the conversation and the composer, with a separate image for dark and for light mode. A mode without its own image shows the other mode's.
+
+- `apps/web/src/chatBackground/chatBackgroundImages.ts` keeps the image files in the browser's IndexedDB, in the database `ciel-chat-backgrounds`, so they stay on the device they were picked on.
+- Each image has a position: the point of the image, in percent of its width and height, that stays in view when the window crops it. Dragging a preview in Settings, or pressing the arrow keys on it, moves the image. The position is saved next to the file and goes back to the center when the image is replaced.
+- `ChatBackdrop.tsx` in the same folder draws the image fixed behind the whole window. The thread's page covers it with the theme's canvas color at the Dimming setting's strength (70% by default), which keeps text readable in both modes with any theme. Rules in `apps/web/src/index.css` clear the fills of the chat surfaces marked `data-chat-backdrop-surface`.
+- The sidebar is solid by default. With "Show behind the sidebar" on, it is a frosted pane over the same image: its own color at the Dimming strength over a 40 px blur. While a background is set, the sidebar has no border, so its edge is where it meets the chat.
+- The thread's top bar is frosted glass over the image: a 40 px blur that runs 1.5 rem past the bar and fades out there.
+- With "Center blur" on, the Blur setting applies only to a lane behind the message column and the composer, and the rest of the image stays sharp. The lane is a `::before` layer on the chat canvas in `index.css`. It uses the column's own layout variables, so it follows the column, and it fades out over the 3 rem gutter on each side of the column. A new thread with no messages has no lane, and the strip under its composer drops the glass it uses to hide scrolling messages. Turning the switch on with Blur at 0 sets Blur to 16 px.
+- Panels beside the chat, Settings and the other pages keep their solid backgrounds.
 
 ## Photo
 
