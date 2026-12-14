@@ -338,7 +338,9 @@ function AboutVersionSection() {
     action === "download" || action === "install"
       ? gt("Update available.")
       : (getDesktopUpdateDisabledReason(updateState, updatesDenial, messages) ??
-        gt("Current version of the application."));
+        (updateState?.status === "error"
+          ? getDesktopUpdateButtonTooltip(updateState, messages)
+          : gt("Current version of the application.")));
 
   return (
     <>

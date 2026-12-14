@@ -23,6 +23,7 @@ import { requireReleaseVersion } from "./lib/release-version.ts";
 
 export const RELEASE_REPOSITORY = "ashx-j/Ciel";
 const MODEL_MANIFEST_PATH = "apps/server/src/provider/model-manifest.json";
+const DESKTOP_UPDATE_FILE = "latest.yml";
 
 const RepoRoot = Effect.service(Path.Path).pipe(
   Effect.flatMap((path) => path.fromFileUrl(new URL("..", import.meta.url))),
@@ -158,6 +159,17 @@ export const publishRelease = Effect.fn("publishRelease")(function* (input: {
   if (existing !== undefined && existing.targetCommitish !== head) {
     return yield* new PublishReleaseInputError({
       reason: `The draft ${tag} was started at ${existing.targetCommitish}, but this checkout is at ${head}. Build every file of a release from the same commit.`,
+    });
+  }
+  // Installed apps take one release from the feed and fail when it lacks latest.yml, without
+  // trying an older one. See docs/releasing.md.
+  if (
+    input.publish &&
+    !files.some((file) => path.basename(file) === DESKTOP_UPDATE_FILE) &&
+    !existing?.assets.some((asset) => asset.name === DESKTOP_UPDATE_FILE)
+  ) {
+    return yield* new PublishReleaseInputError({
+      reason: `${tag} has no ${DESKTOP_UPDATE_FILE}, so installed desktop apps would stop updating. Publish with the upload of the Windows installer's files.`,
     });
   }
   if (existing === undefined) {
