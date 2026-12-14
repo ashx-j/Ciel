@@ -1406,6 +1406,13 @@ html[data-theme-id="ciel"] {
     --chat-composer-outline: var(--app-theme-border);
   }
 
+  /* An attached banner draws its own shadow around the composer, so the composer drops this one. */
+  &
+    [data-slot="composer-shell"]:not(:has([data-composer-banner-surface="attached"]))
+    > [data-slot="composer-host"] {
+    box-shadow: var(--ciel-section-shadow);
+  }
+
   & [data-app-sidebar] {
     border-color: var(--sidebar-border);
   }
