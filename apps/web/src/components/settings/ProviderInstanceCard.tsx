@@ -985,8 +985,8 @@ export function ProviderInstanceCard({
       accentColor={accentColor}
       showBadge={Boolean(accentColor)}
       iconUrl={driverOption === undefined ? liveProvider?.iconUrl : undefined}
-      className="size-5"
-      iconClassName="size-4 text-foreground/80"
+      className="size-6"
+      iconClassName="size-5 text-foreground/80"
       badgeClassName="right-[-0.125rem] bottom-[-0.125rem] h-3 min-w-3 px-0.5 text-5xs"
     />
   );
@@ -1473,6 +1473,9 @@ export function ProviderInstanceCard({
                     size="sm"
                     variant="outline"
                     disabled={readOnly}
+                    aria-label={gt("Reset {provider} provider settings to default", {
+                      provider: displayName,
+                    })}
                     onClick={onReset}
                   >
                     {gt("Reset", { $context: "button, resets a provider to its defaults" })}

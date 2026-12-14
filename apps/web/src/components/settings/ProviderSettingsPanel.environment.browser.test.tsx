@@ -219,8 +219,6 @@ function panel(options?: {
   );
 }
 
-// The section header and the end of the provider list both offer Add provider.
-
 async function setup() {
   await page.viewport(1280, 900);
   state.settings = DEFAULT_UNIFIED_SETTINGS;
@@ -295,6 +293,7 @@ describe("EnvironmentProviderSettings routing", () => {
         () => new Promise((resolve) => replies.push(() => resolve(AsyncResult.success({})))),
       );
       await using screen = await render(panel({ targetInstanceId: customId }));
+      await userEvent.click(screen.getByRole("button", { name: "Edit", exact: true }));
       const rename = async (slug: string, name: string) => {
         await userEvent.click(screen.getByRole("button", { name: `Edit ${slug}`, exact: true }));
         await userEvent.fill(
@@ -351,6 +350,7 @@ describe("EnvironmentProviderSettings routing", () => {
       .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("Save failed"))))
       .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("Still offline"))));
     await using screen = await render(panel({ targetInstanceId: customId }));
+    await screen.getByRole("button", { name: "Edit", exact: true }).click();
     await screen.getByRole("button", { name: "Edit model-a", exact: true }).click();
     const displayName = screen.getByRole("textbox", { name: "Display name", exact: true });
     await userEvent.fill(displayName, "Entered A");
@@ -424,17 +424,17 @@ describe("EnvironmentProviderSettings routing", () => {
 });
 
 describe("EnvironmentProviderSettings provider list", () => {
-  it("selects a provider when its row is clicked near the edge", async () => {
+  it("opens a provider card when its header is clicked", async () => {
     await setup();
     await setProviders([provider()]);
     await using _screen = await render(panel());
-    const select = page.getByRole("button", { name: "Select Claude" });
-    await expect.element(select).toHaveAttribute("aria-pressed", "false");
-    const row = page.elementLocator(select.element().closest('[data-slot="settings-row"]')!);
+    const header = page.getByRole("button", { name: /^Codex/ });
+    await expect.element(header).toHaveAttribute("aria-expanded", "false");
 
-    await userEvent.click(row, { position: { x: 3, y: 3 } });
+    await userEvent.click(header);
 
-    await expect.element(select).toHaveAttribute("aria-pressed", "true");
+    await expect.element(header).toHaveAttribute("aria-expanded", "true");
+    await expect.element(page.getByText("Models", { exact: true })).toBeVisible();
   });
 });
 
@@ -481,6 +481,7 @@ describe("EnvironmentProviderSettings instance removal", () => {
     };
     await setProviders([provider()]);
     await using _screen = await render(panel({ targetInstanceId: codexId }));
+    await userEvent.click(page.getByRole("button", { name: "Advanced", exact: true }).first());
     const reset = page.getByRole("button", { name: "Reset Codex provider settings to default" });
     await userEvent.click(reset);
 
@@ -513,6 +514,7 @@ describe("EnvironmentProviderSettings instance removal", () => {
     };
     await setProviders([{ ...provider(), instanceId: antigravityId, driver: antigravity }]);
     await using _screen = await render(panel({ targetInstanceId: antigravityId }));
+    await userEvent.click(page.getByRole("button", { name: "Advanced", exact: true }).first());
     await userEvent.click(page.getByRole("button", { name: /^Reset .* provider settings/ }));
 
     expect(state.confirm).toHaveBeenCalledWith(
@@ -554,6 +556,7 @@ describe("EnvironmentProviderSettings health check interval", () => {
   it("commits interval drafts on blur and Enter and allows retrying rejected edits", async () => {
     await setup();
     await using _screen = await render(panel());
+    await userEvent.click(page.getByRole("button", { name: "Advanced", exact: true }));
     const input = page.getByRole("textbox", { name: "Provider health check interval in seconds" });
 
     await userEvent.type(input, "{ArrowUp}{ArrowDown}");
@@ -613,6 +616,7 @@ describe("EnvironmentProviderSettings health check interval", () => {
   it("restores the saved interval when a cleared field loses focus", async () => {
     await setup();
     await using _screen = await render(panel());
+    await userEvent.click(page.getByRole("button", { name: "Advanced", exact: true }));
     const input = page.getByRole("textbox", { name: "Provider health check interval in seconds" });
 
     await userEvent.type(input, "{Backspace}{Backspace}{Backspace}");
