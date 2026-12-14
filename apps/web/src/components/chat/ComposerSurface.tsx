@@ -61,17 +61,23 @@ export function composerMainSurfaceClassName(className?: string) {
   );
 }
 
-/** A row under the card (environment, worktree, branch); page-coloured glass hides the timeline scrolling behind it. */
+/**
+ * A row under the card (environment, worktree, branch); page-coloured glass hides the timeline scrolling behind it.
+ * The glass sits under the card and the controls above it, so the card's shadow falls on the glass, not the controls.
+ */
 function ContextStrip({ className, ...props }: ComponentProps<"div">) {
   return (
-    <div
-      data-slot="composer-context-strip"
-      className={cn(
-        "group/composer-context surface-glass relative flex w-full items-center gap-2 overflow-x-clip px-2 pt-2 text-muted-foreground",
-        className,
-      )}
-      {...props}
-    />
+    <div className="relative">
+      <div aria-hidden className="surface-glass pointer-events-none absolute inset-0" />
+      <div
+        data-slot="composer-context-strip"
+        className={cn(
+          "group/composer-context relative z-20 flex w-full items-center gap-2 overflow-x-clip px-2 pt-2 text-muted-foreground",
+          className,
+        )}
+        {...props}
+      />
+    </div>
   );
 }
 

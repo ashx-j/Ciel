@@ -4011,7 +4011,7 @@ export default function ChatView(props: ChatViewProps) {
                         <div className="min-h-0">
                           <div
                             data-terminal-open={terminalUiState.terminalOpen ? "true" : undefined}
-                            className="relative z-0"
+                            className="relative"
                           >
                             {showComposerContextStrip && (
                               <div className="pointer-events-auto">
