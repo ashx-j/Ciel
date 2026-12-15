@@ -1,5 +1,5 @@
 import type { DesktopSshPasswordPromptRequest } from "@t3tools/contracts";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 
 import { render, stubGlobal } from "../../../test/render";
 import { SshPasswordPromptDialog, startSshPasswordPromptQueue } from "./SshPasswordPromptDialog";
@@ -7,6 +7,7 @@ import { SshPasswordPromptDialog, startSshPasswordPromptQueue } from "./SshPassw
 function stubPromptBridge() {
   const listeners: Array<(request: DesktopSshPasswordPromptRequest) => void> = [];
   const settledListeners: Array<(requestId: string) => void> = [];
+  const resolve = vi.fn().mockResolvedValue(undefined);
   const bridge = stubGlobal("desktopBridge", {
     onSshPasswordPrompt: (listener: (request: DesktopSshPasswordPromptRequest) => void) => {
       listeners.push(listener);
@@ -16,10 +17,11 @@ function stubPromptBridge() {
       settledListeners.push(listener);
       return () => settledListeners.splice(settledListeners.indexOf(listener), 1);
     },
-    resolveSshPasswordPrompt: async () => undefined,
+    resolveSshPasswordPrompt: resolve,
   });
   return {
-    prompt: (requestId: string, destination: string) => {
+    resolve,
+    prompt: (requestId: string, destination: string, canInstallAppKey = false) => {
       for (const listener of listeners) {
         listener({
           requestId,
@@ -27,6 +29,7 @@ function stubPromptBridge() {
           username: "julius",
           prompt: `julius@${destination}'s password:`,
           expiresAt: "2999-01-01T00:00:00.000Z",
+          canInstallAppKey,
         });
       }
     },
@@ -68,4 +71,44 @@ it("shows a prompt that arrived before the dialog mounted", async () => {
 
   await using screen = await render(<SshPasswordPromptDialog />);
   await expect.element(screen.getByText("SSH verification required")).toBeVisible();
+});
+
+// The dialog's backdrop covers the test page, so a pointer click never reaches the dialog.
+function press(target: { element(): Element }) {
+  const element = target.element();
+  if (element instanceof HTMLElement) element.click();
+}
+
+it("asks before it adds the app's key, and sends the choice with the answer", async () => {
+  using bridge = stubPromptBridge();
+  const stopQueue = startSshPasswordPromptQueue();
+  using _queue = { [Symbol.dispose]: stopQueue };
+  await using screen = await render(<SshPasswordPromptDialog />);
+  // The queue outlives a test, and the test above leaves its prompt in it.
+  bridge.settle("ssh-1");
+
+  // A prompt the key cannot replace, such as a verification code, offers nothing.
+  bridge.prompt("key-1", "first-host");
+  await expect.element(screen.getByText("julius@first-host")).toBeVisible();
+  await expect.element(screen.getByRole("checkbox")).not.toBeInTheDocument();
+  press(screen.getByRole("button", { name: "Continue" }));
+  await vi.waitFor(() =>
+    expect(bridge.resolve).toHaveBeenLastCalledWith("key-1", "", { installAppKey: false }),
+  );
+
+  bridge.prompt("key-2", "second-host", true);
+  await expect.element(screen.getByText("julius@second-host")).toBeVisible();
+  await expect.element(screen.getByText("Don't ask again on this machine")).toBeVisible();
+  press(screen.getByRole("button", { name: "Continue" }));
+  await vi.waitFor(() =>
+    expect(bridge.resolve).toHaveBeenLastCalledWith("key-2", "", { installAppKey: true }),
+  );
+
+  bridge.prompt("key-3", "third-host", true);
+  await expect.element(screen.getByText("julius@third-host")).toBeVisible();
+  press(screen.getByRole("checkbox"));
+  press(screen.getByRole("button", { name: "Continue" }));
+  await vi.waitFor(() =>
+    expect(bridge.resolve).toHaveBeenLastCalledWith("key-3", "", { installAppKey: false }),
+  );
 });

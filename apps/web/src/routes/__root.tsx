@@ -27,6 +27,7 @@ import { DevReplayHost } from "../components/DevReplayHost";
 import { PluginHostFollower } from "../plugins/PluginHostFollower";
 import { PluginUiProvider } from "../plugins/PluginUi";
 import { FirstRunGate } from "../components/onboarding/FirstRunGate";
+import { SshHostKeyPromptDialog } from "../components/desktop/SshHostKeyPromptDialog";
 import { SshPasswordPromptDialog } from "../components/desktop/SshPasswordPromptDialog";
 import { SnapShotCoordinator } from "../components/desktop/SnapShotCoordinator";
 import { DesktopAppActivationCoordinator } from "../components/desktop/DesktopAppActivationCoordinator";
@@ -167,6 +168,7 @@ function RootRouteBranch() {
       ) : null}
       {isElectron ? <RunningThreadKeepAlive /> : null}
       <SshPasswordPromptDialog />
+      <SshHostKeyPromptDialog />
       <SnapShotCoordinator />
       <ReopenClosedViewShortcut />
       <ConfirmDialogHost />

@@ -1579,6 +1579,7 @@
   "ba8337dca3232880": "Öppna körning",
   "30fa4a764d11ae42": "Kunde inte ladda ned {name}",
   "4952f87dc98191a7": "Bilagan är inte tillgänglig.",
+  "4ec3d67ccb8dcbb5": "automatisk lastbalansering",
   "2fd6d178493fb407": "Det gick inte att avbryta den aktuella omgången.",
   "7841f029ad83593d": "Det gick inte att lägga till i chatten",
   "86a59f2432768c7f": "Inmatningsfältet är upptaget; försök igen när det är redo.",
@@ -3333,6 +3334,7 @@
   "f59314a884aae1ff": "Standard",
   "ed3b9ada396031c5": "Normal",
   "3bd2282029241bc5": "Snabb",
+  "caaef21e8722857d": "Snabbläge",
   "9fe9687b0d482c7d": "Avbryt",
   "be5989cafc1c0759": "Avböj",
   "98392ae1bfb83082": "Tillåt alltid under den här sessionen",
@@ -3430,13 +3432,11 @@
     " för att starta"
   ],
   "99c183d2407cd36d": "Lägg till ett projekt för att starta",
-  "4ec3d67ccb8dcbb5": "automatisk lastbalansering",
   "0cdf0f772aa775d2": "Startar en tråd i {project}",
   "3231d3a36097404d": "Startar en tråd i {project} med {machine}",
   "8acc764f1993da22": "Startar en tråd i {project} på {machine}",
-  "95b02f9128e5eef9": "Maskin i rubriken för ny tråd",
-  "6a39b1d2bd3fc0f0": "Välj en ny tråds maskin i rubriken ovanför inmatningsfältet i stället för under det.",
-  "3e183b9dafb0b2ee": "beta maskin värd miljö automatisk lastbalansering ny tråd rubrik väljare",
+  "393ef80748806e56": "Klicka för att byta dator",
+  "0609476d12e645a5": "Klicka för att byta projekt",
   "613f8257a433cec4": "Media",
   "e3baa1d5c822a835": "Visa skärmbild",
   "267cc83b60e5e771": "Visa tillgänglighets-JSON",
@@ -4842,8 +4842,28 @@
   "db17fa37872a436a": "Ögonblicksbilden misslyckades",
   "e84541d1c938a462": "Inspelning {id}: {error}",
   "6b53bd2fc7aaf21e": "Försök med inspelningen igen.",
+  "aed17ea1183fca8d": "Den här begäran har gått ut. Försök ansluta igen.",
+  "91cab82f96717bea": "Om du känner till datorns fingeravtryck, kontrollera att det stämmer. Ciel kommer ihåg det och vägrar ansluta om det någonsin ändras.",
+  "ca919cf0b253d044": "Lita på den här datorn?",
+  "4968facf314d647f": [
+    "Ciel har inte anslutit till ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " tidigare. Datorn identifierar sig med det här nyckelfingeravtrycket."
+  ],
+  "b8abbab1fd431910": "Lita på och anslut",
   "ff734d1382e017f3": "SSH-verifieringsfrågan misslyckades.",
   "d2e686fdfa6ea0d5": "Den här SSH-verifieringsfrågan har gått ut. Försök ansluta igen.",
+  "3a118b6668bfecc3": "Fråga inte igen på den här datorn",
+  "cd1e507bc206cc13": "Ciel lägger till sin egen SSH-nyckel på datorn och loggar in med den framöver.",
+  "1c26f62937f27d39": "SSH-nycklar kan ersätta ett lösenord, men servern kan fortfarande kräva en verifieringskod.",
   "f76ea65218a25f9f": "SSH-verifiering krävs",
   "e3da542cf586e267": [
     "Ange lösenordet eller verifieringskoden som krävs av",
@@ -4859,7 +4879,6 @@
     },
     ". Ciel skickar ditt svar till den lokala SSH-processen och behåller det i minnet för att återanvända det för den här värden. Ciel skriver det inte till disk."
   ],
-  "1c26f62937f27d39": "SSH-nycklar kan ersätta ett lösenord, men servern kan fortfarande kräva en verifieringskod.",
   "7ac4455553fe632a": "Fortsätt",
   "7f8953447668d0be": "Vikkommandot fick timeout.",
   "650a0c4c97430f03": "Kunde inte ändra vikläge.",
@@ -5634,6 +5653,39 @@
   "9a50b20569f2c9e7": "Dina sparade inställningar kunde inte läsas in.",
   "78e6695aa09197ea": "Ciel kunde inte bekräfta den här arbetsytan.",
   "573a9e6b17f4e9e3": "Läs in igen",
+  "6dda7d41c8ce826b": "Det gick inte att lägga till den datorn.",
+  "516ee4643142eaa2": "Dator att lägga till via SSH",
+  "d917c9de1e1a00ad": "Parkopplingslänk",
+  "dc51c934660723ad": "user@host eller ett namn från din SSH-konfiguration",
+  "6627f5d804bac724": "Den här datorn",
+  "75aa16ade5095511": "Hoppa över för tillfället",
+  "4abb24d836ca2536": "Kopiera",
+  "445511757fcd365a": "Ansluter…",
+  "da9ea829d0a7e1f0": "Lägg till",
+  "768a43e55fa58bb2": "Lägg till dina andra datorer",
+  "85d42bb9a461f2d1": "Ciel kan köra agenter på dina andra datorer. Ange en som du når via SSH, så installerar Ciel sin server där och ansluter till den.",
+  "f939f269b6b99cb2": "Ciel kan köra agenter på dina andra datorer. Var och en behöver Ciels server, och ett kommando installerar den.",
+  "109e74463dc276f8": "Ansluter. Första gången installeras Ciel där, vilket kan ta en minut.",
+  "784300d9f70d761b": "Ansluter.",
+  "071174c51f84ed3e": "Kör detta i en terminal på den andra datorn",
+  "41c7b7b355577e58": "Det installerar Ciel på Linux, gör det nåbart från ditt lokala nätverk och skriver ut en parkopplingslänk.",
+  "0fa79beb905a4fdc": "Klistra in länken som skrivs ut",
+  "c8b480f14964fa73": [
+    "Finns Ciel redan på den datorn? Kör ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    " där för att få en länk."
+  ],
+  "22415f9e3364e20e": "Från din SSH-konfiguration",
+  "0ac8e20f5e85f46c": "Ingen SSH på den datorn? Använd en parkopplingslänk",
+  "ad7177c320faa811": "Använd SSH i stället",
+  "5062a410edb4f60d": "Du kan lägga till datorer senare i Inställningar.",
+  "82e3634c640ed980": "Redo",
+  "fc05a3512bf05489": "Kontrollerar…",
+  "3192bf72bf0fd252": "Konfigurera en agent",
   "da6f86321113fb7b": "Den här anslutningen kan inte importera projekt eller trådhistorik.",
   "1cdf16e5edb6bd99": "den här datorn",
   "8893cd596459e03f": "Slutför konfigurationen",
@@ -5694,8 +5746,12 @@
     },
     "."
   ],
-  "501ce2d99da8bfd1": "Konfigurera en agent för att starta.",
-  "216ab7514aea1d61": "Starta utan agent",
+  "a6d3661c2829473e": "Konfigurera en agent för att fortsätta.",
+  "213af6e148b238ba": "Fortsätt utan agent",
+  "e02767564e6fc0ae": "Lägg till ditt första projekt",
+  "2a838df74c15e6a8": "Ett projekt är en mapp som dina agenter arbetar i.",
+  "fcb059c4dd992d04": "Lägg till ett projekt",
+  "5316e49de93aa61f": "Välj en mapp, klona ett repository eller starta ett nytt",
   "f77d000c0710f066": "Aktivera",
   "4ed27bf946e504db": "Konfigurera",
   "7a26eaacff0607f7": [
@@ -5726,7 +5782,6 @@
     "-historik"
   ],
   "2eb756ce7da7d95d": "Redo",
-  "fc05a3512bf05489": "Kontrollerar…",
   "cade8b9f59f4b690": [
     "Kör",
     " ",
@@ -5776,6 +5831,22 @@
     "."
   ],
   "f5d986fad54b4670": "Lägg till i PATH",
+  "c404674ac931b4cd": "Ansluter…",
+  "4a844955db4e63af": "Logga in på den här datorn",
+  "438b17ce307c4e44": [
+    "Ange det som ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " ber om. Ciel skickar det vidare till SSH och skriver det inte till disk."
+  ],
+  "e84af159f721fc19": "Steg {number} av {total}",
   "7f5a37821edc1814": "Tillåten",
   "86a2917f997a6e61": "Tillåt",
   "40baaf84b74b6875": "Kunde inte kontrollera behörigheter. Vi försöker igen automatiskt.",
@@ -6991,7 +7062,6 @@
   "b463498eb60d012a": "Kunde inte kopiera parkopplingskoden",
   "aae314b2280acb6a": "Kopiering till urklipp är inte tillgänglig",
   "bd9006753fdddbd9": "Visar hela värdet i stället.",
-  "d917c9de1e1a00ad": "Parkopplingslänk",
   "c6c1dd8adab73cf5": "Länken skapades {time}",
   "94acd731773b99c7": "Omfång för parkopplingslänken",
   "e5b2f1800e17c1d2": "Visa länk",
@@ -7900,7 +7970,6 @@
   "2d3dc930fd1cdd55": "från {source}: {summary}",
   "911bc3bcde1aba3b": "{count, plural, one {# inkommande länk} other {# inkommande länkar}}",
   "930f9e01fc4591b4": "Av",
-  "445511757fcd365a": "Ansluter…",
   "aabd9632196ee7e5": "Återansluter…",
   "4a84ad9b7f8e4909": "Läser in länkar…",
   "9c88c8e716354091": "Länkarna kunde inte läsas in",
@@ -8232,6 +8301,8 @@
   "74569d79fb6a3c04": "Thread groups",
   "f079556d67367fe7": "Visa trådar i mappar på två rader: titeln, sedan gren, pull request och agent.",
   "ac1e5c94d1ad3c6a": "Mapprader på två rader",
+  "6a39b1d2bd3fc0f0": "Välj en ny tråds maskin i rubriken ovanför inmatningsfältet i stället för under det.",
+  "95b02f9128e5eef9": "Maskin i rubriken för ny tråd",
   "f0e853acd2006d53": "Länkade miljöer",
   "8cab37a8e86fabfb": "Kör arbetsflöden i flera steg från filer i mappen workflows i serverns Ciel-hemkatalog. Öppna dem från kommandopaletten. När det är av körs inget i mappen; körningar väntar tills det slås på igen.",
   "2dadb2359422121c": "Arbetsflöden",
@@ -8832,7 +8903,6 @@
     ", som inte finns i den här versionen. Dess konfiguration bevaras."
   ],
   "b534d4cd528ede39": "Modellinställningar och anpassade modeller sparas i den valda miljön och delas mellan anslutna enheter.",
-  "caaef21e8722857d": "Snabbläge",
   "a860db2b1bb3aa31": "Inget resonerande",
   "3b67fce5df949e14": "Ange en modell-slug.",
   "18960889a6495ebf": "Den modellen är redan inbyggd.",
@@ -11229,6 +11299,7 @@
   "405a2295152c9d77": "beta mappar projektträd klassiskt sidofält",
   "c181e55bbd0aed9f": "beta group related threads sidebar machines",
   "de42c4690914cee4": "beta enkelt sidofält mapprader flera rader gren pull request detaljer",
+  "3e183b9dafb0b2ee": "beta maskin värd miljö automatisk lastbalansering ny tråd rubrik väljare",
   "8f71bc7c325e23e3": "dölj verktygsanrop kommandon redigeringar sökningar arbetslogg aktivitet tyst chatt zen bara slutliga svar",
   "5a3af411a0d5354c": "tillgänglighet a11y skärmläsare nvda jaws voiceover orca skärmläsaren tal meddela läs upp meddelanden aktivitet steg",
   "d443390c4d2dcfd4": "tillgänglighet a11y skärmläsare nvda jaws voiceover orca skärmläsaren fönstertitel fliktitel alt tab aktivitetsfält trådstatus ordning arbetar godkännande",

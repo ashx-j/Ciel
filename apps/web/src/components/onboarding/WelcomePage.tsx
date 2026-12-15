@@ -1,4 +1,3 @@
-import { useAtomValue } from "@effect/atom-react";
 import type {
   AgentSessionProjectCandidate,
   EnvironmentId,
@@ -20,7 +19,6 @@ import {
   AuthTerminalOperateScope,
   CommandId,
   AuthOrchestrationOperateScope,
-  isManagedDriverAllowed,
   ProviderDriverKind,
   ThreadId,
 } from "@t3tools/contracts";
@@ -29,7 +27,9 @@ import * as Schema from "effect/Schema";
 import {
   CheckIcon,
   ChevronDownIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
+  FolderPlusIcon,
   MonitorIcon,
   PlusIcon,
   TerminalIcon,
@@ -38,6 +38,7 @@ import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
+import { openCommandPalette } from "../../commandPaletteBus";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
@@ -61,7 +62,6 @@ import {
   cliTerminalStep,
   codexCardProvider,
   codexNeedsSetup,
-  groupWelcomeAgents,
   isBrokenVersion,
   turnedOnInstance,
   welcomeAgentState,
@@ -76,6 +76,7 @@ import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useProjectScans } from "../../onboarding/useProjectScans";
+import { useWelcomeAgents } from "../../onboarding/useWelcomeAgents";
 import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
 import {
@@ -100,14 +101,22 @@ import { ScrollArea } from "../ui/scroll-area";
 import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { WelcomeMachinesStep } from "./WelcomeMachinesStep";
 import { WelcomeSky } from "./WelcomeSky";
+import {
+  useWelcomeSteps,
+  WelcomeStepDots,
+  WelcomeStepFooter,
+  WelcomeStepFrame,
+  WelcomeStepHeader,
+} from "./WelcomeSteps";
 import { cn } from "../../lib/utils";
 import { formatRelativeTime } from "../../timestampFormat";
 
 const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
 /**
- * First-run page for one computer: its agents and the projects found in agent history. Every
- * part is optional except one ready agent to start chatting.
+ * First-run setup in 3 pages: this computer's agents, the user's other machines, and a first
+ * project. Every part is optional except one ready agent to start chatting.
  */
 export function WelcomePage({
   environmentId,
@@ -122,6 +131,7 @@ export function WelcomePage({
     environments.find((environment) => environment.environmentId === environmentId)?.label ??
     gt("this computer");
   const agentReady = useWelcomeAgents(environmentId).readyCount > 0;
+  const steps = useWelcomeSteps();
   // `ciel` on PATH belongs to the primary computer, so only it offers it.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   const scans = useProjectScans([environmentId]);
@@ -259,74 +269,128 @@ export function WelcomePage({
       >
         <WelcomeSky
           lit={agentReady}
+          rise={steps.index}
           className="m-3 mb-0 h-[clamp(9rem,28dvh,16rem)] shrink-0 rounded-2xl min-[850px]:mr-0 min-[850px]:mb-3 min-[850px]:h-auto min-[850px]:w-[min(50%,100%-30rem)]"
         />
         <div
           className={cn(
-            "min-w-0 flex-1 min-[850px]:overflow-y-auto scrollbar-gutter-both",
+            "relative flex min-w-0 flex-1 flex-col",
             isElectron && "min-[850px]:mt-(--workspace-topbar-height)",
           )}
         >
-          <div className="mx-auto flex min-h-full w-full max-w-[31rem] flex-col justify-center px-6 py-8 sm:px-10">
-            <h1 className="text-3xl leading-tight font-semibold tracking-tighter text-foreground sm:text-4xl">
-              <T>Welcome to Ciel</T>
-            </h1>
-            <p className="mt-2.5 flex items-center gap-2 text-sm text-muted-foreground">
-              <MonitorIcon className="size-4 shrink-0" />
-              <span className="wrap-anywhere">
-                <T>
-                  Setting up{" "}
-                  <span className="font-medium text-foreground">
-                    <Var>{label}</Var>
-                  </span>
-                  .
-                </T>
-              </span>
-            </p>
-            <div className="mt-10 space-y-7">
-              <AgentsSection
-                environmentId={environmentId}
-                label={label}
-                isPrimary={isPrimary}
-                onImportSourceEnabled={() => scans[0]?.refresh()}
-              />
-              <ProjectsSection
-                scan={scans[0]}
-                projectImport={projectImport}
-                isImporting={isImporting}
-              />
-            </div>
-            <div className="mt-8 grid gap-2 [--control-radius:0.75rem] [--primary:var(--foreground)] [--primary-foreground:var(--background)]">
-              {agentReady ? null : (
-                <span className="text-center text-xs text-muted-foreground">
-                  <T>Set up one agent to start.</T>
-                </span>
-              )}
-              <Button
-                size={selected.length > 0 ? "multiline" : "xl"}
-                disabled={!agentReady || isImporting}
-                onClick={start}
-              >
-                {isImporting
-                  ? selected.length > 0
-                    ? gt("Importing…")
-                    : gt("Starting…")
-                  : newCount > 0
-                    ? gt(
-                        "{count, plural, one {Import {count} project and start} other {Import {count} projects and start}}",
-                        { count: newCount },
-                      )
-                    : selected.length > 0
-                      ? gt("Import threads and start")
-                      : gt("Start", { $context: "verb, finishes setup" })}
-              </Button>
-              {agentReady ? null : (
-                <Button variant="ghost-muted" disabled={isImporting} onClick={start}>
-                  <T>Start without an agent</T>
-                </Button>
-              )}
+          <div className="min-w-0 flex-1 min-[850px]:min-h-0 min-[850px]:overflow-x-hidden min-[850px]:overflow-y-auto scrollbar-gutter-both">
+            <div data-welcome-column className="mx-auto w-full max-w-[31rem] px-6 pb-16 sm:px-10">
+              <WelcomeStepFrame step={steps.step} phase={steps.phase} direction={steps.direction}>
+                {steps.step === "agents" ? (
+                  <>
+                    <WelcomeStepHeader title={<T>Welcome to Ciel</T>}>
+                      <span className="flex items-center gap-2">
+                        <MonitorIcon className="size-4 shrink-0" />
+                        <span className="wrap-anywhere">
+                          <T>
+                            Setting up{" "}
+                            <span className="font-medium text-foreground">
+                              <Var>{label}</Var>
+                            </span>
+                            .
+                          </T>
+                        </span>
+                      </span>
+                    </WelcomeStepHeader>
+                    <div className="mt-10">
+                      <AgentsSection
+                        environmentId={environmentId}
+                        label={label}
+                        isPrimary={isPrimary}
+                        onImportSourceEnabled={() => scans[0]?.refresh()}
+                      />
+                    </div>
+                    <WelcomeStepFooter>
+                      {agentReady ? null : (
+                        <span className="text-center text-xs text-muted-foreground">
+                          <T>Set up one agent to continue.</T>
+                        </span>
+                      )}
+                      <Button
+                        size="xl"
+                        disabled={!agentReady}
+                        onClick={() => steps.goTo("machines")}
+                      >
+                        <T>Continue</T>
+                      </Button>
+                      {agentReady ? null : (
+                        <Button variant="ghost-muted" onClick={() => steps.goTo("machines")}>
+                          <T>Continue without an agent</T>
+                        </Button>
+                      )}
+                    </WelcomeStepFooter>
+                  </>
+                ) : steps.step === "machines" ? (
+                  <WelcomeMachinesStep
+                    primaryEnvironmentId={environmentId}
+                    renderAgents={(machineId, machineLabel) => (
+                      <AgentsSection
+                        environmentId={machineId}
+                        label={machineLabel}
+                        isPrimary={false}
+                        onImportSourceEnabled={() => undefined}
+                      />
+                    )}
+                    onBack={() => steps.goTo("agents")}
+                    onContinue={() => steps.goTo("projects")}
+                  />
+                ) : (
+                  <>
+                    <WelcomeStepHeader title={<T>Add your first project</T>}>
+                      <T>A project is a folder your agents work in.</T>
+                    </WelcomeStepHeader>
+                    <div className="mt-8">
+                      <ProjectsSection
+                        scan={scans[0]}
+                        projectImport={projectImport}
+                        isImporting={isImporting}
+                      />
+                      <AddProjectRow disabled={isImporting} />
+                    </div>
+                    <WelcomeStepFooter>
+                      <Button
+                        size={selected.length > 0 ? "multiline" : "xl"}
+                        disabled={isImporting}
+                        onClick={start}
+                      >
+                        {isImporting
+                          ? selected.length > 0
+                            ? gt("Importing…")
+                            : gt("Starting…")
+                          : newCount > 0
+                            ? gt(
+                                "{count, plural, one {Import {count} project and start} other {Import {count} projects and start}}",
+                                { count: newCount },
+                              )
+                            : selected.length > 0
+                              ? gt("Import threads and start")
+                              : gt("Start", { $context: "verb, finishes setup" })}
+                      </Button>
+                      <div className="flex">
+                        <Button
+                          variant="ghost-muted"
+                          disabled={isImporting}
+                          onClick={() => steps.goTo("machines")}
+                        >
+                          <ChevronLeftIcon />
+                          <T>Back</T>
+                        </Button>
+                      </div>
+                    </WelcomeStepFooter>
+                  </>
+                )}
+              </WelcomeStepFrame>
             </div>
           </div>
+          <WelcomeStepDots
+            index={steps.index}
+            className="pointer-events-none absolute inset-x-0 bottom-6 justify-center"
+          />
         </div>
       </div>
     </SidebarInset>
@@ -337,14 +401,42 @@ function WelcomeSection({
   title,
   children,
 }: {
-  readonly title: string;
+  // Left out on a page whose heading already names the section.
+  readonly title?: string;
   readonly children: ReactNode;
 }) {
   return (
     <section className="min-w-0">
-      <h2 className="mb-2 text-sm font-semibold tracking-tight text-foreground">{title}</h2>
+      {title ? (
+        <h2 className="mb-2 text-sm font-semibold tracking-tight text-foreground">{title}</h2>
+      ) : null}
       <div className="min-w-0">{children}</div>
     </section>
+  );
+}
+
+// Opens the app's own add-project flow, which picks the machine and the folder.
+function AddProjectRow({ disabled }: { readonly disabled: boolean }) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={() => openCommandPalette({ open: "add-project" })}
+      className="group -mx-2 flex min-h-13 w-[calc(100%+1rem)] items-center gap-3 rounded-lg px-2 text-left outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-60"
+    >
+      <RowIcon>
+        <FolderPlusIcon className="size-4.5 text-muted-foreground group-hover:text-foreground" />
+      </RowIcon>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-medium text-foreground">
+          <T>Add a project</T>
+        </span>
+        <span className="block text-xs text-muted-foreground">
+          <T>Pick a folder, clone a repository, or start a new one</T>
+        </span>
+      </span>
+      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+    </button>
   );
 }
 
@@ -365,20 +457,6 @@ interface AgentTerminalSession {
   readonly cwd: string;
   readonly command: string;
   readonly keybindings: ServerConfig["keybindings"];
-}
-
-// Shared by the page (to enable Start) and the agents section, so both agree on what is ready.
-function useWelcomeAgents(environmentId: EnvironmentId) {
-  const providers = useAtomValue(serverEnvironment.providersValueAtom(environmentId));
-  const serverConfig = useAtomValue(serverEnvironment.configValueAtom(environmentId));
-  const managedPolicy = serverConfig?.managedPolicy;
-  return {
-    providers,
-    serverConfig,
-    ...groupWelcomeAgents(providers, serverConfig?.settings, agentName, (provider) =>
-      isManagedDriverAllowed(managedPolicy, provider.driver),
-    ),
-  };
 }
 
 const isImportSource = Schema.is(AgentSessionSource);
@@ -722,7 +800,7 @@ function ProjectsSection({
   if (scan === undefined) return null;
   if (scan.isPending && candidates.length === 0) {
     return (
-      <WelcomeSection title={gt("Projects")}>
+      <WelcomeSection>
         <p className="py-2.5 text-sm text-muted-foreground">
           <T>
             Looking for projects in your <Var>{importSourcesLabel}</Var> history…
@@ -738,7 +816,7 @@ function ProjectsSection({
   );
   if (scan.error !== null && candidates.length === 0) {
     return (
-      <WelcomeSection title={gt("Projects")}>
+      <WelcomeSection>
         <div
           role="alert"
           className="flex min-h-10 items-center justify-between gap-3 text-sm text-muted-foreground"
@@ -762,7 +840,7 @@ function ProjectsSection({
     selected.length < candidates.length &&
     !(selected.length === defaultKeys.length && defaultKeys.every((key) => selectedKeys.has(key)));
   return (
-    <WelcomeSection title={gt("Projects")}>
+    <WelcomeSection>
       <div className="flex min-h-10 items-center gap-3 py-1">
         <label className="flex min-w-0 flex-1 items-center gap-3">
           <RowIcon>

@@ -1579,6 +1579,7 @@
   "ba8337dca3232880": "Abrir execução",
   "30fa4a764d11ae42": "Não foi possível baixar {name}",
   "4952f87dc98191a7": "O anexo não está disponível.",
+  "4ec3d67ccb8dcbb5": "balanceamento automático",
   "2fd6d178493fb407": "Falha ao interromper o turno atual.",
   "7841f029ad83593d": "Não foi possível adicionar ao chat",
   "86a59f2432768c7f": "O editor de mensagens está ocupado; tente novamente quando estiver pronto.",
@@ -3333,6 +3334,7 @@
   "f59314a884aae1ff": "Padrão",
   "ed3b9ada396031c5": "Normal",
   "3bd2282029241bc5": "Rápido",
+  "caaef21e8722857d": "Modo rápido",
   "9fe9687b0d482c7d": "Cancelar",
   "be5989cafc1c0759": "Recusar",
   "98392ae1bfb83082": "Sempre permitir nesta sessão",
@@ -3430,13 +3432,11 @@
     " para começar"
   ],
   "99c183d2407cd36d": "Adicione um projeto para começar",
-  "4ec3d67ccb8dcbb5": "balanceamento automático",
   "0cdf0f772aa775d2": "Iniciando uma conversa em {project}",
   "3231d3a36097404d": "Iniciando uma conversa em {project} com {machine}",
   "8acc764f1993da22": "Iniciando uma conversa em {project} em {machine}",
-  "95b02f9128e5eef9": "Máquina no título da nova conversa",
-  "6a39b1d2bd3fc0f0": "Escolha a máquina de uma nova conversa no título acima do editor, em vez de abaixo dele.",
-  "3e183b9dafb0b2ee": "beta máquina host ambiente balanceamento automático nova conversa título seletor",
+  "393ef80748806e56": "Clique para trocar de máquina",
+  "0609476d12e645a5": "Clique para trocar de projeto",
   "613f8257a433cec4": "Mídia",
   "e3baa1d5c822a835": "Mostrar captura de tela",
   "267cc83b60e5e771": "Mostrar JSON de acessibilidade",
@@ -4841,8 +4841,28 @@
   "db17fa37872a436a": "Falha no snapshot",
   "e84541d1c938a462": "Captura {id}: {error}",
   "6b53bd2fc7aaf21e": "Tente a captura novamente.",
+  "aed17ea1183fca8d": "Esta solicitação expirou. Tente conectar novamente.",
+  "91cab82f96717bea": "Se você conhece a impressão digital da máquina, verifique se ela corresponde. O Ciel a memoriza e se recusa a conectar se ela mudar.",
+  "ca919cf0b253d044": "Confiar nesta máquina?",
+  "4968facf314d647f": [
+    "O Ciel nunca se conectou a ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    ". A máquina se identifica com esta impressão digital de chave."
+  ],
+  "b8abbab1fd431910": "Confiar e conectar",
   "ff734d1382e017f3": "Falha no pedido de verificação SSH.",
   "d2e686fdfa6ea0d5": "Este pedido de verificação SSH expirou. Tente conectar novamente.",
+  "3a118b6668bfecc3": "Não perguntar novamente nesta máquina",
+  "cd1e507bc206cc13": "O Ciel adiciona sua própria chave SSH à máquina e passa a entrar com ela.",
+  "1c26f62937f27d39": "Chaves SSH podem substituir uma senha, mas seu servidor ainda pode exigir um código de verificação.",
   "f76ea65218a25f9f": "Verificação SSH necessária",
   "e3da542cf586e267": [
     "Informe a senha ou o código de verificação exigido por",
@@ -4858,7 +4878,6 @@
     },
     ". O Ciel repassa sua resposta ao processo SSH local e a mantém na memória para reutilizar com este host. O Ciel não a grava no disco."
   ],
-  "1c26f62937f27d39": "Chaves SSH podem substituir uma senha, mas seu servidor ainda pode exigir um código de verificação.",
   "7ac4455553fe632a": "Continuar",
   "7f8953447668d0be": "O comando de dobrar atingiu o tempo limite.",
   "650a0c4c97430f03": "Não foi possível mudar a posição da dobra.",
@@ -5633,6 +5652,39 @@
   "9a50b20569f2c9e7": "Não foi possível carregar suas configurações salvas.",
   "78e6695aa09197ea": "O Ciel não conseguiu confirmar este workspace.",
   "573a9e6b17f4e9e3": "Recarregar",
+  "6dda7d41c8ce826b": "Não foi possível adicionar essa máquina.",
+  "516ee4643142eaa2": "Máquina a adicionar por SSH",
+  "d917c9de1e1a00ad": "Link de pareamento",
+  "dc51c934660723ad": "user@host ou um nome da sua configuração SSH",
+  "6627f5d804bac724": "Este computador",
+  "75aa16ade5095511": "Pular por enquanto",
+  "4abb24d836ca2536": "Copiar",
+  "445511757fcd365a": "Conectando…",
+  "da9ea829d0a7e1f0": "Adicionar",
+  "768a43e55fa58bb2": "Adicione suas outras máquinas",
+  "85d42bb9a461f2d1": "O Ciel pode executar agentes nas suas outras máquinas. Informe uma que você acessa por SSH, e o Ciel instala o servidor dele lá e se conecta a ela.",
+  "f939f269b6b99cb2": "O Ciel pode executar agentes nas suas outras máquinas. Cada uma precisa do servidor do Ciel, e um único comando o instala.",
+  "109e74463dc276f8": "Conectando. Na primeira vez, o Ciel se instala lá, o que pode levar um minuto.",
+  "784300d9f70d761b": "Conectando.",
+  "071174c51f84ed3e": "Execute isto em um terminal na outra máquina",
+  "41c7b7b355577e58": "Ele instala o Ciel no Linux, permite que sua rede local o acesse e mostra um link de pareamento.",
+  "0fa79beb905a4fdc": "Cole o link que ele mostra",
+  "c8b480f14964fa73": [
+    "O Ciel já está nessa máquina? Execute ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    " lá para obter um link."
+  ],
+  "22415f9e3364e20e": "Da sua configuração SSH",
+  "0ac8e20f5e85f46c": "Sem SSH nessa máquina? Use um link de pareamento",
+  "ad7177c320faa811": "Usar SSH",
+  "5062a410edb4f60d": "Você pode adicionar máquinas depois em Configurações.",
+  "82e3634c640ed980": "Pronta",
+  "fc05a3512bf05489": "Verificando…",
+  "3192bf72bf0fd252": "Configurar um agente",
   "da6f86321113fb7b": "Esta conexão não pode importar projetos nem histórico de threads.",
   "1cdf16e5edb6bd99": "este computador",
   "8893cd596459e03f": "Concluindo a configuração",
@@ -5693,8 +5745,12 @@
     },
     "."
   ],
-  "501ce2d99da8bfd1": "Configure um agente para começar.",
-  "216ab7514aea1d61": "Começar sem agente",
+  "a6d3661c2829473e": "Configure um agente para continuar.",
+  "213af6e148b238ba": "Continuar sem agente",
+  "e02767564e6fc0ae": "Adicione seu primeiro projeto",
+  "2a838df74c15e6a8": "Um projeto é uma pasta em que seus agentes trabalham.",
+  "fcb059c4dd992d04": "Adicionar um projeto",
+  "5316e49de93aa61f": "Escolha uma pasta, clone um repositório ou comece um novo",
   "f77d000c0710f066": "Ativar",
   "4ed27bf946e504db": "Configurar",
   "7a26eaacff0607f7": [
@@ -5724,7 +5780,6 @@
     }
   ],
   "2eb756ce7da7d95d": "Pronto",
-  "fc05a3512bf05489": "Verificando…",
   "cade8b9f59f4b690": [
     "Execute",
     " ",
@@ -5774,6 +5829,22 @@
     "."
   ],
   "f5d986fad54b4670": "Adicionar ao PATH",
+  "c404674ac931b4cd": "Conectando…",
+  "4a844955db4e63af": "Entre nesta máquina",
+  "438b17ce307c4e44": [
+    "Digite o que ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " pede. O Ciel repassa ao SSH e não grava em disco."
+  ],
+  "e84af159f721fc19": "Etapa {number} de {total}",
   "7f5a37821edc1814": "Permitido",
   "86a2917f997a6e61": "Permitir",
   "40baaf84b74b6875": "Não foi possível verificar as permissões. Vamos tentar novamente automaticamente.",
@@ -6985,7 +7056,6 @@
   "b463498eb60d012a": "Não foi possível copiar o código de pareamento",
   "aae314b2280acb6a": "Cópia para a área de transferência indisponível",
   "bd9006753fdddbd9": "Mostrando o valor completo.",
-  "d917c9de1e1a00ad": "Link de pareamento",
   "c6c1dd8adab73cf5": "Link criado às {time}",
   "94acd731773b99c7": "Escopos do link de pareamento",
   "e5b2f1800e17c1d2": "Mostrar link",
@@ -7892,7 +7962,6 @@
   "2d3dc930fd1cdd55": "de {source}: {summary}",
   "911bc3bcde1aba3b": "{count, plural, one {# vínculo de entrada} other {# vínculos de entrada}}",
   "930f9e01fc4591b4": "Desligado",
-  "445511757fcd365a": "Conectando…",
   "aabd9632196ee7e5": "Reconectando…",
   "4a84ad9b7f8e4909": "Carregando vínculos…",
   "9c88c8e716354091": "Não foi possível carregar os vínculos",
@@ -8224,6 +8293,8 @@
   "74569d79fb6a3c04": "Thread groups",
   "f079556d67367fe7": "Mostra as threads das pastas em duas linhas: o título e, abaixo, o branch, o pull request e o agente.",
   "ac1e5c94d1ad3c6a": "Linhas de pasta em duas linhas",
+  "6a39b1d2bd3fc0f0": "Escolha a máquina de uma nova conversa no título acima do editor, em vez de abaixo dele.",
+  "95b02f9128e5eef9": "Máquina no título da nova conversa",
   "f0e853acd2006d53": "Ambientes vinculados",
   "8cab37a8e86fabfb": "Execute workflows de várias etapas a partir de arquivos na pasta workflows da pasta Ciel deste servidor. Abra-os pela paleta de comandos. Enquanto estiver desativado, nada dessa pasta é executado; as execuções aguardam até que seja ativado novamente.",
   "2dadb2359422121c": "Workflows",
@@ -8826,7 +8897,6 @@
     ", que não está disponível nesta build. A configuração dela é preservada."
   ],
   "b534d4cd528ede39": "As preferências de modelo e os modelos personalizados são salvos no ambiente selecionado e compartilhados entre os dispositivos conectados.",
-  "caaef21e8722857d": "Modo rápido",
   "a860db2b1bb3aa31": "Sem raciocínio",
   "3b67fce5df949e14": "Informe o slug de um modelo.",
   "18960889a6495ebf": "Esse modelo já é integrado.",
@@ -11221,6 +11291,7 @@
   "405a2295152c9d77": "beta pastas projeto árvore barra lateral clássica",
   "c181e55bbd0aed9f": "beta group related threads sidebar machines",
   "de42c4690914cee4": "beta barra lateral sem graça pasta linhas várias linhas branch pull request detalhes",
+  "3e183b9dafb0b2ee": "beta máquina host ambiente balanceamento automático nova conversa título seletor",
   "8f71bc7c325e23e3": "ocultar chamadas de ferramentas comandos edições pesquisas registro de trabalho atividade chat silencioso zen só respostas finais",
   "5a3af411a0d5354c": "acessibilidade a11y leitor de tela nvda jaws voiceover orca narrador fala anunciar ler em voz alta mensagens atividade etapas",
   "d443390c4d2dcfd4": "acessibilidade a11y leitor de tela nvda jaws voiceover orca narrador título da janela título da aba alt tab barra de tarefas status da thread ordem trabalhando aprovação",

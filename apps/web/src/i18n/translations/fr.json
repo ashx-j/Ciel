@@ -1579,6 +1579,7 @@
   "ba8337dca3232880": "Ouvrir l’exécution",
   "30fa4a764d11ae42": "Impossible de télécharger {name}",
   "4952f87dc98191a7": "La pièce jointe est indisponible.",
+  "4ec3d67ccb8dcbb5": "équilibrage automatique",
   "2fd6d178493fb407": "Échec de l’interruption du tour en cours.",
   "7841f029ad83593d": "Impossible d’ajouter à la discussion",
   "86a59f2432768c7f": "La zone de saisie est occupée ; réessayez quand elle sera prête.",
@@ -3333,6 +3334,7 @@
   "f59314a884aae1ff": "Par défaut",
   "ed3b9ada396031c5": "Normale",
   "3bd2282029241bc5": "Rapide",
+  "caaef21e8722857d": "Mode rapide",
   "9fe9687b0d482c7d": "Annuler",
   "be5989cafc1c0759": "Refuser",
   "98392ae1bfb83082": "Toujours autoriser pour cette session",
@@ -3430,13 +3432,11 @@
     " pour commencer"
   ],
   "99c183d2407cd36d": "Ajoutez un projet pour commencer",
-  "4ec3d67ccb8dcbb5": "équilibrage automatique",
   "0cdf0f772aa775d2": "Démarrer un fil dans {project}",
   "3231d3a36097404d": "Démarrer un fil dans {project} avec {machine}",
   "8acc764f1993da22": "Démarrer un fil dans {project} sur {machine}",
-  "95b02f9128e5eef9": "Machine dans le titre du nouveau fil",
-  "6a39b1d2bd3fc0f0": "Choisir la machine d'un nouveau fil dans le titre au-dessus de la zone de saisie plutôt qu'en dessous.",
-  "3e183b9dafb0b2ee": "bêta machine hôte environnement équilibrage automatique nouveau fil titre sélecteur",
+  "393ef80748806e56": "Cliquez pour changer de machine",
+  "0609476d12e645a5": "Cliquez pour changer de projet",
   "613f8257a433cec4": "Médias",
   "e3baa1d5c822a835": "Afficher la capture d’écran",
   "267cc83b60e5e771": "Afficher le JSON d’accessibilité",
@@ -4842,8 +4842,28 @@
   "db17fa37872a436a": "Échec de l’instantané",
   "e84541d1c938a462": "Capture {id} : {error}",
   "6b53bd2fc7aaf21e": "Relancez la capture.",
+  "aed17ea1183fca8d": "Cette demande a expiré. Réessayez de vous connecter.",
+  "91cab82f96717bea": "Si vous connaissez l’empreinte de la machine, vérifiez qu’elle correspond. Ciel la mémorise et refuse de se connecter si elle change un jour.",
+  "ca919cf0b253d044": "Faire confiance à cette machine ?",
+  "4968facf314d647f": [
+    "Ciel ne s’est encore jamais connecté à ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    ". La machine s’identifie avec cette empreinte de clé."
+  ],
+  "b8abbab1fd431910": "Faire confiance et se connecter",
   "ff734d1382e017f3": "Échec de la demande de vérification SSH.",
   "d2e686fdfa6ea0d5": "Cette demande de vérification SSH a expiré. Essayez de vous reconnecter.",
+  "3a118b6668bfecc3": "Ne plus demander sur cette machine",
+  "cd1e507bc206cc13": "Ciel ajoute sa propre clé SSH à la machine et s’en sert désormais pour se connecter.",
+  "1c26f62937f27d39": "Des clés SSH peuvent remplacer un mot de passe, mais votre serveur peut toujours exiger un code de vérification.",
   "f76ea65218a25f9f": "Vérification SSH requise",
   "e3da542cf586e267": [
     "Saisissez le mot de passe ou le code de vérification demandé par",
@@ -4859,7 +4879,6 @@
     },
     ". Ciel transmet votre réponse au processus SSH local et la garde en mémoire pour la réutiliser avec cet hôte. Ciel ne l’écrit pas sur le disque."
   ],
-  "1c26f62937f27d39": "Des clés SSH peuvent remplacer un mot de passe, mais votre serveur peut toujours exiger un code de vérification.",
   "7ac4455553fe632a": "Continuer",
   "7f8953447668d0be": "Délai dépassé pour la commande de pliage.",
   "650a0c4c97430f03": "Impossible de changer la position de pliage.",
@@ -5634,6 +5653,39 @@
   "9a50b20569f2c9e7": "Impossible de charger vos paramètres enregistrés.",
   "78e6695aa09197ea": "Ciel n’a pas pu confirmer cet espace de travail.",
   "573a9e6b17f4e9e3": "Recharger",
+  "6dda7d41c8ce826b": "Impossible d’ajouter cette machine.",
+  "516ee4643142eaa2": "Machine à ajouter via SSH",
+  "d917c9de1e1a00ad": "Lien d’appairage",
+  "dc51c934660723ad": "user@host, ou un nom de votre configuration SSH",
+  "6627f5d804bac724": "Cet ordinateur",
+  "75aa16ade5095511": "Ignorer pour l’instant",
+  "4abb24d836ca2536": "Copier",
+  "445511757fcd365a": "Connexion…",
+  "da9ea829d0a7e1f0": "Ajouter",
+  "768a43e55fa58bb2": "Ajoutez vos autres machines",
+  "85d42bb9a461f2d1": "Ciel peut exécuter des agents sur vos autres machines. Indiquez-en une que vous joignez via SSH, et Ciel y installe son serveur et s’y connecte.",
+  "f939f269b6b99cb2": "Ciel peut exécuter des agents sur vos autres machines. Chacune a besoin du serveur de Ciel, et une seule commande l’installe.",
+  "109e74463dc276f8": "Connexion. La première fois, Ciel s’y installe, ce qui peut prendre une minute.",
+  "784300d9f70d761b": "Connexion.",
+  "071174c51f84ed3e": "Exécutez ceci dans un terminal sur l’autre machine",
+  "41c7b7b355577e58": "Elle installe Ciel sous Linux, le rend accessible depuis votre réseau local et affiche un lien d’appairage.",
+  "0fa79beb905a4fdc": "Collez le lien qu’elle affiche",
+  "c8b480f14964fa73": [
+    "Ciel est déjà sur cette machine ? Exécutez-y ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    " pour obtenir un lien."
+  ],
+  "22415f9e3364e20e": "Depuis votre configuration SSH",
+  "0ac8e20f5e85f46c": "Pas de SSH sur cette machine ? Utilisez un lien d’appairage",
+  "ad7177c320faa811": "Utiliser SSH à la place",
+  "5062a410edb4f60d": "Vous pourrez ajouter des machines plus tard dans les Paramètres.",
+  "82e3634c640ed980": "Prête",
+  "fc05a3512bf05489": "Vérification…",
+  "3192bf72bf0fd252": "Configurer un agent",
   "da6f86321113fb7b": "Cette connexion ne peut pas importer de projets ni d’historique de fils.",
   "1cdf16e5edb6bd99": "cet ordinateur",
   "8893cd596459e03f": "Finalisation de la configuration",
@@ -5694,8 +5746,12 @@
     },
     "."
   ],
-  "501ce2d99da8bfd1": "Configurez un agent pour commencer.",
-  "216ab7514aea1d61": "Commencer sans agent",
+  "a6d3661c2829473e": "Configurez un agent pour continuer.",
+  "213af6e148b238ba": "Continuer sans agent",
+  "e02767564e6fc0ae": "Ajoutez votre premier projet",
+  "2a838df74c15e6a8": "Un projet est un dossier dans lequel vos agents travaillent.",
+  "fcb059c4dd992d04": "Ajouter un projet",
+  "5316e49de93aa61f": "Choisissez un dossier, clonez un dépôt ou commencez-en un nouveau",
   "f77d000c0710f066": "Activer",
   "4ed27bf946e504db": "Configurer",
   "7a26eaacff0607f7": [
@@ -5725,7 +5781,6 @@
     }
   ],
   "2eb756ce7da7d95d": "Prêt",
-  "fc05a3512bf05489": "Vérification…",
   "cade8b9f59f4b690": [
     "Exécutez",
     " ",
@@ -5775,6 +5830,22 @@
     "."
   ],
   "f5d986fad54b4670": "Ajouter au PATH",
+  "c404674ac931b4cd": "Connexion…",
+  "4a844955db4e63af": "Connectez-vous à cette machine",
+  "438b17ce307c4e44": [
+    "Saisissez ce que ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " demande. Ciel le transmet à SSH et ne l’écrit pas sur le disque."
+  ],
+  "e84af159f721fc19": "Étape {number} sur {total}",
   "7f5a37821edc1814": "Autorisé",
   "86a2917f997a6e61": "Autoriser",
   "40baaf84b74b6875": "Impossible de vérifier les autorisations. Nous réessaierons automatiquement.",
@@ -6986,7 +7057,6 @@
   "b463498eb60d012a": "Impossible de copier le code d’appairage",
   "aae314b2280acb6a": "Copie dans le presse-papiers indisponible",
   "bd9006753fdddbd9": "Affichage de la valeur complète à la place.",
-  "d917c9de1e1a00ad": "Lien d’appairage",
   "c6c1dd8adab73cf5": "Lien créé à {time}",
   "94acd731773b99c7": "Portées du lien d’appairage",
   "e5b2f1800e17c1d2": "Afficher le lien",
@@ -7893,7 +7963,6 @@
   "2d3dc930fd1cdd55": "depuis {source} : {summary}",
   "911bc3bcde1aba3b": "{count, plural, one {# association entrante} other {# associations entrantes}}",
   "930f9e01fc4591b4": "Éteint",
-  "445511757fcd365a": "Connexion…",
   "aabd9632196ee7e5": "Reconnexion…",
   "4a84ad9b7f8e4909": "Chargement des associations…",
   "9c88c8e716354091": "Impossible de charger les associations",
@@ -8225,6 +8294,8 @@
   "74569d79fb6a3c04": "Thread groups",
   "f079556d67367fe7": "Affiche les fils des dossiers sur deux lignes : le titre, puis la branche, la pull request et l’agent.",
   "ac1e5c94d1ad3c6a": "Lignes de dossier sur deux lignes",
+  "6a39b1d2bd3fc0f0": "Choisir la machine d'un nouveau fil dans le titre au-dessus de la zone de saisie plutôt qu'en dessous.",
+  "95b02f9128e5eef9": "Machine dans le titre du nouveau fil",
   "f0e853acd2006d53": "Environnements associés",
   "8cab37a8e86fabfb": "Exécutez des workflows en plusieurs étapes à partir des fichiers du dossier workflows du répertoire Ciel de ce serveur. Ouvrez-les depuis la palette de commandes. Tant que c'est désactivé, rien dans ce dossier ne s'exécute ; les exécutions attendent sa réactivation.",
   "2dadb2359422121c": "Workflows",
@@ -8826,7 +8897,6 @@
     ", qui n’est pas disponible dans cette version. Sa configuration est conservée."
   ],
   "b534d4cd528ede39": "Les préférences de modèle et les modèles personnalisés sont enregistrés dans l’environnement sélectionné et partagés entre les appareils connectés.",
-  "caaef21e8722857d": "Mode rapide",
   "a860db2b1bb3aa31": "Sans raisonnement",
   "3b67fce5df949e14": "Saisissez un slug de modèle.",
   "18960889a6495ebf": "Ce modèle est déjà intégré.",
@@ -11221,6 +11291,7 @@
   "405a2295152c9d77": "bêta dossiers arborescence de projets barre latérale classique",
   "c181e55bbd0aed9f": "beta group related threads sidebar machines",
   "de42c4690914cee4": "bêta barre latérale classique lignes de dossier multiligne branche détails pull request",
+  "3e183b9dafb0b2ee": "bêta machine hôte environnement équilibrage automatique nouveau fil titre sélecteur",
   "8f71bc7c325e23e3": "masquer appels d’outils commandes modifications recherches journal de travail activité discussion silencieuse zen réponses finales uniquement",
   "5a3af411a0d5354c": "accessibilité a11y lecteur d’écran nvda jaws voiceover orca narrateur synthèse vocale annoncer lire à voix haute messages activité étapes",
   "d443390c4d2dcfd4": "accessibilité a11y lecteur d’écran nvda jaws voiceover orca narrateur titre de fenêtre titre d’onglet alt tab barre des tâches statut du fil ordre en cours approbation",
