@@ -303,6 +303,7 @@ import {
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
 import { DraftHeroHeadline } from "./chat/DraftHeroHeadline";
+import { DraftHeroMachinePicker } from "./chat/DraftHeroMachinePicker";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "./chat/ExpandedImageDialog";
 import {
   BranchRestoreConfirmHost,
@@ -1750,6 +1751,9 @@ export default function ChatView(props: ChatViewProps) {
     backgroundSubmissionPending,
     hasWorktreeSetupCard: worktreeSetup !== null,
   });
+  const machineInNewThreadHeading = useClientSettings(
+    (settings) => settings.machineInNewThreadHeading,
+  );
   const {
     transitionGroupRef: draftHeroTransitionGroupRef,
     composerAnchorRef: draftHeroComposerAnchorRef,
@@ -1988,6 +1992,22 @@ export default function ChatView(props: ChatViewProps) {
     projectGroupingSettings,
     sendInFlightRef,
   });
+  const onAutoEnvironment =
+    draftId &&
+    !envLocked &&
+    canAutoBalanceEnvironments &&
+    loadBalancingSettings.loadBalancingEnabled
+      ? onAutoEnvironmentStable
+      : undefined;
+  const headingMachineName = autoEnvironmentLabel
+    ? gt("auto balance")
+    : (activeEnvironmentOption?.label ?? null);
+  const machineInHeading =
+    machineInNewThreadHeading &&
+    isDraftHeroState &&
+    !activeProjectIsScratch &&
+    showComposerEnvironmentIndicator &&
+    headingMachineName !== null;
 
   const { focusComposer: focusComposerStable, scheduleComposerFocus: scheduleComposerFocusStable } =
     useComposerFocus(composerRef);
@@ -3803,6 +3823,28 @@ export default function ChatView(props: ChatViewProps) {
                           draftId={draftId}
                           activeProjectRef={activeProjectRef}
                           activeProjectTitle={activeProject?.title ?? null}
+                          machine={
+                            machineInHeading && activeProject && activeThread && headingMachineName
+                              ? {
+                                  name: headingMachineName,
+                                  balanced: autoEnvironmentLabel !== undefined,
+                                  picker: (
+                                    <DraftHeroMachinePicker
+                                      project={activeProject}
+                                      headingLabel={headingMachineName}
+                                      autoEnvironmentLabel={autoEnvironmentLabel}
+                                      onAutoEnvironment={onAutoEnvironment}
+                                      envLocked={envLocked}
+                                      environmentId={activeThread.environmentId}
+                                      availableEnvironments={logicalProjectEnvironments}
+                                      {...(canChangeEnvironment
+                                        ? { onEnvironmentChange: onEnvironmentChangeStable }
+                                        : {})}
+                                    />
+                                  ),
+                                }
+                              : undefined
+                          }
                         />
                       </div>
                     </div>
@@ -4052,14 +4094,8 @@ export default function ChatView(props: ChatViewProps) {
                                     ? { onEnvironmentChange: onEnvironmentChangeStable }
                                     : {})}
                                   autoEnvironmentLabel={autoEnvironmentLabel}
-                                  onAutoEnvironment={
-                                    draftId &&
-                                    !envLocked &&
-                                    canAutoBalanceEnvironments &&
-                                    loadBalancingSettings.loadBalancingEnabled
-                                      ? onAutoEnvironmentStable
-                                      : undefined
-                                  }
+                                  onAutoEnvironment={onAutoEnvironment}
+                                  machineInHeading={machineInHeading}
                                   availableEnvironments={logicalProjectEnvironments}
                                   {...(isServerThread
                                     ? {}
@@ -4154,14 +4190,7 @@ export default function ChatView(props: ChatViewProps) {
                   envLocked={envLocked}
                   availableEnvironments={logicalProjectEnvironments}
                   autoEnvironmentLabel={autoEnvironmentLabel}
-                  onAutoEnvironment={
-                    draftId &&
-                    !envLocked &&
-                    canAutoBalanceEnvironments &&
-                    loadBalancingSettings.loadBalancingEnabled
-                      ? onAutoEnvironmentStable
-                      : undefined
-                  }
+                  onAutoEnvironment={onAutoEnvironment}
                   {...(canChangeEnvironment
                     ? { onEnvironmentChange: onEnvironmentChangeStable }
                     : {})}

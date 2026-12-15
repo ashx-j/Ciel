@@ -45,7 +45,7 @@ import {
 import { Tooltip, TooltipPopup, TooltipScrollDismissArea, TooltipTrigger } from "../ui/tooltip";
 import { InlineButton } from "../ui/button";
 import { DraftProjectName } from "./DraftProjectName";
-import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
+import { type DraftHeroMachine, DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
 
 const ADD_PROJECT_VALUE = "add-project";
 
@@ -58,12 +58,15 @@ interface DraftHeroHeadlineProps {
   readonly draftId: DraftId | null;
   readonly activeProjectRef: ScopedProjectRef | null;
   readonly activeProjectTitle: string | null;
+  /** Names the machine in the heading, with its picker, when the Labs setting moves it there. */
+  readonly machine?: DraftHeroMachine | undefined;
 }
 
 export function DraftHeroHeadline({
   draftId,
   activeProjectRef,
   activeProjectTitle,
+  machine,
 }: DraftHeroHeadlineProps) {
   const gt = useGT();
   const projects = useProjects();
@@ -346,7 +349,10 @@ export function DraftHeroHeadline({
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
       {hasResolvedProject && !isScratchDraft ? (
-        <DraftHeroProjectHeading projectName={activeProjectTitle ?? gt("Choose a project")}>
+        <DraftHeroProjectHeading
+          projectName={activeProjectTitle ?? gt("Choose a project")}
+          machine={machine}
+        >
           {projectSelector}
         </DraftHeroProjectHeading>
       ) : (
