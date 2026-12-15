@@ -74,13 +74,13 @@ const without =
 
 // Solid silhouettes, in grid squares. The dither below breaks up their lower left like the sun's.
 const SILHOUETTES: Record<Exclude<SkyShape, "sun">, Inside> = {
-  laptop: any(rect(7, 7, 39, 31, 2.5), rect(1, 33, 45, 39, 2.5)),
-  desktop: any(rect(5, 5, 41, 29, 2.5), rect(20, 29, 26, 35), rect(11, 35, 35, 40, 1.5)),
+  laptop: any(rect(8, 8, 38, 29, 2.5), rect(3, 31, 43, 36, 2.5)),
+  desktop: any(rect(6, 7, 40, 28, 2.5), rect(20, 28, 26, 33), rect(13, 33, 33, 37, 1.5)),
   server: without(
-    any(rect(4, 4, 42, 15, 2), rect(4, 17, 42, 28, 2), rect(4, 30, 42, 41, 2)),
-    circle(35.5, 9.5, 1.6),
-    circle(35.5, 22.5, 1.6),
-    circle(35.5, 35.5, 1.6),
+    any(rect(6, 8, 40, 16, 2), rect(6, 18, 40, 26, 2), rect(6, 28, 40, 36, 2)),
+    circle(34.5, 12, 1.6),
+    circle(34.5, 22, 1.6),
+    circle(34.5, 32, 1.6),
   ),
   cloud: any(rect(1, 19, 44, 35, 8), circle(13, 19, 6), circle(27, 19, 10)),
   // A tab with a slanted side on the back of the folder, and a gap where its front begins.

@@ -25,7 +25,7 @@ it.each(SHAPES)("the %s fits the grid and the sun's squares", (shape) => {
 });
 
 it("thins a shape out toward the bottom left, as the logo does its sun", () => {
-  const cells = skyShapeCells("server");
+  const cells = skyShapeCells("laptop");
   const lit = (inHalf: (cell: { readonly x: number; readonly y: number }) => boolean) =>
     cells.filter(inHalf).length;
   expect(lit((cell) => cell.x > cell.y)).toBeGreaterThan(lit((cell) => cell.x < cell.y) * 1.3);
