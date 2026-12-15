@@ -917,25 +917,45 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
-/* The thread's top bar is frosted glass over the image. The frost runs a little past the bar and
-   fades out there, so no line shows where it ends. */
-[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop])
-  [data-chat-header][data-chat-backdrop-surface]::before {
-  --frost-fade: 1.5rem;
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0 0 calc(var(--frost-fade) * -1);
-  pointer-events: none;
-  backdrop-filter: blur(40px) saturate(1.4);
-  mask-image: linear-gradient(
-    to top,
-    transparent,
-    rgb(0 0 0 / 10%) calc(var(--frost-fade) * 0.2),
-    rgb(0 0 0 / 50%) calc(var(--frost-fade) * 0.5),
-    rgb(0 0 0 / 90%) calc(var(--frost-fade) * 0.8),
-    black var(--frost-fade)
-  );
+/* The thread's top bar shows the image unblurred. Only the breadcrumb text gets a light blur
+   behind it, feathered at every edge so no box shows. The breadcrumb clips its overflow, so its
+   clip margin grows to fit the feather. */
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop]) [data-chat-header] nav {
+  overflow-clip-margin: 0.75rem;
+
+  & li > * {
+    position: relative;
+    isolation: isolate;
+  }
+
+  & li > *::before {
+    --text-blur-feather: 0.5rem;
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: 50%;
+    height: 2rem;
+    translate: 0 -50%;
+    inset-inline: calc(var(--text-blur-feather) * -1.5);
+    pointer-events: none;
+    backdrop-filter: blur(6px);
+    mask-image:
+      linear-gradient(
+        to right,
+        transparent,
+        black var(--text-blur-feather),
+        black calc(100% - var(--text-blur-feather)),
+        transparent
+      ),
+      linear-gradient(
+        to bottom,
+        transparent,
+        black var(--text-blur-feather),
+        black calc(100% - var(--text-blur-feather)),
+        transparent
+      );
+    mask-composite: intersect;
+  }
 }
 
 /* A thread with no messages yet has nothing scrolling behind the strip under the composer, so the

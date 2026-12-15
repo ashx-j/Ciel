@@ -480,7 +480,7 @@ export function BackgroundsSettingsPanel() {
                     updateSettings({ chatBackgroundDim });
                   }
                 }}
-                step={5}
+                step={1}
                 style={sliderStyle(
                   settings.chatBackgroundDim,
                   MIN_CHAT_BACKGROUND_DIM,
