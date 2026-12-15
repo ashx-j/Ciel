@@ -3430,13 +3430,7 @@
     " to start"
   ],
   "99c183d2407cd36d": "Add a project to start",
-  "4ec3d67ccb8dcbb5": "auto balance",
   "0cdf0f772aa775d2": "Starting a thread in {project}",
-  "3231d3a36097404d": "Starting a thread in {project} with {machine}",
-  "8acc764f1993da22": "Starting a thread in {project} on {machine}",
-  "95b02f9128e5eef9": "Machine in the new thread heading",
-  "6a39b1d2bd3fc0f0": "Pick a new thread's machine in the heading above the composer instead of below it.",
-  "3e183b9dafb0b2ee": "beta machine host environment auto balance new thread heading picker",
   "613f8257a433cec4": "Media",
   "e3baa1d5c822a835": "Show screenshot",
   "267cc83b60e5e771": "Show accessibility JSON",

@@ -3,16 +3,9 @@ import { expect, it } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
 
-it.each([
-  [undefined, "Starting a thread in alpha"],
-  [{ name: "desk", balanced: false }, "Starting a thread in alpha on desk"],
-  [{ name: "auto balance", balanced: true }, "Starting a thread in alpha with auto balance"],
-] as const)("the heading reads as one sentence with machine %j", async (machine, sentence) => {
+it("the heading reads as one sentence", async () => {
   await using screen = await render(
-    <DraftHeroProjectHeading
-      projectName="alpha"
-      machine={machine && { ...machine, picker: <button type="button">{machine.name}</button> }}
-    >
+    <DraftHeroProjectHeading projectName="alpha">
       <button type="button">alpha</button>
     </DraftHeroProjectHeading>,
   );
@@ -20,5 +13,5 @@ it.each([
   const heading = screen.getByRole("heading", { level: 1 });
   await expect.element(heading).toBeInTheDocument();
   // A flex gap, not a text space, separates the opening words from the project picker.
-  expect(heading.element().textContent).toBe(sentence.replace("in alpha", "inalpha"));
+  expect(heading.element().textContent).toBe("Starting a thread inalpha");
 });

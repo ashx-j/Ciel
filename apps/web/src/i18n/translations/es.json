@@ -3430,13 +3430,7 @@
     " para empezar"
   ],
   "99c183d2407cd36d": "Añade un proyecto para empezar",
-  "4ec3d67ccb8dcbb5": "balanceo automático",
   "0cdf0f772aa775d2": "Iniciando un hilo en {project}",
-  "3231d3a36097404d": "Iniciando un hilo en {project} con {machine}",
-  "8acc764f1993da22": "Iniciando un hilo en {project} en {machine}",
-  "95b02f9128e5eef9": "Máquina en el encabezado del nuevo hilo",
-  "6a39b1d2bd3fc0f0": "Elige la máquina de un hilo nuevo en el encabezado sobre el editor en lugar de debajo.",
-  "3e183b9dafb0b2ee": "beta máquina host entorno balanceo automático nuevo hilo encabezado selector",
   "613f8257a433cec4": "Multimedia",
   "e3baa1d5c822a835": "Mostrar captura de pantalla",
   "267cc83b60e5e771": "Mostrar JSON de accesibilidad",

@@ -3430,13 +3430,7 @@
     " för att starta"
   ],
   "99c183d2407cd36d": "Lägg till ett projekt för att starta",
-  "4ec3d67ccb8dcbb5": "automatisk lastbalansering",
   "0cdf0f772aa775d2": "Startar en tråd i {project}",
-  "3231d3a36097404d": "Startar en tråd i {project} med {machine}",
-  "8acc764f1993da22": "Startar en tråd i {project} på {machine}",
-  "95b02f9128e5eef9": "Maskin i rubriken för ny tråd",
-  "6a39b1d2bd3fc0f0": "Välj en ny tråds maskin i rubriken ovanför inmatningsfältet i stället för under det.",
-  "3e183b9dafb0b2ee": "beta maskin värd miljö automatisk lastbalansering ny tråd rubrik väljare",
   "613f8257a433cec4": "Media",
   "e3baa1d5c822a835": "Visa skärmbild",
   "267cc83b60e5e771": "Visa tillgänglighets-JSON",
