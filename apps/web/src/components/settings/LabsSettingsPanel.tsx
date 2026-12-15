@@ -31,7 +31,6 @@ export function LabsSettingsPanel() {
       <SettingsSection id="beta" title={gt("Beta")}>
         <BoringSidebarRow />
         <ThreadGroupsRow />
-        <MachineInNewThreadHeadingRow />
         <LinkedEnvironmentsRow />
         <WorkflowsRow />
         <WorkflowSkippedRunsRow />
@@ -115,30 +114,6 @@ function BoringSidebarMultilineRow() {
             updateSettings({ boringSidebarMultilineRows: Boolean(checked) })
           }
           aria-label={gt("Two-line folder rows")}
-        />
-      }
-    />
-  );
-}
-
-function MachineInNewThreadHeadingRow() {
-  const searchableSetting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
-  const gt = useGT();
-  return (
-    <SettingsRow
-      {...searchableSetting("machine-in-new-thread-heading")}
-      description={gt(
-        "Pick a new thread's machine in the heading above the composer instead of below it.",
-      )}
-      control={
-        <Switch
-          checked={settings.machineInNewThreadHeading}
-          onCheckedChange={(checked) =>
-            updateSettings({ machineInNewThreadHeading: Boolean(checked) })
-          }
-          aria-label={gt("Machine in the new thread heading")}
         />
       }
     />
