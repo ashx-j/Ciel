@@ -3659,9 +3659,16 @@ describe("ClaudeAdapterV2 background compaction", () => {
         const compactionPrompts: Array<SDKUserMessage> = [];
         const querySession = compactionQuerySession;
         const frame = (value: unknown) => value as SDKMessage;
+        yield* fileSystem.writeFileString(
+          NodePath.join(configDir, "settings.json"),
+          '{"precomputeCompactionEnabled":false}',
+        );
         const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
           instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
-          settings: DEFAULT_CLAUDE_SETTINGS,
+          settings: {
+            ...DEFAULT_CLAUDE_SETTINGS,
+            launchArgs: `--settings '{"precomputeCompactionEnabled":true}'`,
+          },
           environment: { CLAUDE_CONFIG_DIR: configDir },
           attachmentsDir,
           fileSystem,
@@ -3872,6 +3879,9 @@ describe("ClaudeAdapterV2 background compaction", () => {
         const compactionQuery = openedQueries[1];
         assert.equal(compactionQuery?.options.resume, prepared.nativeThreadId);
         assert.equal(compactionQuery?.options.model, openedQueries[0]?.options.model);
+        assert.deepInclude(compactionQuery?.options.settings, {
+          precomputeCompactionEnabled: false,
+        });
         // Force stop and OOM reports for the thread keep pointing at the agent's process.
         assert.isTrue(compactionQuery?.untracked);
         // The copy runs no tools or dialogs, and the SDK rejects dialog kinds without a handler.
@@ -4140,7 +4150,7 @@ describe("ClaudeAdapterV2 background compaction", () => {
       const liveMessages = yield* Queue.unbounded<SDKMessage>();
       const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
         instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
-        settings: DEFAULT_CLAUDE_SETTINGS,
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, autoCompactWindow: "120000" },
         environment: { CLAUDE_CONFIG_DIR: configDir },
         attachmentsDir,
         fileSystem,
@@ -4210,6 +4220,7 @@ describe("ClaudeAdapterV2 background compaction", () => {
           attemptId: RunAttemptId.make("attempt-claude-bg-compaction-task"),
           text: "Start the build in the background",
           attachments: [],
+          runtimePolicy: { ...CLAUDE_TEST_RUNTIME_POLICY, cwd: configDir },
         }),
       );
       const terminal = yield* runtime.events.pipe(
@@ -4221,10 +4232,26 @@ describe("ClaudeAdapterV2 background compaction", () => {
       yield* Fiber.join(terminal);
       yield* fileSystem.writeFileString(sourcePath, `${transcript.join("\n")}\n`);
 
-      const prepared = yield* runtime.prepareCompaction!({
+      const prepare = runtime.prepareCompaction!({
         providerThread,
         modelSelection: CLAUDE_TEST_MODEL_SELECTION,
       });
+      // Claude's settings can change while its process stays open; each source is read again.
+      const projectSettings = NodePath.join(configDir, ".claude");
+      yield* fileSystem.makeDirectory(projectSettings);
+      const userSettings = NodePath.join(configDir, "settings.json");
+      const settings = NodePath.join(projectSettings, "settings.json");
+      const localSettings = NodePath.join(projectSettings, "settings.local.json");
+      yield* fileSystem.writeFileString(userSettings, '{"precomputeCompactionEnabled":false}');
+      assert.isNull(yield* prepare);
+      yield* fileSystem.writeFileString(userSettings, '{"precomputeCompactionEnabled":true}');
+      yield* fileSystem.writeFileString(settings, '{"precomputeCompactionEnabled":false}');
+      assert.isNull(yield* prepare);
+      yield* fileSystem.writeFileString(settings, '{"precomputeCompactionEnabled":true}');
+      yield* fileSystem.writeFileString(localSettings, '{"precomputeCompactionEnabled":false}');
+      assert.isNull(yield* prepare);
+      yield* fileSystem.writeFileString(localSettings, "{}");
+      const prepared = yield* prepare;
       assert.isNotNull(prepared);
       assert.equal(prepared.afterTokenCount, 8_000);
       assert.equal(prepared.tokensAtCut, 50_000);
@@ -12248,13 +12275,13 @@ describe("ClaudeAdapterV2 background wake turns", () => {
       autoCompactWindow: "",
       model: "claude-opus-5-5",
       userSettings: '{"autoCompactWindow":500000,}',
-      threshold: undefined,
+      threshold: 467_000,
     },
     {
       autoCompactWindow: "",
       model: "claude-opus-5-5",
       userSettings: '{/* invalid */ "autoCompactWindow":500000}',
-      threshold: undefined,
+      threshold: 467_000,
     },
     {
       autoCompactWindow: "",
