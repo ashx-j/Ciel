@@ -18,6 +18,20 @@ export interface SshPasswordRequest {
   readonly username: string | null;
   readonly prompt: string;
   readonly attempt: number;
+  // False when the host does not offer publickey sign-in at this step, so the app key cannot help.
+  readonly canInstallAppKey: boolean;
+}
+
+export interface SshPasswordAnswer {
+  readonly secret: string;
+  readonly installAppKey: boolean;
+}
+
+export interface SshHostKeyRequest {
+  readonly destination: string;
+  readonly username: string | null;
+  readonly keyType: string;
+  readonly fingerprint: string;
 }
 
 interface SshAskpassFile {
@@ -35,13 +49,19 @@ export interface SshAuthOptions {
   readonly authSecret?: string | null;
   readonly batchMode?: "yes" | "no";
   readonly interactiveAuth?: boolean;
+  /** Passed as `-i`, on top of the identities the user's own ssh config gives. */
+  readonly identityFiles?: ReadonlyArray<string>;
 }
 
 export interface SshPasswordPromptShape {
   readonly isAvailable: boolean;
   readonly request: (
     request: SshPasswordRequest,
-  ) => Effect.Effect<string | null, SshPasswordPromptError>;
+  ) => Effect.Effect<SshPasswordAnswer | null, SshPasswordPromptError>;
+  /** True once the user trusts the key; false when no one can be asked. */
+  readonly confirmHostKey: (
+    request: SshHostKeyRequest,
+  ) => Effect.Effect<boolean, SshPasswordPromptError>;
 }
 
 export class SshPasswordPrompt extends Context.Service<SshPasswordPrompt, SshPasswordPromptShape>()(
@@ -54,6 +74,9 @@ export class SshPasswordPrompt extends Context.Service<SshPasswordPrompt, SshPas
       request: Effect.fn("SshPasswordPrompt.request")(function () {
         return Effect.succeed(null);
       }),
+      confirmHostKey: Effect.fn("SshPasswordPrompt.confirmHostKey")(function () {
+        return Effect.succeed(false);
+      }),
     }),
   );
 }
@@ -63,6 +86,10 @@ export interface SshChildEnvironmentOptions {
   readonly baseEnv?: NodeJS.ProcessEnv;
   readonly askpassDirectory?: string;
   readonly authSecret?: string | null;
+  /** The answer to ssh's unknown host key question; the helper answers "no" without it. */
+  readonly hostKeyAnswer?: string;
+  /** The helper appends every yes/no question ssh asks to this file. */
+  readonly promptLogPath?: string;
 }
 
 const SSH_ASKPASS_DIR_NAME = "ciel-ssh-askpass";
@@ -76,10 +103,25 @@ function joinSshAskpassPath(
   return platform === "win32" ? `${trimmed}\\${fileName}` : `${trimmed}/${fileName}`;
 }
 
+// ssh sends its yes/no host key question through askpass too, without SSH_ASKPASS_PROMPT, so the
+// helpers tell it apart by its text. Answering a fingerprint makes ssh accept only that key.
 const ASKPASS_POSIX_SCRIPT = `#!/bin/sh
-# Invoked by ssh via SSH_ASKPASS when T3 Code re-runs ssh with a cached password
-# from the renderer's in-app prompt. We never expose a native dialog here - if
-# T3_SSH_AUTH_SECRET is missing, that's a caller bug and we fail loudly.
+# Invoked by ssh via SSH_ASKPASS when Ciel re-runs ssh with a cached password
+# from the renderer's in-app prompt, or checks an unknown host key. We never
+# expose a native dialog here - if T3_SSH_AUTH_SECRET is missing for a
+# password prompt, that's a caller bug and we fail loudly.
+case "$1" in
+  *"(yes/no"*|*"Please type 'yes'"*)
+    if [ -n "\${CIEL_SSH_PROMPT_LOG:-}" ]; then
+      printf "%s\\n" "$1" >> "$CIEL_SSH_PROMPT_LOG"
+    fi
+    case "$1" in
+      *"Please type 'yes'"*) printf "no\\n" ;;
+      *) printf "%s\\n" "\${CIEL_SSH_HOST_KEY_ANSWER:-no}" ;;
+    esac
+    exit 0
+    ;;
+esac
 if [ "\${T3_SSH_AUTH_SECRET+x}" = "x" ]; then
   printf "%s\\n" "$T3_SSH_AUTH_SECRET"
   exit 0
@@ -90,11 +132,19 @@ exit 1
 
 // Windows has no helper form every ssh can start. Win32-OpenSSH starts `"<node>" "<this file>"`
 // directly; Cygwin/MSYS ssh (Git for Windows) execs ssh-askpass.sh through its own sh. Either
-// way ssh appends the prompt as a plain trailing argument, which the helpers never read.
-const ASKPASS_WINDOWS_NODE_SCRIPT = `// Invoked by ssh via SSH_ASKPASS when T3 Code re-runs ssh with a cached password
-// from the renderer's in-app prompt. Answers from T3_SSH_AUTH_SECRET only and
-// never reads its arguments; if the secret is missing, that's a caller bug and
-// we fail loudly.
+// way ssh appends the prompt as plain trailing arguments, so the Node helper reads them joined.
+const ASKPASS_WINDOWS_NODE_SCRIPT = `// Invoked by ssh via SSH_ASKPASS when Ciel re-runs ssh with a cached password
+// from the renderer's in-app prompt, or checks an unknown host key. If the
+// secret is missing for a password prompt, that's a caller bug and we fail loudly.
+const prompt = process.argv.slice(1).join(" ");
+const reprompt = prompt.includes("Please type 'yes'");
+if (reprompt || prompt.includes("(yes/no")) {
+  if (process.env.CIEL_SSH_PROMPT_LOG) {
+    require("fs").appendFileSync(process.env.CIEL_SSH_PROMPT_LOG, prompt + "\\n");
+  }
+  process.stdout.write((reprompt ? "no" : process.env.CIEL_SSH_HOST_KEY_ANSWER || "no") + "\\n");
+  process.exit(0);
+}
 if ("T3_SSH_AUTH_SECRET" in process.env) {
   process.stdout.write((process.env.T3_SSH_AUTH_SECRET || "") + "\\n");
   process.exit(0);
@@ -237,8 +287,11 @@ export const buildSshChildEnvironment = Effect.fn("ssh/auth.buildSshChildEnviron
       ? yield* ensureDefaultSshAskpassHelpers()
       : yield* ensureSshAskpassHelpers({ directory: input.askpassDirectory });
 
-  const authSecretEnv =
-    input.authSecret === undefined ? {} : { T3_SSH_AUTH_SECRET: input.authSecret ?? "" };
+  const authSecretEnv = {
+    ...(input.authSecret === undefined ? {} : { T3_SSH_AUTH_SECRET: input.authSecret ?? "" }),
+    ...(input.hostKeyAnswer === undefined ? {} : { CIEL_SSH_HOST_KEY_ANSWER: input.hostKeyAnswer }),
+    ...(input.promptLogPath === undefined ? {} : { CIEL_SSH_PROMPT_LOG: input.promptLogPath }),
+  };
 
   if (platform === "win32") {
     if (!(yield* isWin32OpenSsh())) {
@@ -293,4 +346,11 @@ export function isSshAgentSigningFailure(error: unknown): boolean {
   return /sign_and_send_pubkey: signing failed(?: for [^\n]* from agent:|: (?:agent refused operation|communication with agent failed))/u.test(
     message,
   );
+}
+
+// The methods in "Permission denied (...)" are the ones the server still accepts at that step.
+export function sshAuthFailureAllowsPublicKey(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  const methods = /permission denied \(([^)]*)\)/iu.exec(message)?.[1];
+  return methods === undefined || methods.split(",").includes("publickey");
 }

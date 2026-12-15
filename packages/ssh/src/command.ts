@@ -41,6 +41,8 @@ export interface RunSshCommandOptions extends SshAuthOptions {
   readonly timeoutMs?: number;
   /** Keep the end of long failed-command stdout, where the final cause usually is. */
   readonly keepErrorOutputTail?: boolean;
+  readonly hostKeyAnswer?: string;
+  readonly promptLogPath?: string;
 }
 
 function parseSshConfigOutput(stdout: string): Map<string, string> {
@@ -187,8 +189,9 @@ function terminalArg(value: string, platform: NodeJS.Platform): string {
   return platform === "win32" ? `"${value}"` : shellSingleQuote(value);
 }
 
-// ssh prints this for unknown and changed host keys when it cannot ask. The app
-// never answers host key prompts, so the user checks the fingerprint in a terminal.
+// ssh prints this for unknown and changed host keys when it cannot ask. The desktop app asks the
+// user to trust an unknown key first (see hostKey.ts); this message covers a changed key and every
+// case where it could not ask.
 function hostKeyVerificationMessage(input: {
   readonly target: DesktopSshEnvironmentTarget;
   readonly hostSpec: string;
@@ -225,6 +228,10 @@ function normalizeSshErrorMessage(input: {
   return cleanedStdout.length > 0 ? cleanedStdout : input.fallbackMessage;
 }
 
+export function identityFileArgs(identityFiles: ReadonlyArray<string> | undefined): string[] {
+  return (identityFiles ?? []).flatMap((file) => ["-i", file]);
+}
+
 export function sshTargetLogFields(target: DesktopSshEnvironmentTarget) {
   return {
     alias: target.alias,
@@ -252,6 +259,8 @@ const runSshCommandInScope = Effect.fn("ssh/command.runSshCommand.inScope")(func
   const environment = yield* buildSshChildEnvironment({
     ...(input.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),
     ...(input.authSecret === undefined ? {} : { authSecret: input.authSecret }),
+    ...(input.hostKeyAnswer === undefined ? {} : { hostKeyAnswer: input.hostKeyAnswer }),
+    ...(input.promptLogPath === undefined ? {} : { promptLogPath: input.promptLogPath }),
   }).pipe(
     Effect.mapError(
       (cause) =>
@@ -273,6 +282,7 @@ const runSshCommandInScope = Effect.fn("ssh/command.runSshCommand.inScope")(func
     "ServerAliveInterval=15",
     "-o",
     "ServerAliveCountMax=3",
+    ...identityFileArgs(input.identityFiles),
     ...(input.preHostArgs ?? []),
     "--",
     hostSpec,

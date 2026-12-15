@@ -503,6 +503,21 @@ export interface DesktopSshPasswordPromptRequest {
   username: string | null;
   prompt: string;
   expiresAt: string;
+  // True when answering this prompt lets Ciel add its own key to the host afterwards.
+  // False for a prompt the key cannot replace, such as a verification code asked
+  // while the app key is already installed.
+  canInstallAppKey: boolean;
+}
+
+export interface DesktopSshHostKeyPromptRequest {
+  requestId: string;
+  destination: string;
+  username: string | null;
+  // As ssh prints it, such as "ED25519".
+  keyType: string;
+  // Such as "SHA256:...".
+  fingerprint: string;
+  expiresAt: string;
 }
 
 export const DesktopSshPasswordPromptCancelledType = "ssh-password-prompt-cancelled" as const;
@@ -543,6 +558,12 @@ export const DesktopSshBearerBootstrapInputSchema = Schema.Struct({
 export const DesktopSshPasswordPromptResolutionInputSchema = Schema.Struct({
   requestId: Schema.String,
   password: Schema.NullOr(Schema.String),
+  installAppKey: Schema.optionalKey(Schema.Boolean),
+});
+
+export const DesktopSshHostKeyPromptResolutionInputSchema = Schema.Struct({
+  requestId: Schema.String,
+  trusted: Schema.Boolean,
 });
 
 export const PersistedSavedEnvironmentRecordSchema = Schema.Struct({
@@ -1229,7 +1250,15 @@ export interface DesktopBridge {
   onSshPasswordPrompt: (listener: (request: DesktopSshPasswordPromptRequest) => void) => () => void;
   /** Fires with a prompt's request id once it is answered, cancelled, expired or abandoned. */
   onSshPasswordPromptSettled: (listener: (requestId: string) => void) => () => void;
-  resolveSshPasswordPrompt: (requestId: string, password: string | null) => Promise<void>;
+  resolveSshPasswordPrompt: (
+    requestId: string,
+    password: string | null,
+    options?: { readonly installAppKey?: boolean },
+  ) => Promise<void>;
+  onSshHostKeyPrompt: (listener: (request: DesktopSshHostKeyPromptRequest) => void) => () => void;
+  /** Fires with a prompt's request id once it is answered, cancelled, expired or abandoned. */
+  onSshHostKeyPromptSettled: (listener: (requestId: string) => void) => () => void;
+  resolveSshHostKeyPrompt: (requestId: string, trusted: boolean) => Promise<void>;
   getServerExposureState: () => Promise<DesktopServerExposureState>;
   setServerExposureMode: (mode: DesktopServerExposureMode) => Promise<DesktopServerExposureState>;
   getAdvertisedEndpoints: () => Promise<readonly AdvertisedEndpoint[]>;

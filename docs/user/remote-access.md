@@ -262,6 +262,24 @@ check with:
 ssh user@example.com 'sh -lc "command -v claude codex"'
 ```
 
+The first time you connect to a host your known hosts file does not list, the
+app shows the host key's type and SHA256 fingerprint and asks whether to trust
+it. Compare it with the fingerprint on the host, for example from
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. When you trust it, `ssh`
+saves the key in your known hosts file, so that host does not ask again. A host
+whose key has changed is never offered: the connection fails and shows the
+`ssh-keygen -R` command to run once you know why the key changed.
+
+When a host asks for a password or a key passphrase, the prompt can also add the
+app's own SSH key to the host. The app creates one ed25519 key without a
+passphrase in its data folder and appends the public key to
+`~/.ssh/authorized_keys` on the host, creating `~/.ssh` and the file when they
+are missing. Later connections sign in with that key and ask for nothing, also
+after the app restarts. The app offers this key on every SSH connection next to
+your own keys. Removing the connection leaves the key on the host. To revoke it,
+delete its line, which ends in `ciel@<computer name>`, from
+`~/.ssh/authorized_keys` on the host.
+
 T3 Code cannot answer a second sign-in prompt such as a Duo code. On macOS and
 Linux it can reuse a connection you signed in to in a terminal instead: turn on
 connection sharing for the host in `~/.ssh/config`, run `ssh <alias>`, then

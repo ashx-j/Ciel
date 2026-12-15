@@ -10,11 +10,35 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
-import { ChildProcessSpawner } from "effect/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 
-import { buildSshChildEnvironment, isSshAgentSigningFailure, isSshAuthFailure } from "./auth.ts";
+import {
+  buildSshChildEnvironment,
+  isSshAgentSigningFailure,
+  isSshAuthFailure,
+  sshAuthFailureAllowsPublicKey,
+} from "./auth.ts";
+import { parseHostKeyPrompt } from "./hostKey.ts";
+
+const windowsHost = HostProcess.Platform.defaultValue() === "win32";
+
+const HOST_KEY_QUESTION = `The authenticity of host '[127.0.0.1]:2222 ([127.0.0.1]:2222)' can't be established.
+ED25519 key fingerprint is: SHA256:q5jt2x/7JcoB4411FSXeAa+moM0LfO6tyA236vA221o
+This key is not known by any other names.
+Are you sure you want to continue connecting (yes/no/[fingerprint])? `;
+
+const runAskpassHelper = (
+  command: string,
+  args: ReadonlyArray<string>,
+  env: Record<string, string>,
+) =>
+  Effect.gen(function* () {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const child = yield* spawner.spawn(ChildProcess.make(command, args, { env, extendEnv: true }));
+    return yield* child.stdout.pipe(Stream.decodeText(), Stream.mkString);
+  }).pipe(Effect.scoped);
 
 describe("ssh auth", () => {
   it.effect("detects ssh auth failures from common permission denied messages", () =>
@@ -172,7 +196,6 @@ describe("ssh auth", () => {
       }
 
       assert.equal(yield* fs.exists(`${dir}\\ssh-askpass.cmd`), false);
-      assert.notInclude(yield* fs.readFileString(`${dir}\\ssh-askpass.cjs`), "process.argv");
       assert.include(
         yield* fs.readFileString(`${dir}\\ssh-askpass.sh`),
         'printf "%s\\n" "$T3_SSH_AUTH_SECRET"',
@@ -180,6 +203,116 @@ describe("ssh auth", () => {
     }).pipe(
       Effect.provide(Layer.merge(NodeServices.layer, Layer.succeed(HostProcess.Platform, "win32"))),
     ),
+  );
+
+  it.effect.skipIf(windowsHost)(
+    "answers ssh's host key question from its own setting and never with the password",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ssh-askpass-test-" });
+        yield* buildSshChildEnvironment({
+          interactiveAuth: true,
+          askpassDirectory: directory,
+          baseEnv: {},
+        }).pipe(Effect.provideService(HostProcess.Platform, "linux"));
+        const windowsDirectory = path.join(directory, "windows");
+        yield* buildSshChildEnvironment({
+          interactiveAuth: true,
+          askpassDirectory: windowsDirectory,
+          baseEnv: {},
+        }).pipe(
+          Effect.provideService(HostProcess.Platform, "win32"),
+          Effect.provideService(
+            ChildProcessSpawner.ChildProcessSpawner,
+            ChildProcessSpawner.make(() =>
+              Effect.succeed(
+                ChildProcessSpawner.makeHandle({
+                  pid: ChildProcessSpawner.ProcessId(123),
+                  stdout: Stream.empty,
+                  stderr: Stream.make(new TextEncoder().encode("OpenSSH_for_Windows_9.5p2\r\n")),
+                  all: Stream.empty,
+                  exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
+                  isRunning: Effect.succeed(false),
+                  kill: () => Effect.void,
+                  stdin: Sink.drain,
+                  getInputFd: () => Sink.drain,
+                  getOutputFd: () => Stream.empty,
+                  unref: Effect.succeed(Effect.void),
+                }),
+              ),
+            ),
+          ),
+        );
+        // Win32-OpenSSH can hand the prompt over as separate words.
+        const helpers = [
+          {
+            run: (prompt: string, env: Record<string, string>) =>
+              runAskpassHelper("sh", [path.join(directory, "ssh-askpass.sh"), prompt], env),
+          },
+          {
+            run: (prompt: string, env: Record<string, string>) =>
+              runAskpassHelper(
+                process.execPath,
+                [`${windowsDirectory}\\ssh-askpass.cjs`, ...prompt.split(/\s+/u)],
+                env,
+              ),
+          },
+        ];
+        for (const [index, helper] of helpers.entries()) {
+          const log = path.join(directory, `prompts-${index}.log`);
+          const fingerprint = "SHA256:q5jt2x/7JcoB4411FSXeAa+moM0LfO6tyA236vA221o";
+          assert.equal(
+            yield* helper.run(HOST_KEY_QUESTION, { T3_SSH_AUTH_SECRET: "super-secret" }),
+            "no\n",
+          );
+          assert.equal(
+            yield* helper.run(HOST_KEY_QUESTION, {
+              CIEL_SSH_HOST_KEY_ANSWER: fingerprint,
+              CIEL_SSH_PROMPT_LOG: log,
+            }),
+            `${fingerprint}\n`,
+          );
+          assert.equal(
+            yield* helper.run("Please type 'yes', 'no' or the fingerprint: ", {
+              CIEL_SSH_HOST_KEY_ANSWER: fingerprint,
+              CIEL_SSH_PROMPT_LOG: log,
+            }),
+            "no\n",
+          );
+          assert.equal(
+            yield* helper.run("julius@devbox's password: ", { T3_SSH_AUTH_SECRET: "super-secret" }),
+            "super-secret\n",
+          );
+          const logged = yield* fs.readFileString(log);
+          assert.deepEqual(parseHostKeyPrompt(logged), { keyType: "ED25519", fingerprint });
+          assert.include(logged, "Please type 'yes'");
+        }
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("offers the app key only when the server still accepts publickey sign-in", () =>
+    Effect.sync(() => {
+      assert.isTrue(
+        sshAuthFailureAllowsPublicKey(
+          new Error("julius@devbox: Permission denied (publickey,password)."),
+        ),
+      );
+      assert.isFalse(
+        sshAuthFailureAllowsPublicKey(new Error("julius@devbox: Permission denied (password).")),
+      );
+      assert.isFalse(
+        sshAuthFailureAllowsPublicKey(
+          new Error("julius@devbox: Permission denied (keyboard-interactive)."),
+        ),
+      );
+      assert.isTrue(
+        sshAuthFailureAllowsPublicKey(
+          new Error("Received disconnect from 10.0.0.2: Too many authentication failures"),
+        ),
+      );
+    }),
   );
 
   it.effect("reuses the default askpass directory across interactive commands", () =>
