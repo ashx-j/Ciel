@@ -46,6 +46,7 @@ function PopoverPopup({
   anchor,
   touchBackdrop = false,
   followContentSize = false,
+  transitionPosition = !keepMounted,
   ...props
 }: PopoverPrimitive.Popup.Props & {
   padding?: keyof typeof popoverViewportPaddingClassName;
@@ -66,6 +67,11 @@ function PopoverPopup({
    * moves the popup back inside the window. Leave it off for a popover whose triggers morph it.
    */
   followContentSize?: boolean;
+  /**
+   * Slides the popup to each new position. Turn it off for a popup that first paints at the window
+   * origin, which kept-mounted ones do, or it slides in from there.
+   */
+  transitionPosition?: boolean;
 }) {
   // Viewport rekeys on close; persistent single-trigger forms need stable containers for drafts and submit
   // guards. It also fixes the popup's size when it opens, so content that grows later spills out.
@@ -88,8 +94,7 @@ function PopoverPopup({
         collisionPadding={variant === "panel" ? 0 : undefined}
         className={cn(
           "h-(--positioner-height) max-h-(--available-height) w-(--positioner-width) max-w-(--available-width)",
-          // Kept-mounted positioners first paint at the window origin, so a transform transition slides them in from there.
-          !keepMounted && "transition-transform data-instant:transition-none",
+          transitionPosition && "transition-transform data-instant:transition-none",
           variant === "panel"
             ? "z-(--z-sheet) w-[min(calc(var(--thread-details-panel-width)+--spacing(4)),calc(var(--anchor-width)---spacing(2)))] transition-[top] duration-150 ease-out data-instant:transition-[top] motion-reduce:transition-none motion-reduce:data-instant:transition-none"
             : "z-[130]",

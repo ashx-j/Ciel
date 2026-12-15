@@ -1457,6 +1457,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               // it move past the row, which the negative offset would otherwise forbid.
               collisionAvoidance={{ side: "shift", align: "shift" }}
               sticky
+              // It first paints at the window origin, so a slide to its row would cross the window.
+              transitionPosition={false}
               padding="none"
               followContentSize
               // As wide as the row plus its own padding, so each level covers the row's width. The
