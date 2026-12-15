@@ -20,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import * as Result from "effect/Result";
 import * as Sink from "effect/Sink";
@@ -82,6 +83,32 @@ const makeRunningProcess = (onKill: () => void) => {
     unref: Effect.succeed(Effect.void),
   });
 };
+
+const failedProcess = (stderr: string) => ({
+  ...makeSuccessfulProcess(""),
+  exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(255)),
+  stderr: Stream.make(new TextEncoder().encode(stderr)),
+});
+
+const PASSWORD_QUESTION = "julius@devbox's password: ";
+const DEVBOX_FINGERPRINT = "SHA256:q5jt2x/7JcoB4411FSXeAa+moM0LfO6tyA236vA221o";
+const JUMP_FINGERPRINT = "SHA256:Jd0KD2VNaf4yAbSpgpXfE1GMnVvqAh9kCKCSn52bvKE";
+
+// Stands in for ssh asking a question through the askpass helper the command was given. Returns the
+// helper's answer, or null when it gave none.
+function askThroughHelper(command: ChildProcess.Command, question: string): string | null {
+  const env = Object.fromEntries(
+    Object.entries(command._tag === "StandardCommand" ? (command.options.env ?? {}) : {}).map(
+      ([name, value]) => [name, Redacted.isRedacted(value) ? Redacted.value(value) : value],
+    ),
+  );
+  if (!env.SSH_ASKPASS) return null;
+  const helper = NodeChildProcess.spawnSync(env.SSH_ASKPASS, [question], {
+    env: { ...process.env, ...env },
+    encoding: "utf8",
+  });
+  return helper.status === 0 ? helper.stdout.replace(/\n$/u, "") : null;
+}
 
 // Like a Ciel server, which serves no UI: only the environment descriptor answers 2xx.
 const READY_PATH = "/.well-known/t3/environment";
@@ -1133,247 +1160,380 @@ describe("ssh tunnel scripts", () => {
     }),
   );
 
-  it.effect.each([
-    {
-      name: "does not ask for a password when the agent cannot sign an accepted key",
-      stderr:
-        'sign_and_send_pubkey: signing failed for ED25519 "/home/julius/.ssh/id_ed25519" from agent: communication with agent failed\r\n' +
-        "julius@devbox: Permission denied (publickey,password).\r\n",
-      expectedPromptAttempts: [],
-    },
-    {
-      name: "asks for a password when signing failure has no agent provenance",
-      stderr:
-        'sign_and_send_pubkey: signing failed for ED25519-CERT "key-cert.pub": agent refused operation\n' +
-        "julius@devbox: Permission denied (publickey,password).\n",
-      expectedPromptAttempts: [1],
-    },
-    {
-      name: "does not ask for a password when the host key cannot be verified",
-      stderr: "Host key verification failed.\r\n",
-      expectedPromptAttempts: [],
-    },
-    {
-      name: "asks for a password when the server rejects every key",
-      stderr: "julius@devbox: Permission denied (publickey,password).\r\n",
-      expectedPromptAttempts: [1],
-    },
-  ])("$name", ({ stderr, expectedPromptAttempts }) =>
-    Effect.gen(function* () {
-      const promptAttempts: Array<number> = [];
-      const spawner = ChildProcessSpawner.make((command) =>
-        Effect.succeed(
-          commandArgs(command).includes("-G")
-            ? makeSuccessfulProcess("")
-            : {
-                ...makeSuccessfulProcess(""),
-                exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(255)),
-                stderr: Stream.make(new TextEncoder().encode(stderr)),
-              },
-        ),
-      );
-      const layer = Layer.mergeAll(
-        NodeServices.layer,
-        NodeCrypto.layer,
-        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Layer.succeed(HttpClient.HttpClient, testHttpClient),
-        Layer.succeed(NetService.NetService, testNetService),
-        Layer.succeed(
-          SshAuth.SshPasswordPrompt,
-          SshAuth.SshPasswordPrompt.of({
-            isAvailable: true,
-            request: (request) =>
-              Effect.sync(() => {
-                promptAttempts.push(request.attempt);
-                return null;
-              }),
-            confirmHostKey: () => Effect.succeed(false),
-          }),
-        ),
-        SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
-      );
-      yield* Effect.gen(function* () {
-        const manager = yield* SshTunnel.SshEnvironmentManager;
-        const result = yield* Effect.result(
-          manager.ensureEnvironment({
-            alias: "devbox",
-            hostname: "devbox",
-            username: null,
-            port: null,
-          }),
-        );
-        assert.isTrue(Result.isFailure(result));
-        assert.deepEqual(promptAttempts, expectedPromptAttempts);
-        if (Result.isFailure(result)) {
-          if (expectedPromptAttempts.length === 0) {
-            assert.instanceOf(result.failure, SshCommandError);
-            if (isSshCommandError(result.failure)) {
-              assert.equal(result.failure.stderr, stderr);
-            }
-          } else {
-            assert.instanceOf(result.failure, SshPasswordPromptError);
-          }
-        }
-      }).pipe(Effect.provide(layer), Effect.scoped);
-    }),
-  );
-
-  it.effect("asks the user to trust an unknown host key, then lets ssh save it", () =>
-    Effect.gen(function* () {
-      const fingerprint = "SHA256:q5jt2x/7JcoB4411FSXeAa+moM0LfO6tyA236vA221o";
-      const hostKeyAnswers: Array<string> = [];
-      const confirmed: Array<SshAuth.SshHostKeyRequest> = [];
-      let hostKeySaved = false;
-      const spawner = ChildProcessSpawner.make((command) => {
-        const args = commandArgs(command);
-        const env = command._tag === "StandardCommand" ? (command.options.env ?? {}) : {};
-        if (args.includes("-G")) {
-          return Effect.succeed(makeSuccessfulProcess(""));
-        }
-        const hostKeyFailure = {
-          ...makeSuccessfulProcess(""),
-          exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(255)),
-          stderr: Stream.make(new TextEncoder().encode("Host key verification failed.\r\n")),
-        };
-        if (args.includes("FingerprintHash=sha256")) {
-          // Stands in for ssh asking through the askpass helper.
-          const answer = String(env.CIEL_SSH_HOST_KEY_ANSWER);
-          hostKeyAnswers.push(answer);
-          NodeFS.appendFileSync(
-            String(env.CIEL_SSH_PROMPT_LOG),
-            `The authenticity of host 'devbox (10.0.0.2)' can't be established.\nED25519 key fingerprint is: ${fingerprint}\nAre you sure you want to continue connecting (yes/no/[fingerprint])? \n`,
-          );
-          hostKeySaved ||= answer === fingerprint;
-          return Effect.succeed(hostKeyFailure);
-        }
-        if (!hostKeySaved) {
-          return Effect.succeed(hostKeyFailure);
-        }
-        return Effect.succeed(
-          args.includes("-N")
-            ? makeRunningProcess(() => undefined)
-            : makeSuccessfulProcess('{"remotePort":3773}\n'),
-        );
-      });
-      const layer = Layer.mergeAll(
-        NodeServices.layer,
-        NodeCrypto.layer,
-        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Layer.succeed(HttpClient.HttpClient, testHttpClient),
-        Layer.succeed(NetService.NetService, testNetService),
-        Layer.succeed(
-          SshAuth.SshPasswordPrompt,
-          SshAuth.SshPasswordPrompt.of({
-            isAvailable: true,
-            request: () => Effect.succeed(null),
-            confirmHostKey: (request) =>
-              Effect.sync(() => {
-                confirmed.push(request);
-                return true;
-              }),
-          }),
-        ),
-        SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
-      );
-      yield* Effect.gen(function* () {
-        const manager = yield* SshTunnel.SshEnvironmentManager;
-        yield* manager.ensureEnvironment({
-          alias: "devbox",
-          hostname: "devbox",
-          username: "julius",
-          port: null,
-        });
-        assert.deepEqual(confirmed, [
-          { destination: "devbox", username: "julius", keyType: "ED25519", fingerprint },
-        ]);
-        assert.deepEqual(hostKeyAnswers, ["no", fingerprint]);
-      }).pipe(Effect.provide(layer), Effect.scoped);
-    }),
-  );
-
-  it.effect("never offers a changed host key for trust", () =>
-    Effect.gen(function* () {
-      const stderr =
-        "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\r\nHost key for devbox has changed and you have requested strict checking.\r\nHost key verification failed.\r\n";
-      const spawned: Array<ReadonlyArray<string>> = [];
-      let asked = false;
-      const spawner = ChildProcessSpawner.make((command) => {
-        const args = commandArgs(command);
-        spawned.push(args);
-        return Effect.succeed(
-          args.includes("-G")
-            ? makeSuccessfulProcess("")
-            : {
-                ...makeSuccessfulProcess(""),
-                exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(255)),
-                stderr: Stream.make(new TextEncoder().encode(stderr)),
-              },
-        );
-      });
-      const layer = Layer.mergeAll(
-        NodeServices.layer,
-        NodeCrypto.layer,
-        Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        Layer.succeed(HttpClient.HttpClient, testHttpClient),
-        Layer.succeed(NetService.NetService, testNetService),
-        Layer.succeed(
-          SshAuth.SshPasswordPrompt,
-          SshAuth.SshPasswordPrompt.of({
-            isAvailable: true,
-            request: () => Effect.succeed(null),
-            confirmHostKey: () =>
-              Effect.sync(() => {
-                asked = true;
-                return true;
-              }),
-          }),
-        ),
-        SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
-      );
-      yield* Effect.gen(function* () {
-        const manager = yield* SshTunnel.SshEnvironmentManager;
-        const result = yield* Effect.result(
-          manager.ensureEnvironment({
-            alias: "devbox",
-            hostname: "devbox",
-            username: null,
-            port: null,
-          }),
-        );
-        assert.isTrue(Result.isFailure(result));
-        if (Result.isFailure(result)) {
-          assert.include(result.failure.message, "has changed since it was trusted");
-        }
-        assert.isFalse(asked);
-        assert.isFalse(spawned.some((args) => args.includes("FingerprintHash=sha256")));
-      }).pipe(Effect.provide(layer), Effect.scoped);
-    }),
-  );
-
-  it.effect(
-    "offers the app key once it exists and adds it after a password the user allowed it for",
-    () =>
+  // These run the real askpass helper, a POSIX shell script here.
+  describe.skipIf(windowsHost)("sign-in questions", () => {
+    it.effect.each([
+      {
+        name: "does not ask for a password when the agent cannot sign an accepted key",
+        stderr:
+          'sign_and_send_pubkey: signing failed for ED25519 "/home/julius/.ssh/id_ed25519" from agent: communication with agent failed\r\n' +
+          "julius@devbox: Permission denied (publickey,password).\r\n",
+        expectedPromptAttempts: [],
+      },
+      {
+        name: "asks for a password when signing failure has no agent provenance",
+        stderr:
+          'sign_and_send_pubkey: signing failed for ED25519-CERT "key-cert.pub": agent refused operation\n' +
+          "julius@devbox: Permission denied (publickey,password).\n",
+        expectedPromptAttempts: [1],
+      },
+      {
+        name: "does not ask for a password when the host key cannot be verified",
+        stderr: "Host key verification failed.\r\n",
+        expectedPromptAttempts: [],
+      },
+      {
+        name: "asks for a password when the server rejects every key",
+        stderr: "julius@devbox: Permission denied (publickey,password).\r\n",
+        expectedPromptAttempts: [1],
+      },
+    ])("$name", ({ stderr, expectedPromptAttempts }) =>
       Effect.gen(function* () {
-        let appKeyPath: string | null = null;
-        const installedKeys: Array<string> = [];
+        const promptRequests: Array<SshAuth.SshPasswordRequest> = [];
+        const spawner = ChildProcessSpawner.make((command) => {
+          if (commandArgs(command).includes("-G")) {
+            return Effect.succeed(makeSuccessfulProcess(""));
+          }
+          askThroughHelper(command, PASSWORD_QUESTION);
+          return Effect.succeed(failedProcess(stderr));
+        });
+        const layer = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Layer.succeed(HttpClient.HttpClient, testHttpClient),
+          Layer.succeed(NetService.NetService, testNetService),
+          Layer.succeed(
+            SshAuth.SshPasswordPrompt,
+            SshAuth.SshPasswordPrompt.of({
+              isAvailable: true,
+              request: (request) =>
+                Effect.sync(() => {
+                  promptRequests.push(request);
+                  return null;
+                }),
+              confirmHostKey: () => Effect.succeed(false),
+            }),
+          ),
+          SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        );
+        yield* Effect.gen(function* () {
+          const manager = yield* SshTunnel.SshEnvironmentManager;
+          const result = yield* Effect.result(
+            manager.ensureEnvironment({
+              alias: "devbox",
+              hostname: "devbox",
+              username: null,
+              port: null,
+            }),
+          );
+          assert.isTrue(Result.isFailure(result));
+          assert.deepEqual(
+            promptRequests.map((request) => request.attempt),
+            expectedPromptAttempts,
+          );
+          // The user sees ssh's own question.
+          for (const request of promptRequests) {
+            assert.equal(request.prompt, PASSWORD_QUESTION.trim());
+          }
+          if (Result.isFailure(result)) {
+            if (expectedPromptAttempts.length === 0) {
+              assert.instanceOf(result.failure, SshCommandError);
+              if (isSshCommandError(result.failure)) {
+                assert.equal(result.failure.stderr, stderr);
+              }
+            } else {
+              assert.instanceOf(result.failure, SshPasswordPromptError);
+            }
+          }
+        }).pipe(Effect.provide(layer), Effect.scoped);
+      }),
+    );
+
+    it.effect(
+      "gives a key passphrase only to its own question and asks again for the password",
+      () =>
+        Effect.gen(function* () {
+          const passphraseQuestion = "Enter passphrase for key '/home/julius/.ssh/id_ed25519': ";
+          const answersTo = new Map<string, Array<string | null>>();
+          const ask = (command: ChildProcess.Command, question: string) => {
+            const answer = askThroughHelper(command, question);
+            answersTo.set(question, [...(answersTo.get(question) ?? []), answer]);
+            return answer;
+          };
+          const denied = "julius@devbox: Permission denied (publickey,password).\r\n";
+          // The key opens with its passphrase, but the host does not accept it; only the password does.
+          const spawner = ChildProcessSpawner.make((command) => {
+            const args = commandArgs(command);
+            if (args.includes("-G")) {
+              return Effect.succeed(makeSuccessfulProcess(""));
+            }
+            if (args.includes("BatchMode=yes")) {
+              return Effect.succeed(failedProcess(denied));
+            }
+            ask(command, passphraseQuestion);
+            if (ask(command, PASSWORD_QUESTION) !== "hunter2") {
+              return Effect.succeed(failedProcess(denied));
+            }
+            return Effect.succeed(
+              args.includes("-N")
+                ? makeRunningProcess(() => undefined)
+                : makeSuccessfulProcess('{"remotePort":3773}\n'),
+            );
+          });
+          const prompts: Array<string> = [];
+          const layer = Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+            Layer.succeed(HttpClient.HttpClient, testHttpClient),
+            Layer.succeed(NetService.NetService, testNetService),
+            Layer.succeed(
+              SshAuth.SshPasswordPrompt,
+              SshAuth.SshPasswordPrompt.of({
+                isAvailable: true,
+                request: (request) =>
+                  Effect.sync(() => {
+                    prompts.push(request.prompt);
+                    return {
+                      secret: request.prompt.startsWith("Enter passphrase") ? "keypass" : "hunter2",
+                      installAppKey: false,
+                    };
+                  }),
+                confirmHostKey: () => Effect.succeed(false),
+              }),
+            ),
+            SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+          );
+          yield* Effect.gen(function* () {
+            const manager = yield* SshTunnel.SshEnvironmentManager;
+            yield* manager.ensureEnvironment({
+              alias: "devbox",
+              hostname: "devbox",
+              username: "julius",
+              port: null,
+            });
+            assert.deepEqual(prompts, [passphraseQuestion.trim(), PASSWORD_QUESTION.trim()]);
+            assert.notInclude(answersTo.get(PASSWORD_QUESTION) ?? [], "keypass");
+            assert.include(answersTo.get(PASSWORD_QUESTION) ?? [], "hunter2");
+            assert.include(answersTo.get(passphraseQuestion) ?? [], "keypass");
+            assert.notInclude(answersTo.get(passphraseQuestion) ?? [], "hunter2");
+          }).pipe(Effect.provide(layer), Effect.scoped);
+        }),
+    );
+
+    it.effect.each([
+      {
+        name: "asks the user to trust an unknown host key, then lets ssh save it",
+        hosts: [{ host: "devbox", address: "10.0.0.2", fingerprint: DEVBOX_FINGERPRINT }],
+        expectedAnswers: ["no", DEVBOX_FINGERPRINT],
+      },
+      {
+        name: "asks about an unknown jump host, then about the unknown host behind it",
+        hosts: [
+          {
+            host: "[jump.example]:2222",
+            address: "[10.0.0.1]:2222",
+            fingerprint: JUMP_FINGERPRINT,
+          },
+          {
+            host: "devbox",
+            address: "<no hostip for proxy command>",
+            fingerprint: DEVBOX_FINGERPRINT,
+          },
+        ],
+        // While the jump host is trusted, the host behind it gets "no", then its own question.
+        expectedAnswers: ["no", JUMP_FINGERPRINT, "no", "no", DEVBOX_FINGERPRINT],
+      },
+    ])("$name", ({ hosts, expectedAnswers }) =>
+      Effect.gen(function* () {
+        const known = new Set<string>();
+        const answers: Array<string | null> = [];
+        const confirmed: Array<SshAuth.SshHostKeyRequest> = [];
+        const hostKeyFailure = () => failedProcess("Host key verification failed.\r\n");
+        // Like ssh, each connection on the way asks about its host's key while that key is unknown.
+        const connect = (command: ChildProcess.Command) => {
+          for (const host of hosts) {
+            if (known.has(host.host)) continue;
+            const answer = askThroughHelper(
+              command,
+              `The authenticity of host '${host.host} (${host.address})' can't be established.\nED25519 key fingerprint is: ${host.fingerprint}\nAre you sure you want to continue connecting (yes/no/[fingerprint])? `,
+            );
+            answers.push(answer);
+            if (answer !== host.fingerprint) return false;
+            known.add(host.host);
+          }
+          return true;
+        };
+        const spawner = ChildProcessSpawner.make((command) => {
+          const args = commandArgs(command);
+          if (args.includes("-G")) {
+            return Effect.succeed(makeSuccessfulProcess(""));
+          }
+          if (args.includes("BatchMode=yes")) {
+            return Effect.succeed(
+              hosts.every((host) => known.has(host.host))
+                ? args.includes("-N")
+                  ? makeRunningProcess(() => undefined)
+                  : makeSuccessfulProcess('{"remotePort":3773}\n')
+                : hostKeyFailure(),
+            );
+          }
+          connect(command);
+          // The host key check turns every sign-in method off, so it never signs in.
+          return Effect.succeed(hostKeyFailure());
+        });
+        const layer = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Layer.succeed(HttpClient.HttpClient, testHttpClient),
+          Layer.succeed(NetService.NetService, testNetService),
+          Layer.succeed(
+            SshAuth.SshPasswordPrompt,
+            SshAuth.SshPasswordPrompt.of({
+              isAvailable: true,
+              request: () => Effect.succeed(null),
+              confirmHostKey: (request) =>
+                Effect.sync(() => {
+                  confirmed.push(request);
+                  return true;
+                }),
+            }),
+          ),
+          SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        );
+        yield* Effect.gen(function* () {
+          const manager = yield* SshTunnel.SshEnvironmentManager;
+          yield* manager.ensureEnvironment({
+            alias: "devbox",
+            hostname: "devbox",
+            username: "julius",
+            port: null,
+          });
+          assert.deepEqual(
+            confirmed,
+            hosts.map((host) => ({
+              destination: "devbox",
+              username: "julius",
+              host: host.host,
+              keyType: "ED25519",
+              fingerprint: host.fingerprint,
+            })),
+          );
+          assert.deepEqual(answers, expectedAnswers);
+        }).pipe(Effect.provide(layer), Effect.scoped);
+      }),
+    );
+
+    it.effect("never offers a changed host key for trust", () =>
+      Effect.gen(function* () {
+        const stderr =
+          "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\r\nHost key for devbox has changed and you have requested strict checking.\r\nHost key verification failed.\r\n";
+        const spawned: Array<ReadonlyArray<string>> = [];
+        let asked = false;
+        const spawner = ChildProcessSpawner.make((command) => {
+          const args = commandArgs(command);
+          spawned.push(args);
+          return Effect.succeed(
+            args.includes("-G") ? makeSuccessfulProcess("") : failedProcess(stderr),
+          );
+        });
+        const layer = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Layer.succeed(HttpClient.HttpClient, testHttpClient),
+          Layer.succeed(NetService.NetService, testNetService),
+          Layer.succeed(
+            SshAuth.SshPasswordPrompt,
+            SshAuth.SshPasswordPrompt.of({
+              isAvailable: true,
+              request: () => Effect.succeed(null),
+              confirmHostKey: () =>
+                Effect.sync(() => {
+                  asked = true;
+                  return true;
+                }),
+            }),
+          ),
+          SshTunnel.SshEnvironmentManager.layer({ resolveCliRunner: Effect.succeed(ARCHIVE) }),
+        );
+        yield* Effect.gen(function* () {
+          const manager = yield* SshTunnel.SshEnvironmentManager;
+          const result = yield* Effect.result(
+            manager.ensureEnvironment({
+              alias: "devbox",
+              hostname: "devbox",
+              username: null,
+              port: null,
+            }),
+          );
+          assert.isTrue(Result.isFailure(result));
+          if (Result.isFailure(result)) {
+            assert.include(result.failure.message, "has changed since it was trusted");
+          }
+          assert.isFalse(asked);
+          assert.isFalse(spawned.some((args) => args.includes("FingerprintHash=sha256")));
+        }).pipe(Effect.provide(layer), Effect.scoped);
+      }),
+    );
+
+    it.effect.each([
+      {
+        name: "adds the app key after a password the user allowed it for, and offers it only there",
+        secret: "hunter2",
+        installFails: false,
+        signsInWithoutHelper: false,
+        installs: true,
+      },
+      {
+        name: "does not offer the app key to a host where adding it failed",
+        secret: "hunter2",
+        installFails: true,
+        signsInWithoutHelper: false,
+        installs: false,
+      },
+      {
+        name: "does not add the app key after an empty answer",
+        secret: "",
+        installFails: false,
+        signsInWithoutHelper: false,
+        installs: false,
+      },
+      {
+        name: "does not add the app key when the typed secret did not sign in",
+        secret: "hunter2",
+        installFails: false,
+        signsInWithoutHelper: true,
+        installs: false,
+      },
+    ])("$name", ({ secret, installFails, signsInWithoutHelper, installs }) =>
+      Effect.gen(function* () {
+        const appKeyPath = "/data/ssh-app-key/id_ed25519";
+        const appKeyHosts = new Set<string>();
+        const installScripts: Array<string> = [];
         const launches: Array<ReadonlyArray<string>> = [];
         const passwordRequests: Array<SshAuth.SshPasswordRequest> = [];
+        const denied = "julius@devbox: Permission denied (publickey,password).\r\n";
         const spawner = ChildProcessSpawner.make((command) =>
           Effect.gen(function* () {
             const args = commandArgs(command);
+            const host = args.includes("other") ? "other" : "devbox";
             if (args.includes("-G")) {
               return makeSuccessfulProcess("identityfile ~/.ssh/work_key\n");
             }
-            if (args.includes("BatchMode=yes") && !args.includes(appKeyPath ?? "")) {
-              return {
-                ...makeSuccessfulProcess(""),
-                exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(255)),
-                stderr: Stream.make(
-                  new TextEncoder().encode(
-                    "julius@devbox: Permission denied (publickey,password).\r\n",
-                  ),
-                ),
-              };
+            const signedInWithAppKey = args.includes(appKeyPath) && appKeyHosts.has(host);
+            if (!signedInWithAppKey) {
+              if (args.includes("BatchMode=yes")) {
+                return failedProcess(denied);
+              }
+              const probe = args.includes("NumberOfPasswordPrompts=1");
+              if (probe || !signsInWithoutHelper) {
+                if (askThroughHelper(command, PASSWORD_QUESTION) !== secret || probe) {
+                  return failedProcess(denied);
+                }
+              }
             }
             if (args.includes("-N")) {
               return makeRunningProcess(() => undefined);
@@ -1384,19 +1544,25 @@ describe("ssh tunnel scripts", () => {
                 ? yield* stdin.stream.pipe(Stream.decodeText(), Stream.mkString)
                 : "";
             if (script.includes("authorized_keys")) {
-              installedKeys.push(script);
+              installScripts.push(script);
+              if (installFails) {
+                return failedProcess("sh: cannot create /home/julius/.ssh/authorized_keys\n");
+              }
+              appKeyHosts.add(host);
               return makeSuccessfulProcess("");
             }
             launches.push(args);
             return makeSuccessfulProcess('{"remotePort":3773}\n');
           }),
         );
+        const recorded = new Set<string>();
         const appKey: SshAppKeyShape = {
-          existingPrivateKeyPath: Effect.sync(() => appKeyPath),
-          ensurePublicKey: Effect.sync(() => {
-            appKeyPath = "/data/ssh-app-key/id_ed25519";
-            return "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNpZWwtdGVzdC1rZXk ciel@desk";
-          }),
+          installedPrivateKeyPath: (target) =>
+            Effect.sync(() => (recorded.has(target.alias) ? appKeyPath : null)),
+          ensurePublicKey: Effect.succeed(
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNpZWwtdGVzdC1rZXk ciel@desk",
+          ),
+          recordInstalled: (target) => Effect.sync(() => void recorded.add(target.alias)),
         };
         const layer = Layer.mergeAll(
           NodeServices.layer,
@@ -1411,7 +1577,7 @@ describe("ssh tunnel scripts", () => {
               request: (request) =>
                 Effect.sync(() => {
                   passwordRequests.push(request);
-                  return { secret: "hunter2", installAppKey: true };
+                  return { secret, installAppKey: true };
                 }),
               confirmHostKey: () => Effect.succeed(false),
             }),
@@ -1426,26 +1592,33 @@ describe("ssh tunnel scripts", () => {
           const manager = yield* SshTunnel.SshEnvironmentManager;
           yield* manager.ensureEnvironment(target);
           assert.deepEqual(
-            passwordRequests.map((request) => request.canInstallAppKey),
-            [true],
+            passwordRequests.map((request) => [request.prompt, request.canInstallAppKey]),
+            [[PASSWORD_QUESTION.trim(), true]],
           );
-          assert.lengthOf(installedKeys, 1);
-          assert.include(installedKeys[0], "AAAAC3NzaC1lZDI1NTE5AAAAIGNpZWwtdGVzdC1rZXk");
+          assert.lengthOf(installScripts, installs || installFails ? 1 : 0);
           assert.notInclude(launches[0] ?? [], "-i");
+          assert.equal(recorded.has("devbox"), installs);
         }).pipe(Effect.provide(layer), Effect.scoped);
 
-        // A new app run has no password; the key it installed signs in alone.
+        // A new app run has no secret. Only a host the key was added to gets it.
         launches.length = 0;
         yield* Effect.gen(function* () {
           const manager = yield* SshTunnel.SshEnvironmentManager;
           yield* manager.ensureEnvironment(target);
-          assert.lengthOf(passwordRequests, 1);
-          assert.lengthOf(installedKeys, 1);
           const launch = launches[0] ?? [];
-          assert.equal(launch[launch.indexOf("-i") + 1], "/data/ssh-app-key/id_ed25519");
+          if (installs) {
+            assert.lengthOf(passwordRequests, 1);
+            assert.equal(launch[launch.indexOf("-i") + 1], appKeyPath);
+          } else {
+            assert.notInclude(launch, appKeyPath);
+          }
+          launches.length = 0;
+          yield* manager.ensureEnvironment({ ...target, alias: "other", hostname: "other" });
+          assert.notInclude(launches[0] ?? [], appKeyPath);
         }).pipe(Effect.provide(layer), Effect.scoped);
       }),
-  );
+    );
+  });
 
   it.effect.each(["local tunnel", "remote server"] as const)(
     "waits for %s shutdown before reconnecting the same target",

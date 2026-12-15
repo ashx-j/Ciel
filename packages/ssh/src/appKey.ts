@@ -4,23 +4,35 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import type { SshAuthOptions } from "./auth.ts";
-import { runSshCommand, shellSingleQuote } from "./command.ts";
+import { runSshCommand, shellSingleQuote, targetConnectionKey } from "./command.ts";
 import { SshAppKeyError } from "./errors.ts";
 
 const APP_KEY_FILE_NAME = "id_ed25519";
+// The connections whose authorized_keys this app added its key to, as a JSON array.
+const APP_KEY_HOSTS_FILE_NAME = "hosts.json";
 const APP_KEY_INSTALL_TIMEOUT_MS = 20_000;
 
-/** One key pair per app install, offered to every host next to the user's own identities. */
+/**
+ * One key pair per app install. ssh tries a `-i` identity before the user's own, so the key is
+ * offered only to hosts this app added it to, where it cannot use up the server's sign-in tries.
+ */
 export interface SshAppKeyShape {
-  /** The private key's path once the key pair exists, otherwise null. */
-  readonly existingPrivateKeyPath: Effect.Effect<string | null>;
+  /** The private key's path when this app added the key to `target`, otherwise null. */
+  readonly installedPrivateKeyPath: (
+    target: DesktopSshEnvironmentTarget,
+  ) => Effect.Effect<string | null>;
   /** The public key line, after creating the key pair when it does not exist yet. */
   readonly ensurePublicKey: Effect.Effect<string, SshAppKeyError>;
+  /** Records that `target` now has the key in its authorized_keys. */
+  readonly recordInstalled: (
+    target: DesktopSshEnvironmentTarget,
+  ) => Effect.Effect<void, SshAppKeyError>;
 }
 
 const runKeyTool = Effect.fn("ssh/appKey.runKeyTool")(function* (
@@ -29,8 +41,12 @@ const runKeyTool = Effect.fn("ssh/appKey.runKeyTool")(function* (
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const child = yield* spawner.spawn(ChildProcess.make(command, args));
-  const [stderr, exitCode] = yield* Effect.all(
-    [child.stderr.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
+  const [stdout, stderr, exitCode] = yield* Effect.all(
+    [
+      child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+      child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+      child.exitCode,
+    ],
     { concurrency: "unbounded" },
   );
   if (Number(exitCode) !== 0) {
@@ -38,6 +54,7 @@ const runKeyTool = Effect.fn("ssh/appKey.runKeyTool")(function* (
       message: `${command} exited with ${Number(exitCode)}: ${stderr.trim()}`,
     });
   }
+  return stdout;
 }, Effect.scoped);
 
 // ssh ignores a private key that other accounts can read. On Windows that is the file's ACL, which
@@ -57,6 +74,10 @@ const restrictPrivateKey = Effect.fn("ssh/appKey.restrictPrivateKey")(function* 
   yield* runKeyTool("icacls.exe", [privateKeyPath, "/inheritance:r", "/grant:r", `${user}:F`]);
 });
 
+const HostsJson = Schema.fromJsonString(Schema.Array(Schema.String));
+const decodeHosts = Schema.decodeUnknownEffect(HostsJson);
+const encodeHosts = Schema.encodeEffect(HostsJson);
+
 export const makeSshAppKey = Effect.fn("ssh/appKey.make")(function* (directory: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -67,17 +88,21 @@ export const makeSshAppKey = Effect.fn("ssh/appKey.make")(function* (directory: 
   const hostname = yield* HostProcess.Hostname;
   const privateKeyPath = path.join(directory, APP_KEY_FILE_NAME);
   const publicKeyPath = `${privateKeyPath}.pub`;
+  const hostsPath = path.join(directory, APP_KEY_HOSTS_FILE_NAME);
   const lock = Semaphore.makeUnsafe(1);
 
-  const keyPairExists = Effect.all([fs.exists(privateKeyPath), fs.exists(publicKeyPath)]).pipe(
-    Effect.map(([privateKey, publicKey]) => privateKey && publicKey),
-    Effect.orElseSucceed(() => false),
+  // A list that no longer parses is dropped; those hosts are asked for their secret once more.
+  const readHosts = fs.exists(hostsPath).pipe(
+    Effect.flatMap((exists) => (exists ? fs.readFileString(hostsPath) : Effect.succeed("[]"))),
+    Effect.flatMap((text) =>
+      decodeHosts(text).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => [])),
+    ),
   );
 
-  // A half-written pair from an interrupted run is replaced; ssh-keygen would stop to ask.
+  // A new key pair is in no host's authorized_keys, so it starts with no recorded hosts.
   const generate = Effect.gen(function* () {
     yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
-    yield* fs.remove(privateKeyPath, { force: true });
+    yield* fs.remove(hostsPath, { force: true });
     yield* fs.remove(publicKeyPath, { force: true });
     yield* runKeyTool(keygen, [
       "-q",
@@ -96,9 +121,13 @@ export const makeSshAppKey = Effect.fn("ssh/appKey.make")(function* (directory: 
     yield* Effect.logInfo("ssh.appKey.created", { privateKeyPath });
   });
 
+  // The private key is what hosts trust, so a missing public key is rebuilt from it.
   const ensurePublicKey = Effect.gen(function* () {
-    if (!(yield* keyPairExists)) {
+    if (!(yield* fs.exists(privateKeyPath))) {
       yield* generate;
+    } else if (!(yield* fs.exists(publicKeyPath))) {
+      const publicKey = yield* runKeyTool(keygen, ["-y", "-P", "", "-f", privateKeyPath]);
+      yield* fs.writeFileString(publicKeyPath, `${publicKey.trim()}\n`);
     }
     return (yield* fs.readFileString(publicKeyPath)).trim();
   }).pipe(
@@ -111,11 +140,32 @@ export const makeSshAppKey = Effect.fn("ssh/appKey.make")(function* (directory: 
     Effect.provide(context),
   );
 
-  return {
-    existingPrivateKeyPath: keyPairExists.pipe(
-      Effect.map((exists) => (exists ? privateKeyPath : null)),
+  const installedPrivateKeyPath = (target: DesktopSshEnvironmentTarget) =>
+    Effect.all([readHosts, fs.exists(privateKeyPath)]).pipe(
+      Effect.map(([hosts, exists]) =>
+        exists && hosts.includes(targetConnectionKey(target)) ? privateKeyPath : null,
+      ),
+      Effect.orElseSucceed(() => null),
+    );
+
+  const recordInstalled = Effect.fn("ssh/appKey.recordInstalled")(
+    function* (target: DesktopSshEnvironmentTarget) {
+      const hosts = yield* readHosts;
+      const host = targetConnectionKey(target);
+      if (!hosts.includes(host)) {
+        yield* fs.writeFileString(hostsPath, yield* encodeHosts([...hosts, host]));
+      }
+    },
+    lock.withPermit,
+    Effect.mapError(
+      (cause) => new SshAppKeyError({ message: "Failed to record the app key's host.", cause }),
     ),
+  );
+
+  return {
+    installedPrivateKeyPath,
     ensurePublicKey,
+    recordInstalled,
   } satisfies SshAppKeyShape;
 });
 
@@ -165,7 +215,10 @@ export const appKeyIdentityFiles = Effect.fn("ssh/appKey.identityFiles")(functio
   return [...defaults, privateKeyPath];
 });
 
-/** Appends `publicKey` to the remote `~/.ssh/authorized_keys` unless the key is already there. */
+/**
+ * Appends `publicKey` to the remote `~/.ssh/authorized_keys` unless a line already starts with its
+ * type and key, whatever its comment. A commented-out or option-prefixed line does not count.
+ */
 export function buildAuthorizedKeysInstallScript(publicKey: string): string {
   return `umask 077
 key=${shellSingleQuote(publicKey.trim())}
@@ -173,7 +226,7 @@ blob=$(printf '%s\\n' "$key" | cut -d ' ' -f 1,2)
 dir="$HOME/.ssh"
 file="$dir/authorized_keys"
 [ -d "$dir" ] || mkdir "$dir" || exit 1
-if [ -f "$file" ] && grep -qF -- "$blob" "$file"; then exit 0; fi
+if [ -f "$file" ] && awk -v k="$blob" '$1 " " $2 == k { found = 1 } END { exit !found }' "$file"; then exit 0; fi
 if [ -s "$file" ] && [ -n "$(tail -c 1 "$file")" ]; then printf '\\n' >> "$file" || exit 1; fi
 printf '%s\\n' "$key" >> "$file"
 `;

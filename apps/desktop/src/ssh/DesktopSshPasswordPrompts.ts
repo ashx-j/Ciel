@@ -535,6 +535,7 @@ export const make = Effect.fn("desktop.sshPasswordPrompts.make")(function* (
             requestId,
             destination: input.destination,
             username: input.username,
+            host: input.host,
             keyType: input.keyType,
             fingerprint: input.fingerprint,
             expiresAt,

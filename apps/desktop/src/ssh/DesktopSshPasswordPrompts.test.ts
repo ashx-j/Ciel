@@ -248,6 +248,7 @@ describe("DesktopSshPasswordPrompts", () => {
         .requestHostKeyTrust({
           destination: "devbox",
           username: "julius",
+          host: "jump",
           keyType: "ED25519",
           fingerprint: "SHA256:q5jt2x/7JcoB4411FSXeAa+moM0LfO6tyA236vA221o",
         })
@@ -265,6 +266,7 @@ describe("DesktopSshPasswordPrompts", () => {
           requestId: "",
           destination: "devbox",
           username: "julius",
+          host: "jump",
           keyType: "ED25519",
           fingerprint: "SHA256:q5jt2x/7JcoB4411FSXeAa+moM0LfO6tyA236vA221o",
           expiresAt: "",

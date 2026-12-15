@@ -6,7 +6,7 @@ import { isUnknownHostKeyFailure, parseHostKeyPrompt } from "./hostKey.ts";
 const FINGERPRINT = "SHA256:q5jt2x/7JcoB4411FSXeAa+moM0LfO6tyA236vA221o";
 
 describe("ssh host keys", () => {
-  it.effect("reads the key type and fingerprint from ssh's unknown host question", () =>
+  it.effect("reads the host, key type and fingerprint from ssh's unknown host question", () =>
     Effect.sync(() => {
       const openSsh10 = `The authenticity of host '[127.0.0.1]:2222 ([127.0.0.1]:2222)' can't be established.
 ED25519 key fingerprint is: ${FINGERPRINT}
@@ -16,15 +16,27 @@ Are you sure you want to continue connecting (yes/no/[fingerprint])? `;
 ECDSA key fingerprint is ${FINGERPRINT}.
 Are you sure you want to continue connecting (yes/no/[fingerprint])? `;
 
+      const viaJumpHost = `The authenticity of host 'devbox (<no hostip for proxy command>)' can't be established.
+ED25519 key fingerprint is: ${FINGERPRINT}
+Are you sure you want to continue connecting (yes/no/[fingerprint])? `;
+
       assert.deepEqual(parseHostKeyPrompt(openSsh10), {
+        host: "[127.0.0.1]:2222",
         keyType: "ED25519",
         fingerprint: FINGERPRINT,
       });
       assert.deepEqual(parseHostKeyPrompt(openSsh8), {
+        host: "devbox",
         keyType: "ECDSA",
         fingerprint: FINGERPRINT,
       });
       assert.deepEqual(parseHostKeyPrompt(openSsh10.split(/\s+/u).join(" ")), {
+        host: "[127.0.0.1]:2222",
+        keyType: "ED25519",
+        fingerprint: FINGERPRINT,
+      });
+      assert.deepEqual(parseHostKeyPrompt(viaJumpHost), {
+        host: "devbox",
         keyType: "ED25519",
         fingerprint: FINGERPRINT,
       });

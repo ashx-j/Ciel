@@ -513,6 +513,9 @@ export interface DesktopSshHostKeyPromptRequest {
   requestId: string;
   destination: string;
   username: string | null;
+  // The host whose key this is, exactly as ssh printed it in its question, such as "devbox" or
+  // "[10.0.0.5]:2222". A jump host's key names the jump host, not `destination`.
+  host: string;
   // As ssh prints it, such as "ED25519".
   keyType: string;
   // Such as "SHA256:...".

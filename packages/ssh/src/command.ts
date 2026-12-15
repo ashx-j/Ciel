@@ -11,7 +11,7 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { buildSshChildEnvironment, type SshAuthOptions } from "./auth.ts";
+import { buildSshChildEnvironment, type SshAuthOptions, type SshTrustedHostKey } from "./auth.ts";
 import { SshCommandError, SshInvalidTargetError } from "./errors.ts";
 
 const DEFAULT_SSH_COMMAND_TIMEOUT_MS = 60_000;
@@ -41,8 +41,7 @@ export interface RunSshCommandOptions extends SshAuthOptions {
   readonly timeoutMs?: number;
   /** Keep the end of long failed-command stdout, where the final cause usually is. */
   readonly keepErrorOutputTail?: boolean;
-  readonly hostKeyAnswer?: string;
-  readonly promptLogPath?: string;
+  readonly trustedHostKey?: SshTrustedHostKey;
 }
 
 function parseSshConfigOutput(stdout: string): Map<string, string> {
@@ -258,8 +257,8 @@ const runSshCommandInScope = Effect.fn("ssh/command.runSshCommand.inScope")(func
   const hostSpec = yield* buildSshHostSpecEffect(target);
   const environment = yield* buildSshChildEnvironment({
     ...(input.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),
-    ...(input.authSecret === undefined ? {} : { authSecret: input.authSecret }),
-    ...(input.hostKeyAnswer === undefined ? {} : { hostKeyAnswer: input.hostKeyAnswer }),
+    ...(input.authAnswer === undefined ? {} : { authAnswer: input.authAnswer }),
+    ...(input.trustedHostKey === undefined ? {} : { trustedHostKey: input.trustedHostKey }),
     ...(input.promptLogPath === undefined ? {} : { promptLogPath: input.promptLogPath }),
   }).pipe(
     Effect.mapError(

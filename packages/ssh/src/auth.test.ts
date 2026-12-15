@@ -18,11 +18,15 @@ import {
   buildSshChildEnvironment,
   isSshAgentSigningFailure,
   isSshAuthFailure,
+  parseAskpassLog,
   sshAuthFailureAllowsPublicKey,
 } from "./auth.ts";
 import { parseHostKeyPrompt } from "./hostKey.ts";
 
 const windowsHost = HostProcess.Platform.defaultValue() === "win32";
+
+const PASSWORD_QUESTION = "julius@devbox's password: ";
+const AUTH_ANSWER = { prompt: PASSWORD_QUESTION, secret: "super-secret" };
 
 const HOST_KEY_QUESTION = `The authenticity of host '[127.0.0.1]:2222 ([127.0.0.1]:2222)' can't be established.
 ED25519 key fingerprint is: SHA256:q5jt2x/7JcoB4411FSXeAa+moM0LfO6tyA236vA221o
@@ -96,7 +100,7 @@ describe("ssh auth", () => {
       const path = yield* Path.Path;
       const directory = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ssh-askpass-test-" });
       const env = yield* buildSshChildEnvironment({
-        authSecret: "super-secret",
+        authAnswer: AUTH_ANSWER,
         interactiveAuth: true,
         askpassDirectory: directory,
         baseEnv: {},
@@ -106,9 +110,13 @@ describe("ssh auth", () => {
       assert.equal(env.SSH_ASKPASS, askpassPath);
       assert.equal(env.SSH_ASKPASS_REQUIRE, "force");
       assert.equal(env.T3_SSH_AUTH_SECRET, "super-secret");
+      assert.equal(env.CIEL_SSH_AUTH_PROMPT, PASSWORD_QUESTION);
       assert.equal(env.DISPLAY, "t3code");
       assert.equal(yield* fs.exists(askpassPath), true);
-      assert.include(yield* fs.readFileString(askpassPath), 'printf "%s\\n" "$T3_SSH_AUTH_SECRET"');
+      assert.include(
+        yield* fs.readFileString(askpassPath),
+        "printf '%s\\n' \"$T3_SSH_AUTH_SECRET\"",
+      );
     }).pipe(
       Effect.provide(Layer.merge(NodeServices.layer, Layer.succeed(HostProcess.Platform, "linux"))),
     ),
@@ -174,7 +182,7 @@ describe("ssh auth", () => {
           }),
         );
         const env = yield* buildSshChildEnvironment({
-          authSecret: "super-secret",
+          authAnswer: AUTH_ANSWER,
           interactiveAuth: true,
           askpassDirectory: dir,
           baseEnv: {},
@@ -198,7 +206,7 @@ describe("ssh auth", () => {
       assert.equal(yield* fs.exists(`${dir}\\ssh-askpass.cmd`), false);
       assert.include(
         yield* fs.readFileString(`${dir}\\ssh-askpass.sh`),
-        'printf "%s\\n" "$T3_SSH_AUTH_SECRET"',
+        "printf '%s\\n' \"$T3_SSH_AUTH_SECRET\"",
       );
     }).pipe(
       Effect.provide(Layer.merge(NodeServices.layer, Layer.succeed(HostProcess.Platform, "win32"))),
@@ -206,7 +214,7 @@ describe("ssh auth", () => {
   );
 
   it.effect.skipIf(windowsHost)(
-    "answers ssh's host key question from its own setting and never with the password",
+    "answers only the host key the user trusted, and a secret only the question it was typed for",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
@@ -260,34 +268,96 @@ describe("ssh auth", () => {
               ),
           },
         ];
+        const fingerprint = "SHA256:q5jt2x/7JcoB4411FSXeAa+moM0LfO6tyA236vA221o";
+        const trusted = {
+          CIEL_SSH_HOST_KEY_HOST: "[127.0.0.1]:2222",
+          CIEL_SSH_HOST_KEY_ANSWER: fingerprint,
+        };
+        const passphraseQuestion = "Enter passphrase for key '/home/julius/.ssh/id_ed25519': ";
         for (const [index, helper] of helpers.entries()) {
+          // The Node helper sees the words of a split question joined by single spaces, and the
+          // question a secret answers comes from that same helper's log.
+          const asSeen = (prompt: string) =>
+            index === 0 ? prompt : prompt.split(/\s+/u).join(" ");
+          const secret = {
+            T3_SSH_AUTH_SECRET: "super-secret",
+            CIEL_SSH_AUTH_PROMPT: asSeen(PASSWORD_QUESTION),
+          };
           const log = path.join(directory, `prompts-${index}.log`);
-          const fingerprint = "SHA256:q5jt2x/7JcoB4411FSXeAa+moM0LfO6tyA236vA221o";
+          const logged = { CIEL_SSH_PROMPT_LOG: log };
+          // A host key question never gets the secret, even when it is the secret's question.
           assert.equal(
-            yield* helper.run(HOST_KEY_QUESTION, { T3_SSH_AUTH_SECRET: "super-secret" }),
+            yield* helper.run(HOST_KEY_QUESTION, {
+              T3_SSH_AUTH_SECRET: "super-secret",
+              CIEL_SSH_AUTH_PROMPT: HOST_KEY_QUESTION,
+            }),
             "no\n",
           );
           assert.equal(
-            yield* helper.run(HOST_KEY_QUESTION, {
-              CIEL_SSH_HOST_KEY_ANSWER: fingerprint,
-              CIEL_SSH_PROMPT_LOG: log,
-            }),
+            yield* helper.run(HOST_KEY_QUESTION, { ...trusted, ...logged }),
             `${fingerprint}\n`,
+          );
+          // The same key on another host, such as the destination behind a jump host, gets "no".
+          assert.equal(
+            yield* helper.run(HOST_KEY_QUESTION.replace("[127.0.0.1]:2222 ", "devbox "), {
+              ...trusted,
+              ...logged,
+            }),
+            "no\n",
           );
           assert.equal(
             yield* helper.run("Please type 'yes', 'no' or the fingerprint: ", {
-              CIEL_SSH_HOST_KEY_ANSWER: fingerprint,
-              CIEL_SSH_PROMPT_LOG: log,
+              ...trusted,
+              ...logged,
             }),
             "no\n",
           );
           assert.equal(
-            yield* helper.run("julius@devbox's password: ", { T3_SSH_AUTH_SECRET: "super-secret" }),
+            yield* helper.run(PASSWORD_QUESTION, { ...secret, ...logged }),
             "super-secret\n",
           );
-          const logged = yield* fs.readFileString(log);
-          assert.deepEqual(parseHostKeyPrompt(logged), { keyType: "ED25519", fingerprint });
-          assert.include(logged, "Please type 'yes'");
+          // A secret typed for one question never answers another.
+          assert.equal(yield* helper.run(passphraseQuestion, { ...secret, ...logged }), "");
+          assert.equal(
+            yield* helper.run(PASSWORD_QUESTION, {
+              T3_SSH_AUTH_SECRET: "super-secret",
+              CIEL_SSH_AUTH_PROMPT: asSeen(passphraseQuestion),
+              ...logged,
+            }),
+            "",
+          );
+          assert.equal(
+            yield* helper.run("Confirm user presence for key ED25519-SK", {
+              ...secret,
+              ...logged,
+              SSH_ASKPASS_PROMPT: "none",
+            }),
+            "",
+          );
+
+          const questions = parseAskpassLog(yield* fs.readFileString(log));
+          assert.deepEqual(
+            questions.map((question) => ({ ...question, prompt: question.prompt.trim() })),
+            [
+              { prompt: asSeen(HOST_KEY_QUESTION).trim(), answered: true },
+              {
+                prompt: asSeen(HOST_KEY_QUESTION.replace("[127.0.0.1]:2222 ", "devbox ")).trim(),
+                answered: false,
+              },
+              {
+                prompt: asSeen("Please type 'yes', 'no' or the fingerprint: ").trim(),
+                answered: false,
+              },
+              { prompt: asSeen(PASSWORD_QUESTION).trim(), answered: true },
+              { prompt: asSeen(passphraseQuestion).trim(), answered: false },
+              { prompt: asSeen(PASSWORD_QUESTION).trim(), answered: false },
+            ],
+          );
+          assert.deepEqual(parseHostKeyPrompt(questions[0]?.prompt ?? ""), {
+            host: "[127.0.0.1]:2222",
+            keyType: "ED25519",
+            fingerprint,
+          });
         }
       }).pipe(Effect.provide(NodeServices.layer)),
   );
@@ -320,9 +390,10 @@ describe("ssh auth", () => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const askpassPath = () =>
-        buildSshChildEnvironment({ interactiveAuth: true, authSecret: "pw" }).pipe(
-          Effect.map((env) => env.SSH_ASKPASS ?? ""),
-        );
+        buildSshChildEnvironment({
+          interactiveAuth: true,
+          authAnswer: { prompt: "Password: ", secret: "pw" },
+        }).pipe(Effect.map((env) => env.SSH_ASKPASS ?? ""));
       const runtimeDirectoryOf = (askpass: string) => path.dirname(path.dirname(askpass));
 
       const first = yield* askpassPath();
@@ -356,9 +427,10 @@ describe("ssh auth", () => {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         const askpassPath = () =>
-          buildSshChildEnvironment({ interactiveAuth: true, authSecret: "pw" }).pipe(
-            Effect.map((env) => env.SSH_ASKPASS ?? ""),
-          );
+          buildSshChildEnvironment({
+            interactiveAuth: true,
+            authAnswer: { prompt: "Password: ", secret: "pw" },
+          }).pipe(Effect.map((env) => env.SSH_ASKPASS ?? ""));
         const runtimeDirectoryOf = (askpass: string) => path.dirname(path.dirname(askpass));
 
         const first = yield* askpassPath();
@@ -424,7 +496,7 @@ describe("ssh auth", () => {
       };
       const askpassPath = buildSshChildEnvironment({
         interactiveAuth: true,
-        authSecret: "pw",
+        authAnswer: { prompt: "Password: ", secret: "pw" },
       }).pipe(
         Effect.map((env) => env.SSH_ASKPASS ?? ""),
         Effect.provideService(FileSystem.FileSystem, trackedFs),
@@ -473,7 +545,7 @@ describe("ssh auth", () => {
       assert.equal(yield* Fiber.join(next), first);
       assert.equal(callsDuringCancellation, callsBeforeCancellation);
       assert.equal(helperWrites, 3);
-      assert.include(yield* fs.readFileString(first), 'printf "%s\\n" "$T3_SSH_AUTH_SECRET"');
+      assert.include(yield* fs.readFileString(first), "printf '%s\\n' \"$T3_SSH_AUTH_SECRET\"");
     }).pipe(
       Effect.provide(Layer.merge(NodeServices.layer, Layer.succeed(HostProcess.Platform, "linux"))),
     ),

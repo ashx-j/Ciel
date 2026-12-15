@@ -4,6 +4,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import * as Result from "effect/Result";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -67,6 +69,11 @@ describe("ssh app key", () => {
           expected: `ssh-rsa AAAAB3other user@laptop\n${PUBLIC_KEY}\n`,
         },
         {
+          name: "key only in a commented-out line",
+          existing: `# ${PUBLIC_KEY}\n`,
+          expected: `# ${PUBLIC_KEY}\n${PUBLIC_KEY}\n`,
+        },
+        {
           name: "key already there under another comment",
           existing:
             "ssh-rsa AAAAB3other user@laptop\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNpZWwtdGVzdC1rZXk old\n",
@@ -98,7 +105,48 @@ describe("ssh app key", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect.skipIf(windowsHost)("creates one private key pair and reuses it", () =>
+  it.effect.skipIf(windowsHost)(
+    "creates one key pair, offers it only to recorded hosts, and keeps it without its public file",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = path.join(
+          yield* fs.makeTempDirectoryScoped({ prefix: "ciel-app-key-" }),
+          "ssh-app-key",
+        );
+        const appKey = yield* makeSshAppKey(directory);
+        const otherTarget = { ...target, alias: "other", hostname: "other" };
+        const privateKeyPath = path.join(directory, "id_ed25519");
+
+        assert.isNull(yield* appKey.installedPrivateKeyPath(target));
+        const publicKey = yield* appKey.ensurePublicKey;
+        assert.match(publicKey, /^ssh-ed25519 \S+ ciel@\S+$/u);
+        assert.equal((yield* fs.stat(privateKeyPath)).mode & 0o777, 0o600);
+        assert.equal(yield* appKey.ensurePublicKey, publicKey);
+        assert.isNull(yield* appKey.installedPrivateKeyPath(target));
+
+        yield* appKey.recordInstalled(target);
+        assert.equal(yield* appKey.installedPrivateKeyPath(target), privateKeyPath);
+        assert.isNull(yield* appKey.installedPrivateKeyPath(otherTarget));
+
+        const privateKey = yield* fs.readFileString(privateKeyPath);
+        yield* fs.remove(`${privateKeyPath}.pub`);
+        assert.equal(
+          (yield* appKey.ensurePublicKey).split(" ").slice(0, 2).join(" "),
+          publicKey.split(" ").slice(0, 2).join(" "),
+        );
+        assert.equal(yield* fs.readFileString(privateKeyPath), privateKey);
+        assert.equal(yield* appKey.installedPrivateKeyPath(target), privateKeyPath);
+
+        // A new key pair is in no host's authorized_keys yet.
+        yield* fs.remove(privateKeyPath);
+        assert.notEqual(yield* appKey.ensurePublicKey, publicKey);
+        assert.isNull(yield* appKey.installedPrivateKeyPath(target));
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect.skipIf(windowsHost)("keeps the key when it cannot tell whether the key exists", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -106,15 +154,29 @@ describe("ssh app key", () => {
         yield* fs.makeTempDirectoryScoped({ prefix: "ciel-app-key-" }),
         "ssh-app-key",
       );
-      const appKey = yield* makeSshAppKey(directory);
-
-      assert.isNull(yield* appKey.existingPrivateKeyPath);
-      const publicKey = yield* appKey.ensurePublicKey;
-      assert.match(publicKey, /^ssh-ed25519 \S+ ciel@\S+$/u);
       const privateKeyPath = path.join(directory, "id_ed25519");
-      assert.equal(yield* appKey.existingPrivateKeyPath, privateKeyPath);
-      assert.equal((yield* fs.stat(privateKeyPath)).mode & 0o777, 0o600);
-      assert.equal(yield* appKey.ensurePublicKey, publicKey);
+      yield* (yield* makeSshAppKey(directory)).ensurePublicKey;
+      const privateKey = yield* fs.readFileString(privateKeyPath);
+
+      const failingFs: FileSystem.FileSystem = {
+        ...fs,
+        exists: (file) =>
+          file === privateKeyPath
+            ? Effect.fail(
+                PlatformError.systemError({
+                  _tag: "PermissionDenied",
+                  module: "FileSystem",
+                  method: "exists",
+                  pathOrDescriptor: file,
+                }),
+              )
+            : fs.exists(file),
+      };
+      const appKey = yield* makeSshAppKey(directory).pipe(
+        Effect.provideService(FileSystem.FileSystem, failingFs),
+      );
+      assert.isTrue(Result.isFailure(yield* Effect.result(appKey.ensurePublicKey)));
+      assert.equal(yield* fs.readFileString(privateKeyPath), privateKey);
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
