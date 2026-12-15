@@ -79,6 +79,14 @@ function press(target: { element(): Element }) {
   if (element instanceof HTMLElement) element.click();
 }
 
+function typeAnswer(value: string) {
+  const field = document.querySelector<HTMLInputElement>('input[name="ssh-password"]');
+  if (!field) throw new Error("Missing the answer field");
+  // React reads a typed value through the element's own setter.
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, value);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
 it("asks before it adds the app's key, and sends the choice with the answer", async () => {
   using bridge = stubPromptBridge();
   const stopQueue = startSshPasswordPromptQueue();
@@ -91,24 +99,35 @@ it("asks before it adds the app's key, and sends the choice with the answer", as
   bridge.prompt("key-1", "first-host");
   await expect.element(screen.getByText("julius@first-host")).toBeVisible();
   await expect.element(screen.getByRole("checkbox")).not.toBeInTheDocument();
+  typeAnswer("123456");
   press(screen.getByRole("button", { name: "Continue" }));
   await vi.waitFor(() =>
-    expect(bridge.resolve).toHaveBeenLastCalledWith("key-1", "", { installAppKey: false }),
+    expect(bridge.resolve).toHaveBeenLastCalledWith("key-1", "123456", { installAppKey: false }),
   );
 
   bridge.prompt("key-2", "second-host", true);
   await expect.element(screen.getByText("julius@second-host")).toBeVisible();
   await expect.element(screen.getByText("Don't ask again on this machine")).toBeVisible();
+  typeAnswer("hunter2");
   press(screen.getByRole("button", { name: "Continue" }));
   await vi.waitFor(() =>
-    expect(bridge.resolve).toHaveBeenLastCalledWith("key-2", "", { installAppKey: true }),
+    expect(bridge.resolve).toHaveBeenLastCalledWith("key-2", "hunter2", { installAppKey: true }),
   );
 
   bridge.prompt("key-3", "third-host", true);
   await expect.element(screen.getByText("julius@third-host")).toBeVisible();
   press(screen.getByRole("checkbox"));
+  typeAnswer("hunter2");
   press(screen.getByRole("button", { name: "Continue" }));
   await vi.waitFor(() =>
-    expect(bridge.resolve).toHaveBeenLastCalledWith("key-3", "", { installAppKey: false }),
+    expect(bridge.resolve).toHaveBeenLastCalledWith("key-3", "hunter2", { installAppKey: false }),
+  );
+
+  // An empty answer never carries the consent, whatever the checkbox says.
+  bridge.prompt("key-4", "fourth-host", true);
+  await expect.element(screen.getByText("julius@fourth-host")).toBeVisible();
+  press(screen.getByRole("button", { name: "Continue" }));
+  await vi.waitFor(() =>
+    expect(bridge.resolve).toHaveBeenLastCalledWith("key-4", "", { installAppKey: false }),
   );
 });

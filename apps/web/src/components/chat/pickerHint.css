@@ -9,7 +9,7 @@
 
 @media (prefers-reduced-motion: no-preference) {
   [data-picker-hint] {
-    animation: picker-hint-nudge 1.8s ease-in-out 1.4s infinite;
+    animation: picker-hint-nudge 1.8s ease-in-out 1.4s 4;
   }
 
   [data-picker-hint-note] {

@@ -113,13 +113,9 @@ export function WelcomeMachinesStep({
     return () => window.clearTimeout(timer);
   }, [waitingOnAnswer]);
   const question = asked ?? answered;
-  const view = question === null ? "machines" : `${question.kind}:${question.request.requestId}`;
-  // A question arrives from the right, and the machine list comes back from the left.
-  const [shown, setShown] = useState<{ view: string; direction: 1 | -1 | null }>({
-    view,
-    direction: null,
-  });
-  if (shown.view !== view) setShown({ view, direction: view === "machines" ? -1 : 1 });
+  // After a question, the machine list comes back from the left.
+  const [questionShown, setQuestionShown] = useState(false);
+  if (question !== null && !questionShown) setQuestionShown(true);
   const { environments } = useEnvironments();
   const primary = environments.find(
     (environment) => environment.environmentId === primaryEnvironmentId,
@@ -166,19 +162,11 @@ export function WelcomeMachinesStep({
     await connectTarget(target);
   };
 
+  // The same as typing the name: ssh reads the rest from the user's config on every connect.
   const addSuggestedHost = async (host: DesktopDiscoveredSshHost) => {
-    if (!desktopBridge) return;
     setError(null);
     setConnectingTo(host.alias);
-    let target: DesktopSshEnvironmentTarget;
-    try {
-      target = await desktopBridge.resolveSshHost(host.alias);
-    } catch (cause) {
-      setConnectingTo(null);
-      setError(formatDesktopSshConnectionError(cause));
-      return;
-    }
-    await connectTarget(host.port === null ? target : { ...target, port: host.port });
+    await connectTarget(parseManualDesktopSshTarget({ host: host.alias, username: "", port: "" }));
   };
 
   const addPairingLink = async () => {
@@ -252,168 +240,173 @@ export function WelcomeMachinesStep({
   ) : null;
 
   return (
-    <WelcomeStepView viewKey={view} direction={shown.direction}>
-      {question?.kind === "trust" ? (
-        <WelcomeSshHostKeyView
-          request={question.request}
-          waiting={waitingOnAnswer}
-          onAccepted={() => setAnswered(question)}
-          onCancelled={() => setAnswered(null)}
-        />
-      ) : question?.kind === "sign-in" ? (
-        <WelcomeSshPasswordView
-          request={question.request}
-          waiting={waitingOnAnswer}
-          onAccepted={() => setAnswered(question)}
-          onCancelled={() => setAnswered(null)}
-        />
-      ) : (
-        <>
-          <WelcomeStepHeader title={<T>Add your other machines</T>}>
-            {desktopBridge && mode === "ssh" ? (
-              <T>
-                Ciel can run agents on your other machines. Enter one you reach over SSH, and Ciel
-                installs its server there and connects to it.
-              </T>
-            ) : (
-              <T>
-                Ciel can run agents on your other machines. Each one needs Ciel's server, and one
-                command installs it.
-              </T>
-            )}
-          </WelcomeStepHeader>
+    <>
+      {/* The list stays mounted under a question, so an agent setup running in it carries on. */}
+      <WelcomeStepView
+        viewKey="machines"
+        hidden={question !== null}
+        direction={questionShown ? -1 : null}
+      >
+        <WelcomeStepHeader title={<T>Add your other machines</T>}>
+          {desktopBridge && mode === "ssh" ? (
+            <T>
+              Ciel can run agents on your other machines. Enter one you reach over SSH, and Ciel
+              installs its server there and connects to it.
+            </T>
+          ) : (
+            <T>
+              Ciel can run agents on your other machines. Each one needs Ciel's server, and one
+              command installs it.
+            </T>
+          )}
+        </WelcomeStepHeader>
 
-          <div className="mt-8">
-            {primary ? (
-              <MachineRow environment={primary} detail={gt("This computer")} renderAgents={null} />
-            ) : null}
-            {others.map((environment) => (
-              <MachineRow
-                key={environment.environmentId}
-                environment={environment}
-                detail={null}
-                renderAgents={renderAgents}
-              />
-            ))}
-            {connectingTo !== null ? (
-              <div className="flex min-h-14 animate-step-in items-center gap-3 border-b border-border/60 py-2">
-                <span className="flex size-6 shrink-0 items-center justify-center">
-                  <Spinner size="md" tone="muted" />
+        <div className="mt-8">
+          {primary ? (
+            <MachineRow environment={primary} detail={gt("This computer")} renderAgents={null} />
+          ) : null}
+          {others.map((environment) => (
+            <MachineRow
+              key={environment.environmentId}
+              environment={environment}
+              detail={null}
+              renderAgents={renderAgents}
+            />
+          ))}
+          {connectingTo !== null ? (
+            <div className="flex min-h-14 animate-step-in items-center gap-3 border-b border-border/60 py-2">
+              <span className="flex size-6 shrink-0 items-center justify-center">
+                <Spinner size="md" tone="muted" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <span className="block truncate text-base font-medium text-foreground">
+                  {connectingTo}
                 </span>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  {mode === "ssh" ? (
+                    <T>Connecting. The first time, Ciel installs there, which can take a minute.</T>
+                  ) : (
+                    <T>Connecting.</T>
+                  )}
+                </p>
+              </div>
+            </div>
+          ) : null}
+
+          {mode === "link" && installCommand !== null ? (
+            <ol className="mt-5 space-y-5">
+              <li className="flex gap-3">
+                <StepNumber>1</StepNumber>
                 <div className="min-w-0 flex-1">
-                  <span className="block truncate text-base font-medium text-foreground">
-                    {connectingTo}
-                  </span>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    {mode === "ssh" ? (
-                      <T>
-                        Connecting. The first time, Ciel installs there, which can take a minute.
-                      </T>
-                    ) : (
-                      <T>Connecting.</T>
-                    )}
+                  <p className="text-sm font-medium text-foreground">
+                    <T>Run this in a terminal on the other machine</T>
+                  </p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                    <T>
+                      It installs Ciel on Linux, lets your local network reach it, and prints a
+                      pairing link.
+                    </T>
+                  </p>
+                  <InstallCommand command={installCommand} />
+                </div>
+              </li>
+              <li className="flex gap-3">
+                <StepNumber>2</StepNumber>
+                <div className="min-w-0 flex-1">
+                  <p className="mb-2 text-sm font-medium text-foreground">
+                    <T>Paste the link it prints</T>
+                  </p>
+                  {addForm}
+                  {addError}
+                  <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+                    <T>
+                      Ciel is already on that machine? Run <code>ciel pair</code> there for a link.
+                    </T>
                   </p>
                 </div>
-              </div>
-            ) : null}
-
-            {mode === "link" && installCommand !== null ? (
-              <ol className="mt-5 space-y-5">
-                <li className="flex gap-3">
-                  <StepNumber>1</StepNumber>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium text-foreground">
-                      <T>Run this in a terminal on the other machine</T>
-                    </p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                      <T>
-                        It installs Ciel on Linux, lets your local network reach it, and prints a
-                        pairing link.
-                      </T>
-                    </p>
-                    <InstallCommand command={installCommand} />
-                  </div>
-                </li>
-                <li className="flex gap-3">
-                  <StepNumber>2</StepNumber>
-                  <div className="min-w-0 flex-1">
-                    <p className="mb-2 text-sm font-medium text-foreground">
-                      <T>Paste the link it prints</T>
-                    </p>
-                    {addForm}
-                    {addError}
-                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                      <T>
-                        Ciel is already on that machine? Run <code>ciel pair</code> there for a
-                        link.
-                      </T>
-                    </p>
-                  </div>
-                </li>
-              </ol>
-            ) : (
-              <div className="mt-4">
-                {addForm}
-                {suggestedHosts.length > 0 ? (
-                  <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                    <span className="mr-1 text-xs text-muted-foreground">
-                      <T>From your SSH config</T>
-                    </span>
-                    {suggestedHosts.map((host) => (
-                      <Button
-                        key={`${host.alias}:${host.port ?? ""}`}
-                        variant="dashed"
-                        size="sm-pill"
-                        disabled={busy}
-                        onClick={() => void addSuggestedHost(host)}
-                      >
-                        {host.alias}
-                      </Button>
-                    ))}
-                  </div>
-                ) : null}
-                {addError}
-              </div>
-            )}
-            {desktopBridge ? (
-              <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
-                <InlineButton
-                  tone="muted"
-                  disabled={busy}
-                  onClick={() => switchMode(mode === "ssh" ? "link" : "ssh")}
-                >
-                  {mode === "ssh" ? (
-                    <T>No SSH on that machine? Use a pairing link</T>
-                  ) : (
-                    <T>Use SSH instead</T>
-                  )}
-                </InlineButton>
-              </p>
-            ) : null}
-          </div>
-          <WelcomeStepFooter>
-            <Button
-              size="xl"
-              variant={others.length > 0 ? "default" : "outline"}
-              onClick={onContinue}
-            >
-              {others.length > 0 ? gt("Continue") : gt("Skip for now")}
-            </Button>
-            <div className="flex items-center justify-between gap-3">
-              <Button variant="ghost-muted" onClick={onBack}>
-                <ChevronLeftIcon />
-                <T>Back</T>
-              </Button>
-              {others.length > 0 ? null : (
-                <span className="text-right text-xs text-muted-foreground">
-                  <T>You can add machines later in Settings.</T>
-                </span>
-              )}
+              </li>
+            </ol>
+          ) : (
+            <div className="mt-4">
+              {addForm}
+              {suggestedHosts.length > 0 ? (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-xs text-muted-foreground">
+                    <T>From your SSH config</T>
+                  </span>
+                  {suggestedHosts.map((host) => (
+                    <Button
+                      key={`${host.alias}:${host.port ?? ""}`}
+                      variant="dashed"
+                      size="sm-pill"
+                      disabled={busy}
+                      onClick={() => void addSuggestedHost(host)}
+                    >
+                      {host.alias}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+              {addError}
             </div>
-          </WelcomeStepFooter>
-        </>
+          )}
+          {desktopBridge ? (
+            <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+              <InlineButton
+                tone="muted"
+                disabled={busy}
+                onClick={() => switchMode(mode === "ssh" ? "link" : "ssh")}
+              >
+                {mode === "ssh" ? (
+                  <T>No SSH on that machine? Use a pairing link</T>
+                ) : (
+                  <T>Use SSH instead</T>
+                )}
+              </InlineButton>
+            </p>
+          ) : null}
+        </div>
+        <WelcomeStepFooter>
+          <Button
+            size="xl"
+            variant={others.length > 0 ? "default" : "outline"}
+            onClick={onContinue}
+          >
+            {others.length > 0 ? gt("Continue") : gt("Skip for now")}
+          </Button>
+          <div className="flex items-center justify-between gap-3">
+            <Button variant="ghost-muted" onClick={onBack}>
+              <ChevronLeftIcon />
+              <T>Back</T>
+            </Button>
+            {others.length > 0 ? null : (
+              <span className="text-right text-xs text-muted-foreground">
+                <T>You can add machines later in Settings.</T>
+              </span>
+            )}
+          </div>
+        </WelcomeStepFooter>
+      </WelcomeStepView>
+      {question === null ? null : (
+        <WelcomeStepView viewKey={`${question.kind}:${question.request.requestId}`} direction={1}>
+          {question.kind === "trust" ? (
+            <WelcomeSshHostKeyView
+              request={question.request}
+              waiting={waitingOnAnswer}
+              onAccepted={() => setAnswered(question)}
+              onCancelled={() => setAnswered(null)}
+            />
+          ) : (
+            <WelcomeSshPasswordView
+              request={question.request}
+              waiting={waitingOnAnswer}
+              onAccepted={() => setAnswered(question)}
+              onCancelled={() => setAnswered(null)}
+            />
+          )}
+        </WelcomeStepView>
       )}
-    </WelcomeStepView>
+    </>
   );
 }
 

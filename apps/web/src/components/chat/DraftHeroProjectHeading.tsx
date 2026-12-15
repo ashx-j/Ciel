@@ -131,11 +131,9 @@ function HintedPicker({
     <span
       data-hinted-picker
       className="relative min-w-0"
-      onPointerDownCapture={hint.dismiss}
-      onKeyDownCapture={(event) => {
-        if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown") {
-          hint.dismiss();
-        }
+      // A click is what opens a picker, from the pointer, the keyboard or the app's shortcut.
+      onClickCapture={(event) => {
+        if (event.target instanceof Element && event.target.closest("button")) hint.dismiss();
       }}
     >
       {children}

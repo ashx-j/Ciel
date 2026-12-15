@@ -167,8 +167,6 @@ function RootRouteBranch() {
         </>
       ) : null}
       {isElectron ? <RunningThreadKeepAlive /> : null}
-      <SshPasswordPromptDialog />
-      <SshHostKeyPromptDialog />
       <SnapShotCoordinator />
       <ReopenClosedViewShortcut />
       <ConfirmDialogHost />
@@ -196,6 +194,9 @@ function RootRouteBranch() {
   return (
     <>
       <ChatGptWelcomeCoordinator />
+      {/* Outside the first-run gate: a saved SSH machine can ask while the gate still waits for it. */}
+      <SshPasswordPromptDialog />
+      <SshHostKeyPromptDialog />
       {isWelcome ? (
         <>
           {appHosts}

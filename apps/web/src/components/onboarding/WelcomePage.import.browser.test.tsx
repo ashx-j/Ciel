@@ -763,6 +763,7 @@ it("asks SSH's questions on the machines page and keeps the app-wide dialog clos
   await act(async () =>
     ask?.({
       requestId: "host-key-1",
+      host: "devbox",
       destination: "devbox",
       username: "dev",
       keyType: "ED25519",
@@ -773,9 +774,13 @@ it("asks SSH's questions on the machines page and keeps the app-wide dialog clos
   await vi.waitFor(() => expect(pageText()).toContain("Trust this machine?"));
   expect(pageText()).toContain("SHA256:abc");
   expect(document.querySelector('[role="dialog"]')).toBeNull();
+  // The machine list stays mounted under the question, so an agent setup in it carries on.
+  const list = button("Skip for now");
+  expect(list.checkVisibility()).toBe(false);
 
   await click("Trust and connect");
   await vi.waitFor(() => expect(answer).toHaveBeenCalledWith("host-key-1", true));
   // With no second question, the machine list comes back.
-  await vi.waitFor(() => button("Skip for now"), { timeout: 3_000 });
+  await vi.waitFor(() => expect(list.checkVisibility()).toBe(true), { timeout: 3_000 });
+  expect(pageText()).not.toContain("Trust this machine?");
 });

@@ -137,7 +137,8 @@ export function useSshPasswordPromptForm(request: DesktopSshPasswordPromptReques
     setResponseError(null);
     const result = await settlePromise(async () =>
       window.desktopBridge?.resolveSshPasswordPrompt(requestId, nextPassword, {
-        installAppKey: request.canInstallAppKey && installAppKey,
+        // The key is added only after a secret the user typed got them in.
+        installAppKey: request.canInstallAppKey && installAppKey && Boolean(nextPassword),
       }),
     );
     if (AsyncResult.isSuccess(result) || nextPassword === null) {

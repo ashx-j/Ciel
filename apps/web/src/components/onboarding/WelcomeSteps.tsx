@@ -129,24 +129,26 @@ export function WelcomeStepFooter({ children }: { readonly children: ReactNode }
 }
 
 /**
- * One view of a page that swaps its whole content, such as a question the page has to ask
- * before it can go on. A new `viewKey` plays the page's arrival again, from the right for `1`
- * and from the left for `-1`. Without `direction` the view moves the way its page does.
+ * One view of a page that swaps its whole content, such as a question it has to ask. A view
+ * arrives like a page each time it shows: on mount, on a new `viewKey`, and when `hidden` ends,
+ * from the right for `1` and the left for `-1`. A hidden view stays mounted and keeps running.
  */
 export function WelcomeStepView({
   viewKey,
   direction,
+  hidden = false,
   children,
 }: {
   readonly viewKey: string;
   readonly direction: 1 | -1 | null;
+  readonly hidden?: boolean;
   readonly children: ReactNode;
 }) {
   return (
     <div
       key={viewKey}
       data-welcome-view
-      className="contents"
+      className={hidden ? "hidden" : "contents"}
       style={
         direction === null
           ? undefined

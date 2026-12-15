@@ -92,7 +92,8 @@ export function useSshHostKeyPromptAnswer(request: DesktopSshHostKeyPromptReques
   };
 
   return {
-    target: request.username ? `${request.username}@${request.destination}` : request.destination,
+    // The host as ssh printed it. On the way to `destination` it can be a jump host.
+    target: request.host,
     isResponding,
     isExpired,
     trust: (): void => {
