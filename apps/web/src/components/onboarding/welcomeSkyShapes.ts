@@ -82,12 +82,7 @@ const SILHOUETTES: Record<Exclude<SkyShape, "sun">, Inside> = {
     circle(35.5, 22.5, 1.6),
     circle(35.5, 35.5, 1.6),
   ),
-  cloud: any(
-    rect(4, 25, 41, 37, 6),
-    circle(13, 25, 8),
-    circle(23.5, 18, 11),
-    circle(32, 23.5, 7.5),
-  ),
+  cloud: any(rect(1, 19, 44, 35, 8), circle(13, 19, 6), circle(27, 19, 10)),
   // A tab with a slanted side on the back of the folder, and a gap where its front begins.
   folder: any(
     rect(6, 7, 17, 13, 2),
