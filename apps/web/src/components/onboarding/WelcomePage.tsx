@@ -105,10 +105,6 @@ import { cn } from "../../lib/utils";
 import { formatRelativeTime } from "../../timestampFormat";
 
 const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
-const SCAN_LIMIT_MESSAGE = msg(
-  "Scan limit reached. Some projects or conversations may be missing.",
-);
-
 /**
  * First-run page for one computer: its agents and the projects found in agent history. Every
  * part is optional except one ready agent to start chatting.
@@ -753,15 +749,7 @@ function ProjectsSection({
       </WelcomeSection>
     );
   }
-  if (candidates.length === 0) {
-    return scan.data?.truncated ? (
-      <WelcomeSection title={gt("Projects")}>
-        <p className="py-3 text-xs text-muted-foreground" role="status">
-          {m(SCAN_LIMIT_MESSAGE)}
-        </p>
-      </WelcomeSection>
-    ) : null;
-  }
+  if (candidates.length === 0) return null;
 
   const allKeys = candidates.map((candidate) => candidate.key);
   // Checking the box picks recent new projects, else any new ones, else everything listed.
@@ -861,11 +849,6 @@ function ProjectsSection({
             </div>
           </ScrollArea>
         </fieldset>
-      ) : null}
-      {scan.data?.truncated ? (
-        <p className="pl-9 text-xs text-muted-foreground" role="status">
-          {m(SCAN_LIMIT_MESSAGE)}
-        </p>
       ) : null}
       {scan.error !== null ? (
         <div
