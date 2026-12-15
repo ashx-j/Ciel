@@ -1020,6 +1020,37 @@ html[data-theme-id]
   backdrop-filter: blur(40px) saturate(1.4);
 }
 
+/* Sidebar corner "Background": the chat background shows clearly where the sunset sky would be.
+   The sidebar's fill moves to a layer that is clear over the sky's top 2.1 rem and fades in by
+   6 rem, the sky's height, on the same eased curve as the sky's own fade. */
+[data-slot="sidebar-inner"]:has([data-sidebar-corner="background"]) {
+  --corner-clear: 2.1rem;
+  --corner-fade: 3.9rem;
+  position: relative;
+  isolation: isolate;
+  background: none;
+
+  &::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    background-color: var(--sidebar);
+    background-image: var(--surface-grain);
+    background-size: var(--surface-grain-size);
+    mask-image: linear-gradient(
+      to bottom,
+      transparent var(--corner-clear),
+      rgb(0 0 0 / 10%) calc(var(--corner-clear) + var(--corner-fade) * 0.2),
+      rgb(0 0 0 / 50%) calc(var(--corner-clear) + var(--corner-fade) * 0.5),
+      rgb(0 0 0 / 90%) calc(var(--corner-clear) + var(--corner-fade) * 0.8),
+      black calc(var(--corner-clear) + var(--corner-fade))
+    );
+  }
+}
+
 /* Suppress all transitions during theme changes */
 .no-transitions,
 .no-transitions *,

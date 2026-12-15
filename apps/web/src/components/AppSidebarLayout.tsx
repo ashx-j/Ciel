@@ -35,13 +35,12 @@ import { selectActiveRightPanel, useRightPanelStore } from "../rightPanelStore";
 import { selectThreadTerminalUiState, useTerminalUiStateStore } from "../terminalUiStateStore";
 import { cn, isMacPlatform } from "../lib/utils";
 import { primaryServerKeybindingsAtom } from "../state/server";
-import { useEnvironmentIdentificationMode } from "../hooks/useSettings";
 import {
   PanelAnimationSuppressionProvider,
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
-import { ChatBackdrop, useChatBackdropBehindSidebar } from "../chatBackground/ChatBackdrop";
+import { ChatBackdrop, useSidebarCorner } from "../chatBackground/ChatBackdrop";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
@@ -388,9 +387,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const { toggleSidebar } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
-  const backdropBehindSidebar = useChatBackdropBehindSidebar();
-  const showSky = useEnvironmentIdentificationMode() === "artwork" && !backdropBehindSidebar;
-  const onSky = isSidebarVisible && showSky;
+  const onSky = useSidebarCorner() === "artwork" && isSidebarVisible;
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
   });

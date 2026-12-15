@@ -4,7 +4,6 @@ import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import {
@@ -29,7 +28,7 @@ import {
 } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { CielSunWordmark, SidebarSky } from "./SidebarSky";
-import { useChatBackdropBehindSidebar } from "../../chatBackground/ChatBackdrop";
+import { useSidebarCorner } from "../../chatBackground/ChatBackdrop";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -40,8 +39,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
 }: {
   isElectron: boolean;
 }) {
-  const backdropBehindSidebar = useChatBackdropBehindSidebar();
-  const showSky = useEnvironmentIdentificationMode() === "artwork" && !backdropBehindSidebar;
+  const corner = useSidebarCorner();
+  const showSky = corner === "artwork";
   const gt = useGT();
 
   return (
@@ -50,6 +49,7 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
         "relative flex h-[var(--workspace-topbar-height)] shrink-0 flex-row items-center gap-2 pr-3",
         isElectron && "drag-region",
       )}
+      data-sidebar-corner={corner}
     >
       {showSky ? <SidebarSky /> : null}
       <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)+1px-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">

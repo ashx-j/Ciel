@@ -1,3 +1,4 @@
+import type { EnvironmentIdentificationMode } from "@t3tools/contracts";
 import { useSyncExternalStore } from "react";
 
 export type ChatBackgroundSlot = "dark" | "light";
@@ -71,6 +72,16 @@ export function shownChatBackground<Image>(
   appearance: ChatBackgroundSlot,
 ): Image | null {
   return images[appearance] ?? images[appearance === "dark" ? "light" : "dark"];
+}
+
+/** What the top of the sidebar shows. A background behind the whole sidebar replaces either art. */
+export function shownSidebarCorner(input: {
+  readonly mode: EnvironmentIdentificationMode;
+  readonly backgroundShown: boolean;
+  readonly behindSidebar: boolean;
+}): EnvironmentIdentificationMode {
+  if (!input.backgroundShown) return input.mode === "background" ? "none" : input.mode;
+  return input.behindSidebar ? "none" : input.mode;
 }
 
 let images = NO_IMAGES;

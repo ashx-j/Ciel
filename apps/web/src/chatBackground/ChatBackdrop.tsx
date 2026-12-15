@@ -1,8 +1,9 @@
-import { useClientSettings } from "../hooks/useSettings";
+import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
 import { useRenderedAppearance } from "../hooks/useTheme";
 import {
   backgroundPositionCss,
   shownChatBackground,
+  shownSidebarCorner,
   useChatBackgroundImages,
 } from "./chatBackgroundImages";
 
@@ -14,6 +15,14 @@ function useShownChatBackground() {
 export function useChatBackdropBehindSidebar(): boolean {
   const behindSidebar = useClientSettings((settings) => settings.chatBackgroundBehindSidebar);
   return useShownChatBackground() !== null && behindSidebar;
+}
+
+export function useSidebarCorner() {
+  return shownSidebarCorner({
+    mode: useEnvironmentIdentificationMode(),
+    backgroundShown: useShownChatBackground() !== null,
+    behindSidebar: useClientSettings((settings) => settings.chatBackgroundBehindSidebar),
+  });
 }
 
 /**
