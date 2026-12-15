@@ -215,7 +215,7 @@ export type TerminalFontSize = typeof TerminalFontSize.Type;
 const DEFAULT_TERMINAL_FONT_SIZE: TerminalFontSize = 12;
 
 // The Appearance setting "Sidebar corner": "artwork" shows the sunset sky at the top of the sidebar,
-// and "background" clears the sidebar's fill there so the chat background shows through.
+// and "background" shows the chat background there, lined up so the sidebar looks see-through.
 export const EnvironmentIdentificationMode = Schema.Literals(["artwork", "background", "none"]);
 export type EnvironmentIdentificationMode = typeof EnvironmentIdentificationMode.Type;
 export const DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE: EnvironmentIdentificationMode = "artwork";

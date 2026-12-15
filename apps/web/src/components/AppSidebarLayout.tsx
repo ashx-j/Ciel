@@ -387,7 +387,8 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
   const { toggleSidebar } = useSidebar();
   const mobileSidebarSheetMounted = useMobileSidebarSheetMounted();
   const isSidebarVisible = useSidebarVisibility();
-  const onSky = useSidebarCorner() === "artwork" && isSidebarVisible;
+  const corner = useSidebarCorner();
+  const onSky = corner === "artwork" && isSidebarVisible;
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggle", {
     context: { usagePageOpen },
   });
@@ -453,6 +454,7 @@ function SidebarControl({ showSidebar }: { readonly showSidebar: boolean }) {
       className={cn(
         "pointer-events-none fixed left-[var(--workspace-controls-left)] top-[var(--workspace-controls-top)] z-50 ml-px flex h-[var(--workspace-topbar-height)] items-center",
         mobileSidebarSheetMounted && "hidden",
+        corner === "background" && isSidebarVisible && "[&_svg]:sidebar-corner-halo",
       )}
       data-sidebar-control=""
     >

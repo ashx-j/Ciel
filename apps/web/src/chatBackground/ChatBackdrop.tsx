@@ -43,13 +43,22 @@ export function ChatBackdrop() {
       data-center-blur={centerBlur ? "" : undefined}
       className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
     >
-      <div
-        className="absolute -inset-[calc(var(--chat-backdrop-blur)*2)] bg-cover blur-(--chat-backdrop-blur)"
-        style={{
-          backgroundImage: `url("${image.url}")`,
-          backgroundPosition: backgroundPositionCss(image.position),
-        }}
-      />
+      <ChatBackdropImage />
     </div>
+  );
+}
+
+/** The chat background image at the Blur setting, covering its parent. */
+export function ChatBackdropImage() {
+  const image = useShownChatBackground();
+  if (image === null) return null;
+  return (
+    <div
+      className="absolute -inset-[calc(var(--chat-backdrop-blur)*2)] bg-cover blur-(--chat-backdrop-blur)"
+      style={{
+        backgroundImage: `url("${image.url}")`,
+        backgroundPosition: backgroundPositionCss(image.position),
+      }}
+    />
   );
 }
