@@ -4,22 +4,58 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { observeResize } from "~/lib/observeResize";
 
 const PROJECT_SLOT = "\uE000";
+const MACHINE_SLOT = "\uE001";
+
+export interface DraftHeroMachine {
+  readonly name: string;
+  readonly balanced: boolean;
+  readonly picker: ReactNode;
+}
 
 export function DraftHeroProjectHeading({
   children,
   projectName,
+  machine,
 }: {
   children: ReactNode;
   projectName: string;
+  machine?: DraftHeroMachine | undefined;
 }) {
   const gt = useGT();
-  // One sentence for translators; the layout places the project picker at the placeholder.
-  // The flex gap stands in for the space before it; the suffix keeps its own leading space.
-  const [before = "", after = ""] = gt("What should we build in {project}?", {
-    project: PROJECT_SLOT,
-  }).split(PROJECT_SLOT);
-  const buildIn = before.trim();
-  const buildInSuffix = after.trimEnd();
+  // One sentence for translators; the layout places each picker at its placeholder.
+  // The flex gap stands in for the space before the project; the suffix keeps its own spaces.
+  const slots = { project: PROJECT_SLOT, machine: MACHINE_SLOT };
+  const sentence =
+    machine === undefined
+      ? gt("Starting a thread in {project}", slots)
+      : machine.balanced
+        ? gt("Starting a thread in {project} with {machine}", slots)
+        : gt("Starting a thread in {project} on {machine}", slots);
+  const [before = "", after = ""] = sentence.split(PROJECT_SLOT);
+  const [beforeMachine = "", afterMachine = ""] = after.trimEnd().split(MACHINE_SLOT);
+  const startingIn = before.trim();
+  const suffix = (
+    <>
+      {beforeMachine}
+      {machine === undefined ? null : (
+        <>
+          <span className="min-w-0">{machine.picker}</span>
+          {afterMachine}
+        </>
+      )}
+    </>
+  );
+  const measuredSuffix = (
+    <>
+      {beforeMachine}
+      {machine === undefined ? null : (
+        <>
+          <span className="font-medium">{machine.name}</span>
+          {afterMachine}
+        </>
+      )}
+    </>
+  );
   const containerRef = useRef<HTMLDivElement>(null);
   const inlineRef = useRef<HTMLSpanElement>(null);
   const [fitsInline, setFitsInline] = useState(false);
@@ -50,25 +86,20 @@ export function DraftHeroProjectHeading({
           ref={inlineRef}
           className="flex w-max items-baseline gap-2 whitespace-nowrap font-normal text-3xl tracking-tight"
         >
-          <span>{buildIn}</span>
+          <span>{startingIn}</span>
           <span>
             <span className="font-medium">{projectName}</span>
-            {buildInSuffix}
+            {measuredSuffix}
           </span>
         </span>
       </span>
       <h1 className="flex w-full flex-col items-center justify-center gap-2 text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl lg:group-data-[inline=true]/draft-hero:flex-row">
         <span className="max-w-full lg:group-data-[inline=true]/draft-hero:shrink-0 [@media(max-height:28rem)]:sr-only">
-          <span className="lg:group-data-[inline=true]/draft-hero:hidden">
-            {gt("What should we build?")}
-          </span>
-          <span className="hidden lg:group-data-[inline=true]/draft-hero:inline">{buildIn}</span>
+          {startingIn}
         </span>
         <span className="flex min-w-0 max-w-full items-baseline justify-center text-base tracking-normal lg:group-data-[inline=true]/draft-hero:text-3xl lg:group-data-[inline=true]/draft-hero:tracking-tight">
           <span className="min-w-0">{children}</span>
-          <span className="hidden shrink-0 whitespace-pre lg:group-data-[inline=true]/draft-hero:inline [@media(max-height:28rem)]:hidden!">
-            {buildInSuffix}
-          </span>
+          <span className="flex min-w-0 items-baseline whitespace-pre">{suffix}</span>
         </span>
       </h1>
     </div>
