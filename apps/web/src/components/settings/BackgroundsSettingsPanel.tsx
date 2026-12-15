@@ -26,7 +26,7 @@ import {
 } from "../../chatBackground/chatBackgroundImages";
 import { useTheme } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
-import { getThemeDefinition, resolveThemeHalf } from "../../themePalette";
+import { CIEL_THEME, getThemeDefinition, resolveThemeHalf } from "../../themePalette";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import {
@@ -39,7 +39,6 @@ import { useSearchableSetting } from "./settingsSearch";
 import {
   getThemeCardDefinition,
   previewColorsOf,
-  STANDARD_THEME_CARDS,
   type ThemeCardPreviewColors,
 } from "./ThemePreviewCircles";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
@@ -392,8 +391,9 @@ export function BackgroundsSettingsPanel() {
     behindSidebar: settings.chatBackgroundBehindSidebar,
   };
   const colorsFor = (slot: ChatBackgroundSlot) => {
-    const definition = getThemeDefinition(resolveThemeHalf(theme, themeHalves, slot));
-    const card = definition ? getThemeCardDefinition(definition) : STANDARD_THEME_CARDS[0]!;
+    const card = getThemeCardDefinition(
+      getThemeDefinition(resolveThemeHalf(theme, themeHalves, slot)) ?? CIEL_THEME,
+    );
     return previewColorsOf(card, slot) ?? card.previews[0]!.colors;
   };
   const problemMessage =
@@ -480,7 +480,7 @@ export function BackgroundsSettingsPanel() {
                     updateSettings({ chatBackgroundDim });
                   }
                 }}
-                step={5}
+                step={1}
                 style={sliderStyle(
                   settings.chatBackgroundDim,
                   MIN_CHAT_BACKGROUND_DIM,

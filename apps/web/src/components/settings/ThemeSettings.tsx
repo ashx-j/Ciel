@@ -15,6 +15,7 @@ import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme"
 import { readThemeHalvesRaw } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import {
+  CIEL_THEME,
   getThemeDefinition,
   singleAppearanceOf,
   getThemeModes,
@@ -40,7 +41,6 @@ import { ThemeImportDialog } from "./ThemeImportDialog";
 import { useSearchableSetting } from "./settingsSearch";
 import { useThemeEditorStore } from "./themeEditorStore";
 import {
-  STANDARD_THEME_CARDS,
   getThemeCardDefinition,
   previewColorsOf,
   ThemePreviewCircles,
@@ -654,20 +654,7 @@ export function ThemeLibrary({
   const lightOwner = themeHalves?.light ?? baseCardId;
   const darkOwner = themeHalves?.dark ?? baseCardId;
 
-  const assignHalf = (appearance: ThemeAppearance, cardId: string | null) => {
-    const otherAppearance = appearance === "light" ? "dark" : "light";
-    // To restore one default appearance, move the themed base to the opposite explicit half.
-    if (cardId === null && baseCardId !== null) {
-      // Read raw before persistTheme clears the mix; unstreamed published halves must not fall back to the
-      // base.
-      const otherOwner = readThemeHalvesRaw()[otherAppearance] ?? baseCardId;
-      if (!persistTheme(appearanceMode === "system" ? "system" : appearanceMode)) return;
-      if (!setThemeHalf(otherAppearance, otherOwner)) {
-        setTheme(theme);
-        notifyThemeSaveFailure();
-      }
-      return;
-    }
+  const assignHalf = (appearance: ThemeAppearance, cardId: string) => {
     if (!setThemeHalf(appearance, cardId)) {
       notifyThemeSaveFailure();
     }
@@ -676,14 +663,8 @@ export function ThemeLibrary({
   const activeThemeForAppearance =
     getThemeDefinition((initialAppearance === "light" ? lightOwner : darkOwner) ?? "") ?? null;
 
-  const cardDefById = (id: string | null): ThemeCardDefinition => {
-    if (id === null) return STANDARD_THEME_CARDS[0]!;
-    const definition = getThemeDefinition(id);
-    return definition ? getThemeCardDefinition(definition) : STANDARD_THEME_CARDS[0]!;
-  };
-
   const pickColors = (id: string | null, appearance: ThemeAppearance) => {
-    const card = cardDefById(id);
+    const card = getThemeCardDefinition(getThemeDefinition(id ?? "") ?? CIEL_THEME);
     return previewColorsOf(card, appearance) ?? card.previews[0]!.colors;
   };
 
@@ -691,7 +672,7 @@ export function ThemeLibrary({
     if (!setAppearanceMode(mode)) notifyThemeSaveFailure();
   };
 
-  const handlePairPick = (cardId: string | null) => (mode: ThemeMode) => {
+  const handlePairPick = (cardId: string) => (mode: ThemeMode) => {
     if (mode === "system") return;
     assignHalf(mode, cardId);
   };
@@ -802,24 +783,6 @@ export function ThemeLibrary({
             />
           );
         })}
-        {STANDARD_THEME_CARDS.map((standardTheme) => (
-          <ThemeLibraryCard
-            activeModes={pickedModesFor(null)}
-            isActive={false}
-            key={standardTheme.id}
-            onDuplicate={() =>
-              openThemeEditor({
-                editingThemeId: null,
-                seedThemeId: null,
-                seedName: `${standardTheme.label} copy`,
-                initialAppearance,
-              })
-            }
-            onUse={() => persistTheme(appearanceMode === "system" ? "system" : appearanceMode)}
-            onUseMode={handlePairPick(null)}
-            theme={standardTheme}
-          />
-        ))}
         {environmentThemes
           .filter(
             // Saved themes win id resolution; show only their card to avoid duplicate keys.
