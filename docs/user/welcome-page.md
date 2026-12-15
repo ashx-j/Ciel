@@ -145,13 +145,6 @@ continue a large batch, open the Welcome page again and pick the project in
 **Review all**. Completed conversations are not imported again. You can continue
 without the remaining history.
 
-## Picking a project and a machine
-
-A new thread's heading names its project, and its machine when the project is on
-more than one machine or on another machine. Both names are pickers. Until you
-have opened a picker once, an arrow points at it with a note. The arrows show
-only while the heading fits on one line.
-
 You can start without importing. While an import runs, T3 Code stays on the
 Welcome page. If you quit, open the Welcome page again from **Settings → About**; the
 projects you started stay checked.
