@@ -221,6 +221,8 @@ it("steps a model's bolt through its service tiers, Ultrafast included", async (
     </div>,
     { router: false }, // no routes involved
   );
+  await userEvent.hover(screen.getByRole("button", { name: "Speed: Normal. Switch to Fast" }));
+  await expect.element(page.getByText("Fast mode", { exact: true })).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Speed: Normal. Switch to Fast" }));
   await userEvent.click(screen.getByRole("button", { name: "Speed: Fast. Switch to Ultrafast" }));
   await userEvent.click(screen.getByRole("button", { name: "Speed: Ultrafast. Switch to Normal" }));

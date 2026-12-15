@@ -602,7 +602,7 @@ function ModelRowSpeed(props: { traits: TraitsSelectionInput }) {
           <ZapIcon aria-hidden="true" className="size-3" />
         )}
       </TooltipTrigger>
-      <TooltipPopup side="top">{label}</TooltipPopup>
+      <TooltipPopup side="top">{gt("Fast mode")}</TooltipPopup>
     </Tooltip>
   );
 }
