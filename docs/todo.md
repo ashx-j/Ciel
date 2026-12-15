@@ -19,3 +19,9 @@ macOS uses the id as the name of the background service and of the settings doma
 ## Turn the plugin agent tools on and off without a client
 
 Settings → Plugins turns the `ciel_plugins_*` agent tools (`agentTools` in `plugins.json`) on and off. A server without a client, such as a headless one, has no way to do it yet.
+
+## Find Ciel servers on the local network for machines without SSH
+
+Adding a machine over SSH needs an SSH server on that machine. Most Windows PCs have none, so there the user installs the server by hand and pastes a pairing link into Add environment.
+
+Ash wants a button in Add environment that lists the Ciel servers on the same network, so that case needs no pasted link. A server would announce itself over mDNS while Local network access is on, and the app would confirm each answer through the public descriptor at `/.well-known/t3/environment`. Finding a server grants nothing, so the user still proves ownership once per machine. How they prove it is not decided yet. It covers app to server connections only, not links between servers, and it is not part of onboarding.
