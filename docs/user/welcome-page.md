@@ -7,6 +7,12 @@ workspaces skip it. It has 3 pages: the agents on the computer you are using,
 your other machines, and your first project. **Continue** and **Back** move
 between the pages. Only an agent is needed to start chatting.
 
+The sun beside the pages rearranges its squares into an icon for the page: a
+machine that changes every 7 seconds on the machines page, a key while Ciel asks
+to trust a machine or for its password, and a folder on the projects page. With
+reduced motion turned on, the icon changes without moving and the machine stays
+the same.
+
 To see the page again, go to **Settings → About → Welcome page** and select
 **Open**. Direct links, such as Settings, open normally before setup is done.
 

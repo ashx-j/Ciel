@@ -76,12 +76,15 @@ const sshAliasOf = (environment: EnvironmentPresentation) => {
 export function WelcomeMachinesStep({
   primaryEnvironmentId,
   renderAgents,
+  onAdding,
   onBack,
   onContinue,
 }: {
   readonly primaryEnvironmentId: EnvironmentId;
   /** The agent setup for one machine, shown under a machine that has no ready agent. */
   readonly renderAgents: (environmentId: EnvironmentId, label: string) => ReactNode;
+  /** The user started to add a machine, by typing or by picking a suggestion. */
+  readonly onAdding: () => void;
   readonly onBack: () => void;
   readonly onContinue: () => void;
 }) {
@@ -138,6 +141,7 @@ export function WelcomeMachinesStep({
     .slice(0, MAX_SUGGESTED_HOSTS);
 
   const connectTarget = async (target: DesktopSshEnvironmentTarget) => {
+    onAdding();
     const result = await connectSsh({ target, label: "" });
     setConnectingTo(null);
     if (result._tag === "Success") {
@@ -225,6 +229,7 @@ export function WelcomeMachinesStep({
         onChange={(event) => {
           setValue(event.target.value);
           setError(null);
+          onAdding();
         }}
       />
       <Button type="submit" variant="outline" disabled={busy || value.trim().length === 0}>
