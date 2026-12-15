@@ -1230,7 +1230,9 @@ export function updateThemeColorFamily(
 
 const BUILT_IN_THEME_DEFINITIONS: ReadonlyArray<ThemeDefinition> = BUILT_IN_THEMES;
 
+// A bare light, dark or system preference names no theme, so Ciel paints it.
 export function getThemeDefinition(theme: ThemePreference): ThemeDefinition | null {
+  if (theme === "light" || theme === "dark" || theme === "system") return CIEL_THEME;
   const themeId = normalizeThemeId(theme);
   return (
     BUILT_IN_THEME_DEFINITIONS.find((definition) => definition.id === themeId) ??

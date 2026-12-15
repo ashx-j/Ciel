@@ -7,6 +7,7 @@ import {
   themeColorToHex,
   getDefaultThemeColors,
   getThemeColorsForMode,
+  getThemeDefinition,
   invalidateCustomThemes,
   isKnownThemePreference,
   publishedThemeDefinitions,
@@ -307,6 +308,19 @@ describe("index.html boot script", () => {
         expect(boot.backgroundColor).toBe(colors!.chrome);
         expect(boot.metaContent).toBe(colors!.chrome);
       }
+    }
+  });
+
+  it("paints a bare light, dark or system preference with Ciel", () => {
+    for (const preference of ["light", "dark", "system"] as const) {
+      const boot = runBootScript({
+        storage: { [THEME_STORAGE_KEY]: preference },
+        prefersDark: true,
+      });
+      const colors = getThemeColorsForMode(CIEL_THEME, preference === "light" ? "light" : "dark");
+      expect(boot.themeId).toBe(CIEL_THEME.id);
+      expect(boot.backgroundColor).toBe(colors!.chrome);
+      expect(getThemeDefinition(preference)).toBe(CIEL_THEME);
     }
   });
 

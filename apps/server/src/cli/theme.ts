@@ -11,11 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJson";
 import { satisfiesSemverRange } from "@t3tools/shared/semver";
-import {
-  MOBILE_THEME_IDS,
-  STOCK_THEME_ID,
-  RESERVED_THEME_IDS,
-} from "@t3tools/shared/themePalettes";
+import { BUILT_IN_THEME_IDS, RESERVED_THEME_IDS } from "@t3tools/shared/themePalettes";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
@@ -259,7 +255,7 @@ const writeDefaultTheme = Effect.fn(function* (input: {
         ? // The timestamp lets clients reapply the same theme.
           {
             ...settings,
-            defaultTheme: input.themeId === STOCK_THEME_ID ? "" : input.themeId,
+            defaultTheme: input.themeId,
             defaultThemeSetAt: setAt,
           }
         : Object.fromEntries(
@@ -526,7 +522,7 @@ const resolvableThemeIds = Effect.fn(function* (paths: {
   readonly stateDir: string;
 }) {
   const served = yield* servedThemes(paths);
-  return [...MOBILE_THEME_IDS, ...served.map((theme) => theme.id)].toSorted();
+  return [...BUILT_IN_THEME_IDS, ...served.map((theme) => theme.id)].toSorted();
 });
 
 const themeSetCommand = Command.make("set", {
@@ -629,9 +625,7 @@ const themeShowCommand = Command.make("show", { baseDir: baseDirFlag }).pipe(
       const paths = yield* resolveThemePaths(flags.baseDir);
       const { settings } = yield* readSettingsObject(paths.settingsPath);
       const defaultTheme =
-        typeof settings.defaultTheme === "string"
-          ? settings.defaultTheme || (settings.defaultThemeSetAt ? STOCK_THEME_ID : null)
-          : null;
+        typeof settings.defaultTheme === "string" ? settings.defaultTheme || null : null;
 
       const published = (yield* servedThemes(paths))
         .map((theme) =>

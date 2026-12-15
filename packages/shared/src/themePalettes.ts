@@ -1,9 +1,5 @@
 export const BUILT_IN_THEME_IDS = ["ciel"] as const;
 
-export const STOCK_THEME_ID = "black-and-white";
-
-export const MOBILE_THEME_IDS = [...BUILT_IN_THEME_IDS, STOCK_THEME_ID] as const;
-
 export const RETIRED_THEME_IDS: ReadonlySet<string> = new Set([
   "t3-chat",
   "grove",
@@ -22,12 +18,11 @@ export const RESERVED_THEME_IDS: ReadonlySet<string> = new Set([
   "light",
   "dark",
   "t3-code",
-  ...MOBILE_THEME_IDS,
+  ...BUILT_IN_THEME_IDS,
   ...RETIRED_THEME_IDS,
 ]);
 
 export type BuiltInThemeId = (typeof BUILT_IN_THEME_IDS)[number];
-export type MobileThemeId = (typeof MOBILE_THEME_IDS)[number];
 export type ThemeAppearance = "light" | "dark";
 
 export const THEME_COLOR_ROLES = [

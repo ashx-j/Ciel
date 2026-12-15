@@ -71,7 +71,6 @@
           "system",
           "light",
           "dark",
-          "black-and-white",
           "t3-code",
           ...retiredIds,
           ...Object.keys(BUILT_IN_THEME_PALETTES),
@@ -156,8 +155,10 @@
           const themeId =
             storedTheme === null || retiredIds.includes(storedTheme) ? "ciel" : storedTheme;
           const legacyMode = storedTheme === "t3-chat-dark" ? "dark" : null;
-          const builtInModes = BUILT_IN_THEME_MODES[themeId] ?? null;
-          const customTheme = builtInModes ? null : findCustomTheme(themeId);
+          // A bare light, dark or system preference names no theme, so Ciel paints it.
+          const paletteId = isThemePreferenceMode(themeId) ? "ciel" : themeId;
+          const builtInModes = BUILT_IN_THEME_MODES[paletteId] ?? null;
+          const customTheme = builtInModes ? null : findCustomTheme(paletteId);
           const themeModes =
             builtInModes ??
             (customTheme
@@ -235,7 +236,7 @@
                   ? prefersDark
                   : appearanceMode === "dark";
           const effectiveIsThemed = halfThemeId !== null || isThemed;
-          const effectiveThemeId = halfThemeId ?? themeId;
+          const effectiveThemeId = halfThemeId ?? paletteId;
           const effectiveCustomTheme = halfThemeId !== null ? halfCustomTheme : customTheme;
           const effectiveThemeMode = halfThemeId !== null ? wantedMode : themeMode;
           const customColors =
