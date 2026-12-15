@@ -6,6 +6,7 @@ import {
   draggedChatBackgroundPosition,
   MAX_CHAT_BACKGROUND_FILE_BYTES,
   shownChatBackground,
+  shownSidebarCorner,
 } from "./chatBackgroundImages";
 
 describe("shownChatBackground", () => {
@@ -68,5 +69,31 @@ describe("draggedChatBackgroundPosition", () => {
         { x: 100, y: 100 },
       ),
     ).toEqual({ x: 100, y: 0 });
+  });
+});
+
+describe("shownSidebarCorner", () => {
+  it("shows the background through the corner over a solid sidebar", () => {
+    expect(
+      shownSidebarCorner({ mode: "background", backgroundShown: true, behindSidebar: false }),
+    ).toBe("background");
+  });
+
+  it("lets a background behind the whole sidebar replace either art", () => {
+    expect(
+      shownSidebarCorner({ mode: "background", backgroundShown: true, behindSidebar: true }),
+    ).toBe("none");
+    expect(
+      shownSidebarCorner({ mode: "artwork", backgroundShown: true, behindSidebar: true }),
+    ).toBe("none");
+  });
+
+  it("shows nothing for Background while no image is set", () => {
+    expect(
+      shownSidebarCorner({ mode: "background", backgroundShown: false, behindSidebar: true }),
+    ).toBe("none");
+    expect(
+      shownSidebarCorner({ mode: "artwork", backgroundShown: false, behindSidebar: true }),
+    ).toBe("artwork");
   });
 });

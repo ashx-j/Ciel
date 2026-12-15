@@ -472,9 +472,11 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "environment-identification",
-    title: msg("Environment identification"),
+    title: msg("Sidebar corner"),
     to: "/settings/appearance",
-    searchTerms: [msg("dev nightly latest channel artwork pill label hide none")],
+    searchTerms: [
+      msg("environment identification sky artwork background image transparent see-through none"),
+    ],
     targetId: "appearance-interface",
   },
   {

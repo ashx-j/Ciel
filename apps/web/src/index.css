@@ -886,6 +886,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   padding-right: max(env(safe-area-inset-right), 0px);
 }
 
+/* Text and icons over the user's own image in the sidebar corner. A halo in the sidebar's color
+   keeps them readable on a bright or a dark image. An ancestor that clips its overflow cuts the
+   halo into a box, so put it on the outermost element that clips. */
+@utility sidebar-corner-halo {
+  filter: drop-shadow(0 0 1px var(--sidebar)) drop-shadow(0 0 6px var(--sidebar));
+}
+
 /* Grain texture for chrome surfaces that float above the body (see the
    --surface-grain note). Layered over the element's background-color, so it
    composes with bg-* utilities. */

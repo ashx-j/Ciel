@@ -1,6 +1,7 @@
 import { CIEL_PRODUCT_NAME } from "@t3tools/shared/cielIdentity";
 
 import skyUrl from "../../../../../assets/logo/sidebar-sky.jpg";
+import { ChatBackdropImage } from "~/chatBackground/ChatBackdrop";
 import { cn } from "~/lib/utils";
 
 import { CielSunIcon } from "../CielSunIcon";
@@ -25,6 +26,25 @@ export function SidebarSky() {
       className="pointer-events-none absolute inset-x-0 top-0 z-0 h-24 select-none bg-cover bg-left"
       style={{ backgroundImage: `url("${skyUrl}")`, maskImage: SKY_MASK }}
     />
+  );
+}
+
+/**
+ * The chat background behind the sidebar header, lined up with the backdrop behind the window, so
+ * the top of the sidebar looks see-through. It fades out downward like the sky. The narrow-window
+ * sheet pads its content by the safe-area insets, so the image moves back by them there.
+ */
+export function SidebarBackgroundCorner() {
+  return (
+    <div
+      aria-hidden
+      className="pointer-events-none absolute inset-x-0 top-0 z-0 h-24 select-none overflow-hidden"
+      style={{ maskImage: SKY_MASK }}
+    >
+      <div className="absolute top-0 left-0 h-dvh w-screen in-data-[mobile=true]:-top-[env(safe-area-inset-top)] in-data-[mobile=true]:-left-[env(safe-area-inset-left)]">
+        <ChatBackdropImage />
+      </div>
+    </div>
   );
 }
 

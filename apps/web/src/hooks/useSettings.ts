@@ -418,7 +418,9 @@ function resolveEnvironmentIdentificationMode(input: {
   paletteThemeAllowsArtwork?: boolean;
 }): EnvironmentIdentificationMode {
   if (!input.settingsHydrated) return "none";
-  return input.paletteThemeActive && !input.paletteThemeAllowsArtwork ? "none" : input.mode;
+  return input.mode === "artwork" && input.paletteThemeActive && !input.paletteThemeAllowsArtwork
+    ? "none"
+    : input.mode;
 }
 
 export function useEnvironmentIdentificationMode(): EnvironmentIdentificationMode {
