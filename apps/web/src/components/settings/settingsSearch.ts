@@ -584,6 +584,12 @@ export const SETTINGS_SEARCH_ITEMS = [
     targetId: "boring-sidebar",
     searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
   },
+  {
+    id: "machine-in-new-thread-heading",
+    title: msg("Machine in the new thread heading"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta machine host environment auto balance new thread heading picker")],
+  },
 
   {
     id: "tool-call-visibility",
