@@ -3,6 +3,8 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { observeResize } from "~/lib/observeResize";
 
+import { PickerHint, usePickerHint } from "./PickerHint";
+
 const PROJECT_SLOT = "\uE000";
 const MACHINE_SLOT = "\uE001";
 
@@ -22,6 +24,8 @@ export function DraftHeroProjectHeading({
   machine?: DraftHeroMachine | undefined;
 }) {
   const gt = useGT();
+  const projectHint = usePickerHint("project");
+  const machineHint = usePickerHint("machine");
   // One sentence for translators; the layout places each picker at its placeholder.
   // The flex gap stands in for the space before the project; the suffix keeps its own spaces.
   const slots = { project: PROJECT_SLOT, machine: MACHINE_SLOT };
@@ -39,7 +43,9 @@ export function DraftHeroProjectHeading({
       {beforeMachine}
       {machine === undefined ? null : (
         <>
-          <span className="min-w-0">{machine.picker}</span>
+          <HintedPicker hint={machineHint} reach="far" note={gt("Click to switch machines")}>
+            {machine.picker}
+          </HintedPicker>
           {afterMachine}
         </>
       )}
@@ -98,10 +104,46 @@ export function DraftHeroProjectHeading({
           {startingIn}
         </span>
         <span className="flex min-w-0 max-w-full items-baseline justify-center text-base tracking-normal lg:group-data-[inline=true]/draft-hero:text-3xl lg:group-data-[inline=true]/draft-hero:tracking-tight">
-          <span className="min-w-0">{children}</span>
+          <HintedPicker hint={projectHint} reach="near" note={gt("Click to switch projects")}>
+            {children}
+          </HintedPicker>
           <span className="flex min-w-0 items-baseline whitespace-pre">{suffix}</span>
         </span>
       </h1>
     </div>
+  );
+}
+
+// The hint stays over a picker until the user opens that picker once. It shows only while the
+// heading is on one line, where the space above the names is free.
+function HintedPicker({
+  hint,
+  reach,
+  note,
+  children,
+}: {
+  readonly hint: ReturnType<typeof usePickerHint>;
+  readonly reach: "near" | "far";
+  readonly note: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <span
+      data-hinted-picker
+      className="relative min-w-0"
+      onPointerDownCapture={hint.dismiss}
+      onKeyDownCapture={(event) => {
+        if (event.key === "Enter" || event.key === " " || event.key === "ArrowDown") {
+          hint.dismiss();
+        }
+      }}
+    >
+      {children}
+      {hint.visible ? (
+        <span className="hidden lg:group-data-[inline=true]/draft-hero:contents">
+          <PickerHint reach={reach}>{note}</PickerHint>
+        </span>
+      ) : null}
+    </span>
   );
 }
