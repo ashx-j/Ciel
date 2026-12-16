@@ -18,12 +18,12 @@ import {
   removeChatBackgroundImage,
   saveChatBackgroundImage,
   shownChatBackground,
-  useChatBackgroundImages,
   type ChatBackgroundFileProblem,
   type ChatBackgroundImage,
   type ChatBackgroundPosition,
   type ChatBackgroundSlot,
 } from "../../chatBackground/chatBackgroundImages";
+import { useChatBackgroundImages } from "../../chatBackground/ChatBackdrop";
 import { useTheme } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import { CIEL_THEME, getThemeDefinition, resolveThemeHalf } from "../../themePalette";

@@ -1,5 +1,10 @@
 import type { EnvironmentIdentificationMode } from "@t3tools/contracts";
-import { useSyncExternalStore } from "react";
+
+import {
+  chatBackgroundPreview,
+  rememberChatBackground,
+  rememberedChatBackground,
+} from "./chatBackgroundBoot";
 
 export type ChatBackgroundSlot = "dark" | "light";
 
@@ -10,7 +15,10 @@ export interface ChatBackgroundPosition {
 }
 
 export interface ChatBackgroundImage {
+  /** The picked file, or the preview until the file is read from IndexedDB. */
   readonly url: string;
+  /** A small copy that draws at once, before the file is read and decoded. Null when none was kept. */
+  readonly preview: string | null;
   readonly name: string;
   readonly position: ChatBackgroundPosition;
   /** The image's own size in pixels, which says how much of it a window crops. */
@@ -34,7 +42,6 @@ export const MAX_CHAT_BACKGROUND_FILE_BYTES = 32 * 1024 * 1024;
 const DATABASE_NAME = "ciel-chat-backgrounds";
 const STORE_NAME = "images";
 const SLOTS = ["dark", "light"] as const satisfies ReadonlyArray<ChatBackgroundSlot>;
-const NO_IMAGES: ChatBackgroundImages = { dark: null, light: null };
 export const CENTERED_CHAT_BACKGROUND: ChatBackgroundPosition = { x: 50, y: 50 };
 
 const positionKey = (slot: ChatBackgroundSlot) => `${slot}-position`;
@@ -42,6 +49,13 @@ const clampPercent = (value: number) => Math.min(100, Math.max(0, value));
 
 export function backgroundPositionCss(position: ChatBackgroundPosition): string {
   return `${position.x}% ${position.y}%`;
+}
+
+/** The image over its preview, which shows until the browser has the image decoded. */
+export function backgroundImageCss(image: Pick<ChatBackgroundImage, "url" | "preview">): string {
+  const layers =
+    image.preview && image.preview !== image.url ? [image.url, image.preview] : [image.url];
+  return layers.map((url) => `url("${url}")`).join(", ");
 }
 
 /**
@@ -84,40 +98,41 @@ export function shownSidebarCorner(input: {
   return input.behindSidebar ? "none" : input.mode;
 }
 
-let images = NO_IMAGES;
+function rememberedImage(slot: ChatBackgroundSlot): ChatBackgroundImage | null {
+  const saved = rememberedChatBackground(slot);
+  return saved && { ...saved, url: saved.preview };
+}
+
+// Each mode starts as the preview kept from the last session, so the first render has an image.
+let images: ChatBackgroundImages = {
+  dark: rememberedImage("dark"),
+  light: rememberedImage("light"),
+};
 let loading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
-function notify() {
+function replaceImage(slot: ChatBackgroundSlot, image: ChatBackgroundImage | null) {
+  const previous = images[slot];
+  if (previous && previous.url !== image?.url) URL.revokeObjectURL(previous.url);
+  images = { ...images, [slot]: image };
   for (const listener of listeners) listener();
 }
 
-interface DecodedFile {
-  readonly file: File;
-  readonly width: number;
-  readonly height: number;
-}
-
-function replaceImage(
-  slot: ChatBackgroundSlot,
-  decoded: DecodedFile | null,
-  position: ChatBackgroundPosition = CENTERED_CHAT_BACKGROUND,
-) {
-  const previous = images[slot];
-  if (previous) URL.revokeObjectURL(previous.url);
-  images = {
-    ...images,
-    [slot]: decoded
+/** Keeps the mode's preview and position for the next launch's splash. */
+function rememberImage(slot: ChatBackgroundSlot) {
+  const image = images[slot];
+  rememberChatBackground(
+    slot,
+    image?.preview
       ? {
-          url: URL.createObjectURL(decoded.file),
-          name: decoded.file.name,
-          position,
-          width: decoded.width,
-          height: decoded.height,
+          preview: image.preview,
+          name: image.name,
+          width: image.width,
+          height: image.height,
+          position: image.position,
         }
       : null,
-  };
-  notify();
+  );
 }
 
 function settled<Value>(request: IDBRequest<Value>): Promise<Value> {
@@ -148,21 +163,83 @@ async function withStore<Value>(
   }
 }
 
+/**
+ * Gives a saved file an address the page can draw, and reads its size from the file's header.
+ * Nothing is decoded here: the browser decodes the image once, when it draws it.
+ */
+async function openSavedFile(file: File) {
+  const url = URL.createObjectURL(file);
+  const element = new Image();
+  try {
+    await new Promise((resolve, reject) => {
+      element.addEventListener("load", resolve);
+      element.addEventListener("error", reject);
+      element.src = url;
+    });
+  } catch {
+    URL.revokeObjectURL(url);
+    return null;
+  }
+  return { url, name: file.name, width: element.naturalWidth, height: element.naturalHeight };
+}
+
+/** Decodes a file whole, which finds a damaged one, and makes its preview. */
+async function decode(file: File) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const { width, height } = bitmap;
+    const preview = await chatBackgroundPreview(bitmap);
+    bitmap.close();
+    return { width, height, preview };
+  } catch {
+    return null;
+  }
+}
+
+/** A file saved before previews existed gets its preview on the first load. */
+async function addPreview(slot: ChatBackgroundSlot, file: File) {
+  const url = images[slot]?.url;
+  const decoded = await decode(file);
+  const image = images[slot];
+  if (!decoded?.preview || !image || image.url !== url) return;
+  replaceImage(slot, { ...image, preview: decoded.preview });
+  rememberImage(slot);
+}
+
 function loadChatBackgroundImages(): Promise<void> {
   loading ??= withStore("readonly", (store) =>
     Promise.all(
       SLOTS.map(async (slot) => ({
+        slot,
         file: await settled<File | undefined>(store.get(slot)),
         position: await settled<ChatBackgroundPosition | undefined>(store.get(positionKey(slot))),
       })),
     ),
   ).then(
     async (saved) => {
-      const decoded = await Promise.all(saved.map(({ file }) => (file ? decode(file) : null)));
-      for (const [index, slot] of SLOTS.entries()) {
-        const image = decoded[index];
+      const opened = await Promise.all(
+        saved.map(async (entry) => ({
+          ...entry,
+          opened: entry.file ? await openSavedFile(entry.file) : null,
+        })),
+      );
+      for (const { slot, file, position, opened: image } of opened) {
+        const shown = images[slot];
         // A save that finished while this read ran is newer than what was read.
-        if (image && images[slot] === null) replaceImage(slot, image, saved[index]!.position);
+        if (shown && shown.url !== shown.preview) {
+          if (image) URL.revokeObjectURL(image.url);
+        } else if (image && file) {
+          replaceImage(slot, {
+            ...image,
+            preview: shown?.preview ?? null,
+            position: position ?? CENTERED_CHAT_BACKGROUND,
+          });
+          if (!shown) void addPreview(slot, file);
+        } else if (shown) {
+          // The preview outlived its file.
+          replaceImage(slot, null);
+          rememberImage(slot);
+        }
       }
     },
     (error: unknown) => console.error("Could not read the saved chat backgrounds.", error),
@@ -170,22 +247,14 @@ function loadChatBackgroundImages(): Promise<void> {
   return loading;
 }
 
-function subscribe(listener: () => void): () => void {
+/** Each mode's own image. The first subscriber starts reading the files from IndexedDB. */
+export function subscribeChatBackgroundImages(listener: () => void): () => void {
   listeners.add(listener);
   void loadChatBackgroundImages();
   return () => listeners.delete(listener);
 }
 
-async function decode(file: File): Promise<DecodedFile | null> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const { width, height } = bitmap;
-    bitmap.close();
-    return { file, width, height };
-  } catch {
-    return null;
-  }
-}
+export const getChatBackgroundImages = () => images;
 
 /** Saves a mode's image. Resolves with what is wrong with the file when it was not saved. */
 export async function saveChatBackgroundImage(
@@ -196,6 +265,8 @@ export async function saveChatBackgroundImage(
   if (problem) return problem;
   const decoded = await decode(file);
   if (!decoded) return "unreadable";
+  // Forgotten first, so a write that stops halfway never leaves the old image's preview behind.
+  rememberChatBackground(slot, null);
   try {
     await withStore("readwrite", (store) =>
       Promise.all([settled(store.put(file, slot)), settled(store.delete(positionKey(slot)))]),
@@ -204,13 +275,20 @@ export async function saveChatBackgroundImage(
     console.error("Could not save the chat background.", error);
     return "storage";
   }
-  replaceImage(slot, decoded);
+  replaceImage(slot, {
+    ...decoded,
+    url: URL.createObjectURL(file),
+    name: file.name,
+    position: CENTERED_CHAT_BACKGROUND,
+  });
+  rememberImage(slot);
   return null;
 }
 
 export async function removeChatBackgroundImage(slot: ChatBackgroundSlot): Promise<void> {
   await loadChatBackgroundImages();
   replaceImage(slot, null);
+  rememberImage(slot);
   try {
     await withStore("readwrite", (store) =>
       Promise.all([settled(store.delete(slot)), settled(store.delete(positionKey(slot)))]),
@@ -228,20 +306,12 @@ export async function moveChatBackgroundImage(
 ): Promise<void> {
   const image = images[slot];
   if (!image) return;
-  images = { ...images, [slot]: { ...image, position } };
-  notify();
+  replaceImage(slot, { ...image, position });
   if (!persist) return;
+  rememberImage(slot);
   try {
     await withStore("readwrite", (store) => settled(store.put(position, positionKey(slot))));
   } catch (error) {
     console.error("Could not save the chat background's position.", error);
   }
-}
-
-const getImages = () => images;
-const getServerImages = () => NO_IMAGES;
-
-/** Each mode's own image, read from this browser's IndexedDB on first use. */
-export function useChatBackgroundImages(): ChatBackgroundImages {
-  return useSyncExternalStore(subscribe, getImages, getServerImages);
 }

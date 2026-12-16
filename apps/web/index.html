@@ -354,6 +354,28 @@
         color: var(--boot-foreground);
       }
 
+      /* The script after #root sets these, so the splash shows the saved chat background under the
+         same veil as the chat. */
+      html[data-theme-selected="true"] #boot-shell[data-backdrop]:not(:has(> #boot-error)) {
+        &::before,
+        &::after {
+          content: "";
+          position: absolute;
+        }
+
+        &::before {
+          inset: calc(var(--boot-backdrop-blur) * -2);
+          background: var(--boot-backdrop-image) var(--boot-backdrop-position) / cover;
+          filter: blur(var(--boot-backdrop-blur));
+        }
+
+        &::after {
+          inset: 0;
+          background: var(--boot-background);
+          opacity: var(--boot-backdrop-dim);
+        }
+      }
+
       #boot-shell-card {
         position: relative;
         z-index: 1;
@@ -610,6 +632,29 @@
         };
         void updateMigrationProgress();
       }
+    </script>
+    <script>
+      // Draws the saved chat background in the splash's first frame, from the preview that
+      // chatBackgroundBoot.ts keeps in localStorage. A mode without an image shows the other's.
+      try {
+        const dark = document.documentElement.classList.contains("dark");
+        const saved = (key) => JSON.parse(window.localStorage.getItem(`ciel:${key}`) ?? "null");
+        const image =
+          saved(`chat-background-preview:${dark ? "dark" : "light"}`) ??
+          saved(`chat-background-preview:${dark ? "light" : "dark"}`);
+        const look = saved("chat-background-look");
+        const splash = document.getElementById("boot-shell");
+        if (image && look && splash) {
+          splash.style.setProperty("--boot-backdrop-image", `url("${image.preview}")`);
+          splash.style.setProperty(
+            "--boot-backdrop-position",
+            `${image.position.x}% ${image.position.y}%`,
+          );
+          splash.style.setProperty("--boot-backdrop-blur", `${look.blurPx}px`);
+          splash.style.setProperty("--boot-backdrop-dim", `${look.dim}%`);
+          splash.dataset.backdrop = "";
+        }
+      } catch {}
     </script>
     <script type="module" src="/src/bootstrap.ts"></script>
   </body>
