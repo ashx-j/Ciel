@@ -256,9 +256,9 @@ function AdvancedProviderSections({
         />
         <T>Advanced</T>
       </CollapsibleTrigger>
-      {/* The panel clips overflow, so the padding leaves room for the cards' shadows. */}
-      <CollapsiblePanel className="-mx-2 -mb-2">
-        <div className="flex flex-col gap-8 px-2 pt-4 pb-2">{children}</div>
+      {/* The panel clips overflow, so the padding fits the Ciel dark card shadow: 18px sideways, 30px down. */}
+      <CollapsiblePanel className="-mx-5 -mb-8">
+        <div className="flex flex-col gap-8 px-5 pt-4 pb-8">{children}</div>
       </CollapsiblePanel>
     </Collapsible>
   );
