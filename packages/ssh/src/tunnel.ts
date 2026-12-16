@@ -22,6 +22,7 @@ import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
@@ -29,6 +30,8 @@ import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { appKeyIdentityFiles, installAppKey, type SshAppKeyShape } from "./appKey.ts";
+import { firstUnansweredSignInQuestion, readSignInQuestion } from "./askpassProbe.ts";
 import * as SshAuth from "./auth.ts";
 import {
   baseSshArgs,
@@ -36,6 +39,7 @@ import {
   controlMasterArgs,
   findLiveControlPath,
   getLastNonEmptyOutputLine,
+  identityFileArgs,
   remoteStateKey,
   resolveSshCommand,
   resolveSshTarget,
@@ -53,6 +57,7 @@ import {
   SshPasswordPromptError,
   SshReadinessError,
 } from "./errors.ts";
+import { isUnknownHostKeyFailure, readUnknownHostKey, trustHostKey } from "./hostKey.ts";
 
 const DEFAULT_REMOTE_PORT = CIEL_DEFAULT_PORT;
 const REMOTE_PORT_SCAN_WINDOW = 200;
@@ -123,6 +128,7 @@ export interface SshEnvironmentManagerOptions {
   readonly resolveCliRunner?: Effect.Effect<RemoteT3RunnerOptions>;
   // Identifies this install to the remote across edits of a connection; null when unknown.
   readonly resolveLauncherId?: Effect.Effect<string | null>;
+  readonly appKey?: SshAppKeyShape;
 }
 
 interface SshTunnelEntry {
@@ -179,7 +185,8 @@ interface SshAuthOperationInput<T> {
 
 interface SshAuthAttemptInput<T> extends SshAuthOperationInput<T> {
   readonly promptCount: number;
-  readonly authSecret: string | null;
+  readonly hostKeyPromptCount: number;
+  readonly authAnswer: SshAuth.SshAuthAnswer | null;
 }
 
 export interface SshEnvironmentManagerShape {
@@ -1302,9 +1309,11 @@ export const launchOrReuseRemoteServer = Effect.fn("ssh/tunnel.launchOrReuseRemo
       timeoutMs: isNodeScriptRunner(runner)
         ? REMOTE_LAUNCH_TIMEOUT_MS
         : REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS,
-      ...(input?.authSecret === undefined ? {} : { authSecret: input.authSecret }),
+      ...(input?.authAnswer === undefined ? {} : { authAnswer: input.authAnswer }),
       ...(input?.batchMode === undefined ? {} : { batchMode: input.batchMode }),
       ...(input?.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),
+      ...(input?.identityFiles === undefined ? {} : { identityFiles: input.identityFiles }),
+      ...(input?.promptLogPath === undefined ? {} : { promptLogPath: input.promptLogPath }),
     });
     if (!getLastNonEmptyOutputLine(result.stdout)) {
       return yield* new SshLaunchError({
@@ -1361,9 +1370,11 @@ export const issueRemotePairingToken = Effect.fn("ssh/tunnel.issueRemotePairingT
     remoteCommandArgs: remoteLoginShellArgs(),
     stdin: buildRemotePairingScript(stateKey, runner),
     ...(isNodeScriptRunner(runner) ? {} : { timeoutMs: REMOTE_ARCHIVE_LAUNCH_TIMEOUT_MS }),
-    ...(input?.authSecret === undefined ? {} : { authSecret: input.authSecret }),
+    ...(input?.authAnswer === undefined ? {} : { authAnswer: input.authAnswer }),
     ...(input?.batchMode === undefined ? {} : { batchMode: input.batchMode }),
     ...(input?.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),
+    ...(input?.identityFiles === undefined ? {} : { identityFiles: input.identityFiles }),
+    ...(input?.promptLogPath === undefined ? {} : { promptLogPath: input.promptLogPath }),
   });
   if (!getLastNonEmptyOutputLine(result.stdout)) {
     return yield* new SshPairingError({
@@ -1413,9 +1424,11 @@ const stopRemoteServer = Effect.fn("ssh/tunnel.stopRemoteServer")(function* (
   yield* runSshCommand(target, {
     remoteCommandArgs: ["sh", "-s"],
     stdin: buildRemoteStopScript(stateKey, validLauncherId(launcherId)),
-    ...(input?.authSecret === undefined ? {} : { authSecret: input.authSecret }),
+    ...(input?.authAnswer === undefined ? {} : { authAnswer: input.authAnswer }),
     ...(input?.batchMode === undefined ? {} : { batchMode: input.batchMode }),
     ...(input?.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),
+    ...(input?.identityFiles === undefined ? {} : { identityFiles: input.identityFiles }),
+    ...(input?.promptLogPath === undefined ? {} : { promptLogPath: input.promptLogPath }),
   });
   yield* Effect.logInfo("ssh.remoteServer.stop.succeeded", {
     ...sshTargetLogFields(target),
@@ -1435,9 +1448,11 @@ const readRemoteServerLogTail = Effect.fn("ssh/tunnel.readRemoteServerLogTail")(
     remoteCommandArgs: ["sh", "-s"],
     stdin: buildRemoteLogTailScript(yield* remoteStateKey(target)),
     timeoutMs: 10_000,
-    ...(input?.authSecret === undefined ? {} : { authSecret: input.authSecret }),
+    ...(input?.authAnswer === undefined ? {} : { authAnswer: input.authAnswer }),
     ...(input?.batchMode === undefined ? {} : { batchMode: input.batchMode }),
     ...(input?.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),
+    ...(input?.identityFiles === undefined ? {} : { identityFiles: input.identityFiles }),
+    ...(input?.promptLogPath === undefined ? {} : { promptLogPath: input.promptLogPath }),
   });
   return result.stdout.trim();
 });
@@ -1565,12 +1580,15 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
 > {
   const hostSpec = yield* buildSshHostSpecEffect(input.resolvedTarget);
   const childEnvironment = yield* SshAuth.buildSshChildEnvironment({
-    ...(input.authOptions.authSecret === undefined
+    ...(input.authOptions.authAnswer === undefined
       ? {}
-      : { authSecret: input.authOptions.authSecret }),
+      : { authAnswer: input.authOptions.authAnswer }),
     ...(input.authOptions.interactiveAuth === undefined
       ? {}
       : { interactiveAuth: input.authOptions.interactiveAuth }),
+    ...(input.authOptions.promptLogPath === undefined
+      ? {}
+      : { promptLogPath: input.authOptions.promptLogPath }),
   }).pipe(
     Effect.mapError(
       (cause) =>
@@ -1586,6 +1604,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   const directArgs = [
     ...baseSshArgs(input.resolvedTarget, {
       batchMode: input.authOptions.batchMode ?? "no",
+      authAnswer: input.authOptions.authAnswer,
     }),
     "-o",
     "ExitOnForwardFailure=yes",
@@ -1603,6 +1622,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
     "-N",
     "-L",
     `${input.localPort}:127.0.0.1:${input.remotePort}`,
+    ...identityFileArgs(input.authOptions.identityFiles),
     "--",
     hostSpec,
   ];
@@ -1841,8 +1861,14 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
   const managerScope = yield* Scope.Scope;
   const tunnels = new Map<string, SshTunnelEntry>();
   const targetLocks = yield* KeyedLock.make<string>();
-  const authSecrets = new Map<string, string>();
+  // Each connection's typed secret, reused by every ssh run of that connection.
+  const authAnswers = new Map<string, SshAuth.SshAuthAnswer>();
+  // Targets whose user agreed to the app key with the secret now in authAnswers.
+  const pendingAppKeyInstalls = new Set<string>();
+  // Targets whose user unchecked the app key offer, so later prompts start unchecked.
+  const appKeyOptOuts = new Set<string>();
   const resolveLauncherId = options.resolveLauncherId ?? Effect.succeed(null);
+  const { appKey } = options;
 
   // Keep one lock per target so reconnect cannot reuse a server while stop is pending.
   const withTargetLock = Effect.fn("ssh/tunnel.withTargetLock")(function* <A, E, R>(
@@ -1882,8 +1908,11 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
   const promptForPassword = Effect.fn("ssh/tunnel.promptForPassword")(function* (
     target: DesktopSshEnvironmentTarget,
     attempt: number,
+    prompt: string,
+    canInstallAppKey: boolean,
+    installAppKeyDefault: boolean,
   ): Effect.fn.Return<
-    string,
+    SshAuth.SshPasswordAnswer,
     SshInvalidTargetError | SshPasswordPromptError,
     SshAuth.SshPasswordPrompt
   > {
@@ -1903,13 +1932,15 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       ...sshTargetLogFields(target),
       attempt,
     });
-    const password = yield* promptService.request({
+    const answer = yield* promptService.request({
       attempt,
       destination: target.alias.trim() || target.hostname.trim(),
       username: target.username,
-      prompt: `Enter the SSH password or verification code for ${hostSpec}.`,
+      prompt: prompt.trim(),
+      canInstallAppKey,
+      installAppKeyDefault,
     });
-    if (password === null) {
+    if (answer === null) {
       yield* Effect.logWarning("ssh.auth.passwordPrompt.cancelled", {
         ...sshTargetLogFields(target),
         attempt,
@@ -1921,16 +1952,109 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     yield* Effect.logInfo("ssh.auth.passwordPrompt.received", {
       ...sshTargetLogFields(target),
       attempt,
+      installAppKey: answer.installAppKey,
     });
-    return password;
+    return answer;
+  });
+
+  const resolveIdentityFiles = Effect.fn("ssh/tunnel.resolveIdentityFiles")(function* (
+    target: DesktopSshEnvironmentTarget,
+  ) {
+    const privateKeyPath =
+      appKey === undefined ? null : yield* appKey.installedPrivateKeyPath(target);
+    return privateKeyPath === null ? [] : yield* appKeyIdentityFiles(target, privateKeyPath);
+  });
+
+  // A failed install leaves the connection as it is; the next connect asks for the secret again.
+  const installAppKeyIfConsented = Effect.fn("ssh/tunnel.installAppKeyIfConsented")(function* (
+    key: string,
+    target: DesktopSshEnvironmentTarget,
+    authOptions: SshAuth.SshAuthOptions,
+  ) {
+    if (appKey === undefined || !pendingAppKeyInstalls.delete(key)) {
+      return;
+    }
+    yield* appKey.ensurePublicKey.pipe(
+      Effect.flatMap((publicKey) => installAppKey(target, publicKey, authOptions)),
+      Effect.andThen(appKey.recordInstalled(target)),
+      Effect.tap(() => Effect.logInfo("ssh.appKey.installed", sshTargetLogFields(target))),
+      Effect.catch((cause) =>
+        Effect.logWarning("ssh.appKey.installFailed", { ...sshTargetLogFields(target), cause }),
+      ),
+    );
+  });
+
+  // ssh itself asks about an unknown key and saves it, so the user's known hosts settings apply.
+  // Each unknown host on the way, such as a jump host and then the destination, gets its own turn.
+  const trustUnknownHostKey = Effect.fn("ssh/tunnel.trustUnknownHostKey")(function* <T>(
+    input: SshAuthAttemptInput<T> & {
+      readonly error: SshEnvironmentEffectError;
+    },
+  ): Effect.fn.Return<T, SshEnvironmentEffectError, SshEnvironmentEffectContext> {
+    const promptService = yield* SshAuth.SshPasswordPrompt;
+    if (!promptService.isAvailable || input.hostKeyPromptCount >= 2) {
+      return yield* input.error;
+    }
+    const hostKey = yield* readUnknownHostKey(input.target);
+    if (hostKey === null) {
+      return yield* input.error;
+    }
+    yield* Effect.logInfo("ssh.hostKey.prompt.request", {
+      ...sshTargetLogFields(input.target),
+      ...hostKey,
+    });
+    const trusted = yield* promptService.confirmHostKey({
+      destination: input.target.alias.trim() || input.target.hostname.trim(),
+      username: input.target.username,
+      ...hostKey,
+    });
+    if (!trusted) {
+      return yield* input.error;
+    }
+    if (!(yield* trustHostKey(input.target, hostKey))) {
+      yield* Effect.logWarning("ssh.hostKey.trust.failed", {
+        ...sshTargetLogFields(input.target),
+        ...hostKey,
+      });
+      return yield* input.error;
+    }
+    yield* Effect.logInfo("ssh.hostKey.trusted", {
+      ...sshTargetLogFields(input.target),
+      ...hostKey,
+    });
+    return yield* runWithSshAuthAttempt({
+      ...input,
+      hostKeyPromptCount: input.hostKeyPromptCount + 1,
+    });
+  });
+
+  // The question to ask the user next: one ssh asked that nothing answered, the same question
+  // again when its answer was wrong, or the first one a fresh run asks.
+  const nextSignInQuestion = Effect.fn("ssh/tunnel.nextSignInQuestion")(function* (input: {
+    readonly target: DesktopSshEnvironmentTarget;
+    readonly authAnswer: SshAuth.SshAuthAnswer | null;
+    readonly questions: ReadonlyArray<SshAuth.SshAskpassQuestion>;
+  }) {
+    const unanswered = firstUnansweredSignInQuestion(input.questions);
+    if (unanswered !== null) {
+      return unanswered;
+    }
+    if (input.authAnswer !== null) {
+      return input.authAnswer.prompt;
+    }
+    return yield* readSignInQuestion(input.target, yield* resolveIdentityFiles(input.target));
   });
 
   const handleSshAuthFailure = Effect.fn("ssh/tunnel.runWithSshAuthAttempt.handleFailure")(
     function* <T>(
       input: SshAuthAttemptInput<T> & {
         readonly error: SshEnvironmentEffectError;
+        readonly questions: ReadonlyArray<SshAuth.SshAskpassQuestion>;
       },
     ): Effect.fn.Return<T, SshEnvironmentEffectError, SshEnvironmentEffectContext> {
+      if (isUnknownHostKeyFailure(input.error)) {
+        return yield* trustUnknownHostKey(input);
+      }
       if (!SshAuth.isSshAuthFailure(input.error)) {
         return yield* input.error;
       }
@@ -1945,20 +2069,42 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       if (!promptService.isAvailable) {
         return yield* input.error;
       }
-      if (input.authSecret !== null) {
-        authSecrets.delete(input.key);
+      if (input.authAnswer !== null) {
+        authAnswers.delete(input.key);
       }
       if (input.promptCount >= 2 || SshAuth.isSshAgentSigningFailure(input.error)) {
         return yield* input.error;
       }
+      const question = yield* nextSignInQuestion(input);
+      if (question === null) {
+        return yield* input.error;
+      }
 
       const nextPromptCount = input.promptCount + 1;
-      const nextAuthSecret = yield* promptForPassword(input.target, nextPromptCount);
-      authSecrets.set(input.key, nextAuthSecret);
+      const canInstallAppKey =
+        appKey !== undefined && SshAuth.sshAuthFailureAllowsPublicKey(input.error);
+      const answer = yield* promptForPassword(
+        input.target,
+        nextPromptCount,
+        question,
+        canInstallAppKey,
+        !appKeyOptOuts.has(input.key),
+      );
+      const authAnswer = { prompt: question, secret: answer.secret };
+      authAnswers.set(input.key, authAnswer);
+      pendingAppKeyInstalls.delete(input.key);
+      if (canInstallAppKey) {
+        if (answer.installAppKey && answer.secret.length > 0) {
+          pendingAppKeyInstalls.add(input.key);
+          appKeyOptOuts.delete(input.key);
+        } else {
+          appKeyOptOuts.add(input.key);
+        }
+      }
       return yield* runWithSshAuthAttempt({
         ...input,
         promptCount: nextPromptCount,
-        authSecret: nextAuthSecret,
+        authAnswer,
       });
     },
   );
@@ -1967,21 +2113,65 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     input: SshAuthAttemptInput<T>,
   ): Effect.fn.Return<T, SshEnvironmentEffectError, SshEnvironmentEffectContext> {
     const promptService = yield* SshAuth.SshPasswordPrompt;
-    const authOptions =
-      input.authSecret === null
-        ? {
-            batchMode: promptService.isAvailable ? ("yes" as const) : ("no" as const),
-            interactiveAuth: !promptService.isAvailable,
-          }
-        : {
-            authSecret: input.authSecret,
-            batchMode: "no" as const,
-            interactiveAuth: true,
-          };
+    const identityFiles = yield* resolveIdentityFiles(input.target);
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    // The askpass log tells which question the secret answered and which ones went unanswered.
+    const attempt = yield* Effect.gen(function* () {
+      const promptLogPath =
+        input.authAnswer === null
+          ? null
+          : path.join(
+              yield* fs.makeTempDirectoryScoped({ prefix: "ciel-ssh-auth-" }),
+              "prompts.log",
+            );
+      const authOptions: SshAuth.SshAuthOptions = {
+        ...(input.authAnswer === null
+          ? {
+              batchMode: promptService.isAvailable ? "yes" : "no",
+              interactiveAuth: !promptService.isAvailable,
+            }
+          : {
+              authAnswer: input.authAnswer,
+              batchMode: "no",
+              interactiveAuth: true,
+            }),
+        ...(identityFiles.length === 0 ? {} : { identityFiles }),
+        ...(promptLogPath === null ? {} : { promptLogPath }),
+      };
+      const result = yield* Effect.result(input.operation(authOptions));
+      const questions =
+        promptLogPath === null
+          ? []
+          : SshAuth.parseAskpassLog(
+              yield* fs.readFileString(promptLogPath).pipe(Effect.orElseSucceed(() => "")),
+            );
+      if (Result.isSuccess(result) && questions.some((question) => question.answered)) {
+        yield* installAppKeyIfConsented(input.key, input.target, authOptions);
+      }
+      return { result, questions };
+    }).pipe(
+      Effect.scoped,
+      Effect.mapError(
+        (cause) =>
+          new SshCommandError({
+            command: ["ssh"],
+            exitCode: null,
+            stderr: "",
+            message: "Failed to prepare SSH authentication helpers.",
+            cause,
+          }),
+      ),
+    );
 
-    return yield* input
-      .operation(authOptions)
-      .pipe(Effect.catch((error) => handleSshAuthFailure({ ...input, error })));
+    if (Result.isSuccess(attempt.result)) {
+      return attempt.result.success;
+    }
+    return yield* handleSshAuthFailure({
+      ...input,
+      error: attempt.result.failure,
+      questions: attempt.questions,
+    });
   });
 
   const runWithSshAuth = Effect.fn("ssh/tunnel.runWithSshAuth")(function* <T>(
@@ -1990,7 +2180,8 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     return yield* runWithSshAuthAttempt({
       ...input,
       promptCount: 0,
-      authSecret: authSecrets.get(input.key) ?? null,
+      hostKeyPromptCount: 0,
+      authAnswer: authAnswers.get(input.key) ?? null,
     });
   });
 
@@ -2089,22 +2280,21 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
           localPort: tunnelEntry.localPort,
           remotePort: tunnelEntry.remotePort,
         });
-        const authSecret = authSecrets.get(tunnelEntry.key) ?? null;
+        const authAnswer = authAnswers.get(tunnelEntry.key) ?? null;
         const launcherId = yield* resolveLauncherId;
-        yield* stopRemoteServer(
-          tunnelEntry.target,
-          authSecret === null
-            ? {
-                batchMode: "yes",
-                interactiveAuth: false,
-              }
-            : {
-                authSecret,
-                batchMode: "no",
-                interactiveAuth: true,
-              },
-          launcherId,
-        ).pipe(
+        yield* Effect.gen(function* () {
+          const identityFiles = yield* resolveIdentityFiles(tunnelEntry.target);
+          yield* stopRemoteServer(
+            tunnelEntry.target,
+            {
+              ...(authAnswer === null
+                ? { batchMode: "yes", interactiveAuth: false }
+                : { authAnswer, batchMode: "no", interactiveAuth: true }),
+              ...(identityFiles.length === 0 ? {} : { identityFiles }),
+            },
+            launcherId,
+          );
+        }).pipe(
           Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawnerService),
           Effect.provideService(Digest.Digest, digestService),
           Effect.provideService(FileSystem.FileSystem, fileSystemService),

@@ -3333,6 +3333,7 @@
   "f59314a884aae1ff": "Standard",
   "ed3b9ada396031c5": "Normal",
   "3bd2282029241bc5": "Schnell",
+  "caaef21e8722857d": "Schnellmodus",
   "9fe9687b0d482c7d": "Abbrechen",
   "be5989cafc1c0759": "Ablehnen",
   "98392ae1bfb83082": "In dieser Sitzung immer erlauben",
@@ -4837,8 +4838,28 @@
   "db17fa37872a436a": "Snapshot fehlgeschlagen",
   "e84541d1c938a462": "Aufnahme {id}: {error}",
   "6b53bd2fc7aaf21e": "Versuche die Aufnahme erneut.",
+  "aed17ea1183fca8d": "Diese Anfrage ist abgelaufen. Versuche erneut, dich zu verbinden.",
+  "91cab82f96717bea": "Wenn du den Fingerabdruck des Rechners kennst, prüfe, ob er übereinstimmt. Ciel merkt ihn sich und verweigert die Verbindung, falls er sich jemals ändert.",
+  "ca919cf0b253d044": "Diesem Rechner vertrauen?",
+  "4968facf314d647f": [
+    "Ciel hat sich noch nie mit ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " verbunden. Der Rechner weist sich mit diesem Schlüssel-Fingerabdruck aus."
+  ],
+  "b8abbab1fd431910": "Vertrauen und verbinden",
   "ff734d1382e017f3": "SSH-Verifizierungsabfrage fehlgeschlagen.",
   "d2e686fdfa6ea0d5": "Diese SSH-Verifizierungsabfrage ist abgelaufen. Versuche erneut, dich zu verbinden.",
+  "3a118b6668bfecc3": "Auf diesem Rechner nicht mehr fragen",
+  "cd1e507bc206cc13": "Ciel fügt dem Rechner seinen eigenen SSH-Schlüssel hinzu und meldet sich ab jetzt damit an.",
+  "1c26f62937f27d39": "SSH-Schlüssel können ein Passwort ersetzen, aber dein Server kann trotzdem einen Verifizierungscode verlangen.",
   "f76ea65218a25f9f": "SSH-Verifizierung erforderlich",
   "e3da542cf586e267": [
     "Gib das Passwort oder den Verifizierungscode ein, den",
@@ -4854,7 +4875,6 @@
     },
     " verlangt. Ciel gibt deine Antwort an den lokalen SSH-Prozess weiter und hält sie im Arbeitsspeicher, um sie für diesen Host wiederzuverwenden. Ciel schreibt sie nicht auf die Festplatte."
   ],
-  "1c26f62937f27d39": "SSH-Schlüssel können ein Passwort ersetzen, aber dein Server kann trotzdem einen Verifizierungscode verlangen.",
   "7ac4455553fe632a": "Weiter",
   "7f8953447668d0be": "Zeitüberschreitung beim Faltbefehl.",
   "650a0c4c97430f03": "Faltzustand konnte nicht geändert werden.",
@@ -5628,6 +5648,39 @@
   "9a50b20569f2c9e7": "Deine gespeicherten Einstellungen konnten nicht geladen werden.",
   "78e6695aa09197ea": "Ciel konnte diesen Arbeitsbereich nicht bestätigen.",
   "573a9e6b17f4e9e3": "Neu laden",
+  "6dda7d41c8ce826b": "Dieser Rechner konnte nicht hinzugefügt werden.",
+  "516ee4643142eaa2": "Rechner, der über SSH hinzugefügt wird",
+  "d917c9de1e1a00ad": "Kopplungslink",
+  "dc51c934660723ad": "user@host oder ein Name aus deiner SSH-Konfiguration",
+  "6627f5d804bac724": "Dieser Computer",
+  "75aa16ade5095511": "Vorerst überspringen",
+  "4abb24d836ca2536": "Kopieren",
+  "445511757fcd365a": "Verbinde…",
+  "da9ea829d0a7e1f0": "Hinzufügen",
+  "768a43e55fa58bb2": "Füge deine anderen Rechner hinzu",
+  "85d42bb9a461f2d1": "Ciel kann Agenten auf deinen anderen Rechnern ausführen. Gib einen ein, den du über SSH erreichst, und Ciel installiert dort seinen Server und verbindet sich damit.",
+  "f939f269b6b99cb2": "Ciel kann Agenten auf deinen anderen Rechnern ausführen. Jeder braucht den Server von Ciel, und ein Befehl installiert ihn.",
+  "109e74463dc276f8": "Verbinde. Beim ersten Mal installiert sich Ciel dort, was eine Minute dauern kann.",
+  "784300d9f70d761b": "Verbinde.",
+  "071174c51f84ed3e": "Führe dies in einem Terminal auf dem anderen Rechner aus",
+  "41c7b7b355577e58": "Der Befehl installiert Ciel unter Linux, macht es für dein lokales Netzwerk erreichbar und gibt einen Kopplungslink aus.",
+  "0fa79beb905a4fdc": "Füge den ausgegebenen Link ein",
+  "c8b480f14964fa73": [
+    "Ciel ist schon auf dem Rechner? Führe dort ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    " aus, um einen Link zu erhalten."
+  ],
+  "22415f9e3364e20e": "Aus deiner SSH-Konfiguration",
+  "0ac8e20f5e85f46c": "Kein SSH auf dem Rechner? Nutze einen Kopplungslink",
+  "ad7177c320faa811": "Stattdessen SSH nutzen",
+  "5062a410edb4f60d": "Du kannst Rechner später in den Einstellungen hinzufügen.",
+  "82e3634c640ed980": "Bereit",
+  "fc05a3512bf05489": "Wird geprüft…",
+  "3192bf72bf0fd252": "Agenten einrichten",
   "da6f86321113fb7b": "Diese Verbindung kann keine Projekte oder Thread-Verläufe importieren.",
   "1cdf16e5edb6bd99": "dieser Computer",
   "8893cd596459e03f": "Einrichtung wird abgeschlossen",
@@ -5686,8 +5739,12 @@
     },
     " wird eingerichtet."
   ],
-  "501ce2d99da8bfd1": "Richte einen Agenten ein, um zu starten.",
-  "216ab7514aea1d61": "Ohne Agenten starten",
+  "a6d3661c2829473e": "Richte einen Agenten ein, um fortzufahren.",
+  "213af6e148b238ba": "Ohne Agenten fortfahren",
+  "e02767564e6fc0ae": "Füge dein erstes Projekt hinzu",
+  "2a838df74c15e6a8": "Ein Projekt ist ein Ordner, in dem deine Agenten arbeiten.",
+  "fcb059c4dd992d04": "Projekt hinzufügen",
+  "5316e49de93aa61f": "Wähle einen Ordner, klone ein Repository oder beginne ein neues",
   "f77d000c0710f066": "Aktivieren",
   "4ed27bf946e504db": "Einrichten",
   "7a26eaacff0607f7": [
@@ -5717,7 +5774,6 @@
     "-Verlauf"
   ],
   "2eb756ce7da7d95d": "Bereit",
-  "fc05a3512bf05489": "Wird geprüft…",
   "cade8b9f59f4b690": [
     "Führe",
     " ",
@@ -5767,6 +5823,22 @@
     " hinzu."
   ],
   "f5d986fad54b4670": "Zu PATH hinzufügen",
+  "c404674ac931b4cd": "Verbinde…",
+  "4a844955db4e63af": "Bei diesem Rechner anmelden",
+  "438b17ce307c4e44": [
+    "Gib ein, wonach ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " fragt. Ciel gibt es an SSH weiter und schreibt es nicht auf die Festplatte."
+  ],
+  "e84af159f721fc19": "Schritt {number} von {total}",
   "7f5a37821edc1814": "Erlaubt",
   "86a2917f997a6e61": "Erlauben",
   "40baaf84b74b6875": "Berechtigungen konnten nicht geprüft werden. Wir versuchen es automatisch erneut.",
@@ -6978,7 +7050,6 @@
   "b463498eb60d012a": "Kopplungscode konnte nicht kopiert werden",
   "aae314b2280acb6a": "Kopieren in die Zwischenablage nicht verfügbar",
   "bd9006753fdddbd9": "Stattdessen wird der vollständige Wert angezeigt.",
-  "d917c9de1e1a00ad": "Kopplungslink",
   "c6c1dd8adab73cf5": "Link erstellt um {time}",
   "94acd731773b99c7": "Berechtigungen des Kopplungslinks",
   "e5b2f1800e17c1d2": "Link anzeigen",
@@ -7888,7 +7959,6 @@
   "2d3dc930fd1cdd55": "von {source}: {summary}",
   "911bc3bcde1aba3b": "{count, plural, one {# eingehende Verknüpfung} other {# eingehende Verknüpfungen}}",
   "930f9e01fc4591b4": "Aus",
-  "445511757fcd365a": "Verbinde…",
   "aabd9632196ee7e5": "Verbinde neu…",
   "4a84ad9b7f8e4909": "Verknüpfungen werden geladen…",
   "9c88c8e716354091": "Verknüpfungen konnten nicht geladen werden",
@@ -8820,7 +8890,6 @@
     ", das in diesem Build nicht verfügbar ist. Die Konfiguration bleibt erhalten."
   ],
   "b534d4cd528ede39": "Modelleinstellungen und benutzerdefinierte Modelle werden in der ausgewählten Umgebung gespeichert und mit verbundenen Geräten geteilt.",
-  "caaef21e8722857d": "Schnellmodus",
   "a860db2b1bb3aa31": "Kein Reasoning",
   "3b67fce5df949e14": "Gib einen Modell-Slug ein.",
   "18960889a6495ebf": "Dieses Modell ist bereits integriert.",

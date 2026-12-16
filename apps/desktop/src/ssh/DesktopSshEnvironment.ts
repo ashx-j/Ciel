@@ -5,6 +5,7 @@ import type {
 } from "@t3tools/contracts";
 import { CLI_RELEASE_BASE_URL_ENV } from "@t3tools/shared/cliRelease";
 import * as NetService from "@t3tools/shared/Net";
+import type { SshAppKeyShape } from "@t3tools/ssh/appKey";
 import * as SshAuth from "@t3tools/ssh/auth";
 import { resolveSshTarget } from "@t3tools/ssh/command";
 import { discoverSshHosts } from "@t3tools/ssh/config";
@@ -77,6 +78,7 @@ export class DesktopSshEnvironment extends Context.Service<
 export interface DesktopSshEnvironmentLayerOptions {
   readonly resolveCliRunner?: Effect.Effect<SshTunnel.RemoteT3RunnerOptions>;
   readonly resolveLauncherId?: Effect.Effect<string | null>;
+  readonly appKey?: SshAppKeyShape;
 }
 
 /**
@@ -180,6 +182,10 @@ const makePasswordPrompt = (
   isAvailable: true,
   request: (request: SshAuth.SshPasswordRequest) =>
     prompts.request(request).pipe(Effect.mapError(toSshPasswordPromptError)),
+  confirmHostKey: (request: SshAuth.SshHostKeyRequest) =>
+    prompts
+      .requestHostKeyTrust(request)
+      .pipe(Effect.as(true), Effect.mapError(toSshPasswordPromptError)),
 });
 
 /** @public */
@@ -224,6 +230,7 @@ export const layer = (options: DesktopSshEnvironmentLayerOptions = {}) =>
         ...(options.resolveLauncherId === undefined
           ? {}
           : { resolveLauncherId: options.resolveLauncherId }),
+        ...(options.appKey === undefined ? {} : { appKey: options.appKey }),
       }),
     ),
   );

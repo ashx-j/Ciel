@@ -3333,6 +3333,7 @@
   "f59314a884aae1ff": "Predeterminado",
   "ed3b9ada396031c5": "Normal",
   "3bd2282029241bc5": "Rápida",
+  "caaef21e8722857d": "Modo rápido",
   "9fe9687b0d482c7d": "Cancelar",
   "be5989cafc1c0759": "Rechazar",
   "98392ae1bfb83082": "Permitir siempre en esta sesión",
@@ -4835,8 +4836,28 @@
   "db17fa37872a436a": "Falló la instantánea",
   "e84541d1c938a462": "Captura {id}: {error}",
   "6b53bd2fc7aaf21e": "Vuelve a intentar la captura.",
+  "aed17ea1183fca8d": "Esta solicitud ha caducado. Vuelve a intentar conectarte.",
+  "91cab82f96717bea": "Si conoces la huella de la máquina, comprueba que coincide. Ciel la recuerda y se niega a conectarse si alguna vez cambia.",
+  "ca919cf0b253d044": "¿Confiar en esta máquina?",
+  "4968facf314d647f": [
+    "Ciel no se ha conectado antes a ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    ". La máquina se identifica con esta huella de clave."
+  ],
+  "b8abbab1fd431910": "Confiar y conectar",
   "ff734d1382e017f3": "Falló la solicitud de verificación SSH.",
   "d2e686fdfa6ea0d5": "Esta solicitud de verificación SSH caducó. Vuelve a intentar conectarte.",
+  "3a118b6668bfecc3": "No volver a preguntar en esta máquina",
+  "cd1e507bc206cc13": "Ciel añade su propia clave SSH a la máquina y a partir de ahora inicia sesión con ella.",
+  "1c26f62937f27d39": "Las claves SSH pueden sustituir a una contraseña, pero tu servidor puede seguir pidiendo un código de verificación.",
   "f76ea65218a25f9f": "Verificación SSH necesaria",
   "e3da542cf586e267": [
     "Introduce la contraseña o el código de verificación que pide",
@@ -4852,7 +4873,6 @@
     },
     ". Ciel pasa tu respuesta al proceso SSH local y la mantiene en memoria para reutilizarla con este host. Ciel no la escribe en el disco."
   ],
-  "1c26f62937f27d39": "Las claves SSH pueden sustituir a una contraseña, pero tu servidor puede seguir pidiendo un código de verificación.",
   "7ac4455553fe632a": "Continuar",
   "7f8953447668d0be": "Se agotó el tiempo del comando de plegado.",
   "650a0c4c97430f03": "No se pudo cambiar la postura de plegado.",
@@ -5627,6 +5647,39 @@
   "9a50b20569f2c9e7": "No se pudieron cargar tus ajustes guardados.",
   "78e6695aa09197ea": "Ciel no pudo confirmar este espacio de trabajo.",
   "573a9e6b17f4e9e3": "Recargar",
+  "6dda7d41c8ce826b": "No se pudo añadir esa máquina.",
+  "516ee4643142eaa2": "Máquina que añadir por SSH",
+  "d917c9de1e1a00ad": "Enlace de emparejamiento",
+  "dc51c934660723ad": "user@host o un nombre de tu configuración SSH",
+  "6627f5d804bac724": "Este equipo",
+  "75aa16ade5095511": "Omitir por ahora",
+  "4abb24d836ca2536": "Copiar",
+  "445511757fcd365a": "Conectando…",
+  "da9ea829d0a7e1f0": "Añadir",
+  "768a43e55fa58bb2": "Añade tus otras máquinas",
+  "85d42bb9a461f2d1": "Ciel puede ejecutar agentes en tus otras máquinas. Indica una a la que accedas por SSH, y Ciel instala allí su servidor y se conecta a él.",
+  "f939f269b6b99cb2": "Ciel puede ejecutar agentes en tus otras máquinas. Cada una necesita el servidor de Ciel, y un solo comando lo instala.",
+  "109e74463dc276f8": "Conectando. La primera vez, Ciel se instala allí, lo que puede tardar un minuto.",
+  "784300d9f70d761b": "Conectando.",
+  "071174c51f84ed3e": "Ejecuta esto en un terminal de la otra máquina",
+  "41c7b7b355577e58": "Instala Ciel en Linux, permite que tu red local llegue a él y muestra un enlace de emparejamiento.",
+  "0fa79beb905a4fdc": "Pega el enlace que muestra",
+  "c8b480f14964fa73": [
+    "¿Ciel ya está en esa máquina? Ejecuta ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    " allí para obtener un enlace."
+  ],
+  "22415f9e3364e20e": "De tu configuración SSH",
+  "0ac8e20f5e85f46c": "¿Sin SSH en esa máquina? Usa un enlace de emparejamiento",
+  "ad7177c320faa811": "Usar SSH en su lugar",
+  "5062a410edb4f60d": "Puedes añadir máquinas más tarde en Ajustes.",
+  "82e3634c640ed980": "Lista",
+  "fc05a3512bf05489": "Comprobando…",
+  "3192bf72bf0fd252": "Configurar un agente",
   "da6f86321113fb7b": "Esta conexión no puede importar proyectos ni historial de hilos.",
   "1cdf16e5edb6bd99": "este equipo",
   "8893cd596459e03f": "Terminando la configuración",
@@ -5687,8 +5740,12 @@
     },
     "."
   ],
-  "501ce2d99da8bfd1": "Configura un agente para empezar.",
-  "216ab7514aea1d61": "Empezar sin agente",
+  "a6d3661c2829473e": "Configura un agente para continuar.",
+  "213af6e148b238ba": "Continuar sin agente",
+  "e02767564e6fc0ae": "Añade tu primer proyecto",
+  "2a838df74c15e6a8": "Un proyecto es una carpeta en la que trabajan tus agentes.",
+  "fcb059c4dd992d04": "Añadir un proyecto",
+  "5316e49de93aa61f": "Elige una carpeta, clona un repositorio o empieza uno nuevo",
   "f77d000c0710f066": "Activar",
   "4ed27bf946e504db": "Configurar",
   "7a26eaacff0607f7": [
@@ -5718,7 +5775,6 @@
     }
   ],
   "2eb756ce7da7d95d": "Listo",
-  "fc05a3512bf05489": "Comprobando…",
   "cade8b9f59f4b690": [
     "Ejecuta",
     " ",
@@ -5768,6 +5824,22 @@
     "."
   ],
   "f5d986fad54b4670": "Añadir al PATH",
+  "c404674ac931b4cd": "Conectando…",
+  "4a844955db4e63af": "Inicia sesión en esta máquina",
+  "438b17ce307c4e44": [
+    "Introduce lo que pide ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    ". Ciel lo pasa a SSH y no lo escribe en el disco."
+  ],
+  "e84af159f721fc19": "Paso {number} de {total}",
   "7f5a37821edc1814": "Permitido",
   "86a2917f997a6e61": "Permitir",
   "40baaf84b74b6875": "No se pudieron comprobar los permisos. Lo volveremos a intentar automáticamente.",
@@ -6979,7 +7051,6 @@
   "b463498eb60d012a": "No se pudo copiar el código de emparejamiento",
   "aae314b2280acb6a": "No se puede copiar al portapapeles",
   "bd9006753fdddbd9": "Se muestra el valor completo.",
-  "d917c9de1e1a00ad": "Enlace de emparejamiento",
   "c6c1dd8adab73cf5": "Enlace creado a las {time}",
   "94acd731773b99c7": "Ámbitos del enlace de emparejamiento",
   "e5b2f1800e17c1d2": "Mostrar enlace",
@@ -7886,7 +7957,6 @@
   "2d3dc930fd1cdd55": "desde {source}: {summary}",
   "911bc3bcde1aba3b": "{count, plural, one {# vínculo entrante} other {# vínculos entrantes}}",
   "930f9e01fc4591b4": "Desactivado",
-  "445511757fcd365a": "Conectando…",
   "aabd9632196ee7e5": "Reconectando…",
   "4a84ad9b7f8e4909": "Cargando vínculos…",
   "9c88c8e716354091": "No se pudieron cargar los vínculos",
@@ -8818,7 +8888,6 @@
     ", que no está disponible en esta compilación. Se conserva su configuración."
   ],
   "b534d4cd528ede39": "Las preferencias de modelos y los modelos personalizados se guardan en el entorno seleccionado y se comparten entre los dispositivos conectados.",
-  "caaef21e8722857d": "Modo rápido",
   "a860db2b1bb3aa31": "Sin razonamiento",
   "3b67fce5df949e14": "Introduce el slug de un modelo.",
   "18960889a6495ebf": "Ese modelo ya está integrado.",

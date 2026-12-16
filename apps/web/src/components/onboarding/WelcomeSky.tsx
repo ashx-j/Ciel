@@ -19,17 +19,25 @@ const SUN_SIZE = Math.max(
 
 /**
  * The logo's sky with its sun. The sky is cold and the sun faint until `lit`, so the panel shows
- * whether this computer can start.
+ * whether this computer can start. `rise` is how many welcome pages the user has moved past.
  */
 export function WelcomeSky({
   lit,
+  rise = 0,
   className,
 }: {
   readonly lit: boolean;
+  readonly rise?: number;
   readonly className?: string;
 }) {
   return (
-    <div data-welcome-sky className={className} data-lit={lit} aria-hidden>
+    <div
+      data-welcome-sky
+      className={className}
+      data-lit={lit}
+      style={{ "--sun-rise": rise } as CSSProperties}
+      aria-hidden
+    >
       <div data-welcome-sky-warm />
       <div data-welcome-sky-grain />
       <svg

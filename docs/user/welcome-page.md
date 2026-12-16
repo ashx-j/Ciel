@@ -2,10 +2,10 @@
 
 > **This page is T3 Code's and is not rewritten for Ciel yet.** Do not run a `t3` command from it. On a machine with T3 Code installed, that command acts on the live T3 Code. Ciel's command is `ciel`, its data folder is `~/.ciel`, and its variables start with `CIEL_`. This build has no client app, no T3 Connect, no update channel and no background service install. [Building](../building.md) lists the commands that work.
 
-T3 Code shows a Welcome page when you open a new installation. Existing
-workspaces skip it. It shows what T3 Code found on the computer you are using,
-on one page: your agents, projects from your Claude Code, Codex, and Pi history,
-and the phone app. Only an agent is needed to start chatting.
+Ciel shows a Welcome flow when you open a new installation. Existing
+workspaces skip it. It has 3 pages: the agents on the computer you are using,
+your other machines, and your first project. **Continue** and **Back** move
+between the pages. Only an agent is needed to start chatting.
 
 To see the page again, go to **Settings → About → Welcome page** and select
 **Open**. Direct links, such as Settings, open normally before setup is done.
@@ -50,8 +50,35 @@ The setup terminal uses the home directory and environment configured for the
 provider instance. Sensitive values remain redacted in Settings and
 terminal metadata while the terminal process can use them.
 
-**Start** waits for one ready agent. Select **Start without an agent** to finish
-without one. Checked projects are still imported.
+**Continue** waits for one ready agent. Select **Continue without an agent** to
+go on without one.
+
+## Other machines
+
+The second page lists this computer and every machine the app already reaches,
+each with its ready agents. Select **Skip for now** to leave it for later. You
+can add machines in **Settings → Environments** at any time.
+
+In the desktop app, enter a machine you reach over SSH, as `user@host` or a name
+from your SSH config. The page also offers the hosts in your SSH config. Ciel
+installs its server on the machine and connects to it, as
+[Desktop-managed SSH](./remote-access.md#desktop-managed-ssh) describes. When SSH
+asks whether to trust a new machine, or asks for a password, a passphrase or a
+verification code, the question takes over the page until you answer it.
+**Don't ask again on this machine** adds the app's own SSH key to the machine,
+so later connections ask for nothing. If you uncheck it, the box stays unchecked
+for that connection until you check it again or restart Ciel.
+
+For a machine without SSH, select **No SSH on that machine? Use a pairing
+link**. The page shows a command to paste into a terminal on a Linux machine. It
+downloads Ciel, checks the download, sets Ciel up as a background service that
+your local network can reach, waits up to about a minute for it to start, and
+prints a pairing link. Paste that link into the page. On a machine that already
+runs Ciel, `ciel pair` prints a link. In a browser, the page offers only the
+pairing link.
+
+A machine with no ready agent shows **Set up an agent**, which opens the same
+agent list as the first page for that machine.
 
 ## Phone
 
@@ -65,6 +92,12 @@ without T3 Connect, or when your organization turns it off. You can still pair t
 app with a code from **Settings → Sharing & access**.
 
 ## Projects
+
+The third page adds your first project. **Add a project** opens the app's
+add-project flow, where you pick the machine and then a folder, a repository to
+clone, or a new project. The new project opens in a new thread and setup is
+done. **Start** finishes setup with the projects checked on this page, or with
+none.
 
 T3 Code finds directories that Claude Code, Codex or Pi has used. Git repositories
 are listed first, newest activity on top. When the remote is on GitHub, the

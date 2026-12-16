@@ -11,7 +11,12 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { buildSshChildEnvironment, type SshAuthOptions } from "./auth.ts";
+import {
+  buildSshChildEnvironment,
+  type SshAuthAnswer,
+  type SshAuthOptions,
+  type SshTrustedHostKey,
+} from "./auth.ts";
 import { SshCommandError, SshInvalidTargetError } from "./errors.ts";
 
 const DEFAULT_SSH_COMMAND_TIMEOUT_MS = 60_000;
@@ -41,6 +46,7 @@ export interface RunSshCommandOptions extends SshAuthOptions {
   readonly timeoutMs?: number;
   /** Keep the end of long failed-command stdout, where the final cause usually is. */
   readonly keepErrorOutputTail?: boolean;
+  readonly trustedHostKey?: SshTrustedHostKey;
 }
 
 function parseSshConfigOutput(stdout: string): Map<string, string> {
@@ -111,7 +117,10 @@ export const buildSshHostSpecEffect = (
 
 export function baseSshArgs(
   target: DesktopSshEnvironmentTarget,
-  input?: { readonly batchMode?: "yes" | "no" },
+  input?: {
+    readonly batchMode?: "yes" | "no";
+    readonly authAnswer?: SshAuthAnswer | null | undefined;
+  },
 ): string[] {
   return [
     "-o",
@@ -124,6 +133,8 @@ export function baseSshArgs(
     "RemoteCommand=none",
     "-o",
     "RequestTTY=no",
+    // ssh would otherwise send a wrong typed secret up to 3 times on one connection.
+    ...(input?.authAnswer ? ["-o", "NumberOfPasswordPrompts=1"] : []),
     ...(target.port !== null ? ["-p", String(target.port)] : []),
   ];
 }
@@ -187,8 +198,9 @@ function terminalArg(value: string, platform: NodeJS.Platform): string {
   return platform === "win32" ? `"${value}"` : shellSingleQuote(value);
 }
 
-// ssh prints this for unknown and changed host keys when it cannot ask. The app
-// never answers host key prompts, so the user checks the fingerprint in a terminal.
+// ssh prints this for unknown and changed host keys when it cannot ask. The desktop app asks the
+// user to trust an unknown key first (see hostKey.ts); this message covers a changed key and every
+// case where it could not ask.
 function hostKeyVerificationMessage(input: {
   readonly target: DesktopSshEnvironmentTarget;
   readonly hostSpec: string;
@@ -225,6 +237,10 @@ function normalizeSshErrorMessage(input: {
   return cleanedStdout.length > 0 ? cleanedStdout : input.fallbackMessage;
 }
 
+export function identityFileArgs(identityFiles: ReadonlyArray<string> | undefined): string[] {
+  return (identityFiles ?? []).flatMap((file) => ["-i", file]);
+}
+
 export function sshTargetLogFields(target: DesktopSshEnvironmentTarget) {
   return {
     alias: target.alias,
@@ -251,7 +267,9 @@ const runSshCommandInScope = Effect.fn("ssh/command.runSshCommand.inScope")(func
   const hostSpec = yield* buildSshHostSpecEffect(target);
   const environment = yield* buildSshChildEnvironment({
     ...(input.interactiveAuth === undefined ? {} : { interactiveAuth: input.interactiveAuth }),
-    ...(input.authSecret === undefined ? {} : { authSecret: input.authSecret }),
+    ...(input.authAnswer === undefined ? {} : { authAnswer: input.authAnswer }),
+    ...(input.trustedHostKey === undefined ? {} : { trustedHostKey: input.trustedHostKey }),
+    ...(input.promptLogPath === undefined ? {} : { promptLogPath: input.promptLogPath }),
   }).pipe(
     Effect.mapError(
       (cause) =>
@@ -267,12 +285,14 @@ const runSshCommandInScope = Effect.fn("ssh/command.runSshCommand.inScope")(func
   const args = [
     ...baseSshArgs(target, {
       batchMode: input.batchMode ?? (input.interactiveAuth ? "no" : "yes"),
+      authAnswer: input.authAnswer,
     }),
     // Cold installs need a long command budget; a lost connection must fail sooner.
     "-o",
     "ServerAliveInterval=15",
     "-o",
     "ServerAliveCountMax=3",
+    ...identityFileArgs(input.identityFiles),
     ...(input.preHostArgs ?? []),
     "--",
     hostSpec,

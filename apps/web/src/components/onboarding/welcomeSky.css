@@ -54,7 +54,9 @@
   width: min(62%, 19rem);
   /* A whole number of screen pixels per square keeps the solid part free of seams. */
   width: round(down, min(62%, 19rem), calc(var(--sun-squares) * 1px));
-  translate: -50% -50%;
+  /* Each welcome page lifts the sun a little further up and to the right, by whole pixels so
+     the squares stay free of seams. */
+  translate: calc(-50% + var(--sun-rise, 0) * 12px) calc(-50% - var(--sun-rise, 0) * 20px);
 }
 
 [data-welcome-sun] rect {
@@ -68,6 +70,10 @@
 @media (prefers-reduced-motion: no-preference) {
   [data-welcome-sky-warm] {
     transition: opacity 1.4s ease-out;
+  }
+
+  [data-welcome-sun] {
+    transition: translate 900ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
   [data-welcome-sun] rect {
