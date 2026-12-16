@@ -76,6 +76,7 @@ import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
 import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useProjectScans } from "../../onboarding/useProjectScans";
+import { useMachineShapeCycle } from "../../onboarding/useMachineShapeCycle";
 import { useWelcomeAgents } from "../../onboarding/useWelcomeAgents";
 import { projectEnvironment } from "../../state/projects";
 import { serverEnvironment } from "../../state/server";
@@ -101,6 +102,8 @@ import { ScrollArea } from "../ui/scroll-area";
 import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
+import { useSshHostKeyPromptRequest } from "../desktop/SshHostKeyPromptDialog";
+import { useSshPasswordPromptRequest } from "../desktop/SshPasswordPromptDialog";
 import { WelcomeMachinesStep } from "./WelcomeMachinesStep";
 import { WelcomeSky } from "./WelcomeSky";
 import {
@@ -132,6 +135,20 @@ export function WelcomePage({
     gt("this computer");
   const agentReady = useWelcomeAgents(environmentId).readyCount > 0;
   const steps = useWelcomeSteps();
+  // The sky shows what the page is about. On the machines page it goes through the kinds of
+  // machine until the user starts adding one, and a question from SSH turns it into a key.
+  const [addingMachine, setAddingMachine] = useState(false);
+  const machineShape = useMachineShapeCycle(steps.step === "machines" && !addingMachine);
+  const hostKeyAsked = useSshHostKeyPromptRequest() !== null;
+  const passwordAsked = useSshPasswordPromptRequest() !== null;
+  const skyShape =
+    steps.step === "agents"
+      ? "sun"
+      : steps.step === "projects"
+        ? "folder"
+        : hostKeyAsked || passwordAsked
+          ? "key"
+          : machineShape;
   // `ciel` on PATH belongs to the primary computer, so only it offers it.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   const scans = useProjectScans([environmentId]);
@@ -269,7 +286,7 @@ export function WelcomePage({
       >
         <WelcomeSky
           lit={agentReady}
-          rise={steps.index}
+          shape={skyShape}
           className="m-3 mb-0 h-[clamp(9rem,28dvh,16rem)] shrink-0 rounded-2xl min-[850px]:mr-0 min-[850px]:mb-3 min-[850px]:h-auto min-[850px]:w-[min(50%,100%-30rem)]"
         />
         <div
@@ -336,8 +353,15 @@ export function WelcomePage({
                         onImportSourceEnabled={() => undefined}
                       />
                     )}
-                    onBack={() => steps.goTo("agents")}
-                    onContinue={() => steps.goTo("projects")}
+                    onAdding={() => setAddingMachine(true)}
+                    onBack={() => {
+                      setAddingMachine(false);
+                      steps.goTo("agents");
+                    }}
+                    onContinue={() => {
+                      setAddingMachine(false);
+                      steps.goTo("projects");
+                    }}
                   />
                 ) : (
                   <>
