@@ -1627,7 +1627,7 @@ describe("ssh tunnel scripts", () => {
         }).pipe(Effect.provide(layer), Effect.scoped);
       }),
     );
-    it.effect("keeps the user's app key opt-out for a retry on the same connection only", () =>
+    it.effect.each(["wrong", ""])("keeps the key opt-out after %j", (wrong) =>
       Effect.gen(function* () {
         const appKeyInstalls: Array<string> = [];
         const requests: Array<SshAuth.SshPasswordRequest> = [];
@@ -1679,7 +1679,7 @@ describe("ssh tunnel scripts", () => {
                 Effect.sync(() => {
                   requests.push(request);
                   return request.destination === "devbox" && requests.length === 1
-                    ? { secret: "wrong", installAppKey: false }
+                    ? { secret: wrong, installAppKey: false }
                     : { secret: "hunter2", installAppKey: request.installAppKeyDefault };
                 }),
               confirmHostKey: () => Effect.succeed(false),

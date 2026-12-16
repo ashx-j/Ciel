@@ -23,7 +23,7 @@ it("checks the download before it runs anything from it, then sets up and pairs"
 });
 
 // Runs the command's last step with a `ciel pair` that fails until its `startsAfter`-th call.
-function runPairStep(startsAfter: number) {
+function runPairStep(startsAfter: number, error = "No running Ciel server found.") {
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "ciel-pair-step-"));
   try {
     const cliDirectory = NodePath.join(directory, "ciel-1.2.3-linux-x64");
@@ -34,7 +34,7 @@ function runPairStep(startsAfter: number) {
       NodePath.join(cliDirectory, "ciel"),
       `#!/bin/sh
 n=$(($(cat calls 2>/dev/null || echo 0) + 1)); echo "$n" > calls
-if [ "$n" -lt ${startsAfter} ]; then echo "No running Ciel server found." >&2; exit 1; fi
+if [ "$n" -lt ${startsAfter} ]; then echo "${error}" >&2; exit 1; fi
 echo "Pairing URL: link-$n"
 `,
     );
@@ -69,6 +69,16 @@ it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     expect(result.status).toBe(1);
     expect(result.stdout).toBe("");
     expect(result.stderr).toBe("No running Ciel server found.\n");
+  },
+);
+
+it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+  "reports an incompatible server immediately instead of retrying",
+  () => {
+    const result = runPairStep(2, "Incompatible server protocol.");
+    expect(result.status).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toBe("Incompatible server protocol.\n");
   },
 );
 

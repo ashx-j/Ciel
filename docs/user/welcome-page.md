@@ -66,16 +66,16 @@ installs its server on the machine and connects to it, as
 asks whether to trust a new machine, or asks for a password, a passphrase or a
 verification code, the question takes over the page until you answer it.
 **Don't ask again on this machine** adds the app's own SSH key to the machine,
-so later connections ask for nothing. If you uncheck it, it stays unchecked when
-SSH asks that machine again, such as after a wrong password.
+so later connections ask for nothing. If you uncheck it, the box stays unchecked
+for that connection until you check it again or restart Ciel.
 
 For a machine without SSH, select **No SSH on that machine? Use a pairing
 link**. The page shows a command to paste into a terminal on a Linux machine. It
 downloads Ciel, checks the download, sets Ciel up as a background service that
 your local network can reach, waits up to about a minute for it to start, and
-prints a pairing link. Paste that link into
-the page. On a machine that already runs Ciel, `ciel pair` prints a link. In a
-browser, the page offers only the pairing link.
+prints a pairing link. Paste that link into the page. On a machine that already
+runs Ciel, `ciel pair` prints a link. In a browser, the page offers only the
+pairing link.
 
 A machine with no ready agent shows **Set up an agent**, which opens the same
 agent list as the first page for that machine.

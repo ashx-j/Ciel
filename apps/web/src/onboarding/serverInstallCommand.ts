@@ -8,11 +8,17 @@ const RELEASE_VERSION = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*)?$/u;
 const PAIR_TRIES = 30;
 const PAIR_RETRY_SECONDS = 2;
 
-// `up` returns once the service starts, before the server is ready for `pair`. A failed `pair`
-// mints no link, so the quiet tries print nothing, and the last try shows its error. It runs in
-// sh, since the user's own shell may be one without these loops, such as fish.
+// Released CLIs have no wait flag. Only retry the error that precedes pairing token creation.
 function waitThenPair(ciel: string): string {
-  return `sh -c 'i=1; until ${ciel} pair 2>/dev/null; do [ "$i" -lt ${PAIR_TRIES} ] || exec ${ciel} pair; i=$((i + 1)); sleep ${PAIR_RETRY_SECONDS}; done'`;
+  const script = [
+    "i=1;",
+    `until output=$(${ciel} pair 2>&1); do`,
+    'case "$output" in *"No running Ciel server found."*)',
+    `if [ "$i" -lt ${PAIR_TRIES} ]; then i=$((i + 1)); sleep ${PAIR_RETRY_SECONDS}; continue; fi;; esac;`,
+    'printf "%s\\n" "$output" >&2; exit 1; done;',
+    'printf "%s\\n" "$output"',
+  ].join(" ");
+  return `sh -c '${script}'`;
 }
 
 /**

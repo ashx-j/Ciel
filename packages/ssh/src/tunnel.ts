@@ -2093,8 +2093,8 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       const authAnswer = { prompt: question, secret: answer.secret };
       authAnswers.set(input.key, authAnswer);
       pendingAppKeyInstalls.delete(input.key);
-      if (canInstallAppKey && answer.secret.length > 0) {
-        if (answer.installAppKey) {
+      if (canInstallAppKey) {
+        if (answer.installAppKey && answer.secret.length > 0) {
           pendingAppKeyInstalls.add(input.key);
           appKeyOptOuts.delete(input.key);
         } else {
