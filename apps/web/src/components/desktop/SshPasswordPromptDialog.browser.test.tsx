@@ -21,7 +21,11 @@ function stubPromptBridge() {
   });
   return {
     resolve,
-    prompt: (requestId: string, destination: string, canInstallAppKey = false) => {
+    prompt: (
+      requestId: string,
+      destination: string,
+      { canInstallAppKey = false, installAppKeyDefault = true } = {},
+    ) => {
       for (const listener of listeners) {
         listener({
           requestId,
@@ -30,6 +34,7 @@ function stubPromptBridge() {
           prompt: `julius@${destination}'s password:`,
           expiresAt: "2999-01-01T00:00:00.000Z",
           canInstallAppKey,
+          installAppKeyDefault,
         });
       }
     },
@@ -105,7 +110,7 @@ it("asks before it adds the app's key, and sends the choice with the answer", as
     expect(bridge.resolve).toHaveBeenLastCalledWith("key-1", "123456", { installAppKey: false }),
   );
 
-  bridge.prompt("key-2", "second-host", true);
+  bridge.prompt("key-2", "second-host", { canInstallAppKey: true });
   await expect.element(screen.getByText("julius@second-host")).toBeVisible();
   await expect.element(screen.getByText("Don't ask again on this machine")).toBeVisible();
   typeAnswer("hunter2");
@@ -114,7 +119,7 @@ it("asks before it adds the app's key, and sends the choice with the answer", as
     expect(bridge.resolve).toHaveBeenLastCalledWith("key-2", "hunter2", { installAppKey: true }),
   );
 
-  bridge.prompt("key-3", "third-host", true);
+  bridge.prompt("key-3", "third-host", { canInstallAppKey: true });
   await expect.element(screen.getByText("julius@third-host")).toBeVisible();
   press(screen.getByRole("checkbox"));
   typeAnswer("hunter2");
@@ -123,8 +128,18 @@ it("asks before it adds the app's key, and sends the choice with the answer", as
     expect(bridge.resolve).toHaveBeenLastCalledWith("key-3", "hunter2", { installAppKey: false }),
   );
 
+  // A retry after the user unchecked the offer for this connection starts unchecked.
+  bridge.prompt("key-5", "third-host", { canInstallAppKey: true, installAppKeyDefault: false });
+  await expect.element(screen.getByText("julius@third-host")).toBeVisible();
+  await expect.element(screen.getByRole("checkbox")).not.toBeChecked();
+  typeAnswer("hunter2");
+  press(screen.getByRole("button", { name: "Continue" }));
+  await vi.waitFor(() =>
+    expect(bridge.resolve).toHaveBeenLastCalledWith("key-5", "hunter2", { installAppKey: false }),
+  );
+
   // An empty answer never carries the consent, whatever the checkbox says.
-  bridge.prompt("key-4", "fourth-host", true);
+  bridge.prompt("key-4", "fourth-host", { canInstallAppKey: true });
   await expect.element(screen.getByText("julius@fourth-host")).toBeVisible();
   press(screen.getByRole("button", { name: "Continue" }));
   await vi.waitFor(() =>

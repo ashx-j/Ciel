@@ -1262,11 +1262,15 @@ describe("ssh tunnel scripts", () => {
             return answer;
           };
           const denied = "julius@devbox: Permission denied (publickey,password).\r\n";
+          const runsWithSecret: Array<ReadonlyArray<string>> = [];
           // The key opens with its passphrase, but the host does not accept it; only the password does.
           const spawner = ChildProcessSpawner.make((command) => {
             const args = commandArgs(command);
             if (args.includes("-G")) {
               return Effect.succeed(makeSuccessfulProcess(""));
+            }
+            if (command._tag === "StandardCommand" && command.options.env?.T3_SSH_AUTH_SECRET) {
+              runsWithSecret.push(args);
             }
             if (args.includes("BatchMode=yes")) {
               return Effect.succeed(failedProcess(denied));
@@ -1318,6 +1322,11 @@ describe("ssh tunnel scripts", () => {
             assert.include(answersTo.get(PASSWORD_QUESTION) ?? [], "hunter2");
             assert.include(answersTo.get(passphraseQuestion) ?? [], "keypass");
             assert.notInclude(answersTo.get(passphraseQuestion) ?? [], "hunter2");
+            // A wrong secret gets one try per connection, the direct tunnel included.
+            assert.isTrue(runsWithSecret.some((args) => args.includes("-N")));
+            for (const args of runsWithSecret) {
+              assert.include(args, "NumberOfPasswordPrompts=1");
+            }
           }).pipe(Effect.provide(layer), Effect.scoped);
         }),
     );
@@ -1528,7 +1537,7 @@ describe("ssh tunnel scripts", () => {
               if (args.includes("BatchMode=yes")) {
                 return failedProcess(denied);
               }
-              const probe = args.includes("NumberOfPasswordPrompts=1");
+              const probe = args.at(-1) === "true";
               if (probe || !signsInWithoutHelper) {
                 if (askThroughHelper(command, PASSWORD_QUESTION) !== secret || probe) {
                   return failedProcess(denied);
@@ -1615,6 +1624,95 @@ describe("ssh tunnel scripts", () => {
           launches.length = 0;
           yield* manager.ensureEnvironment({ ...target, alias: "other", hostname: "other" });
           assert.notInclude(launches[0] ?? [], appKeyPath);
+        }).pipe(Effect.provide(layer), Effect.scoped);
+      }),
+    );
+    it.effect("keeps the user's app key opt-out for a retry on the same connection only", () =>
+      Effect.gen(function* () {
+        const appKeyInstalls: Array<string> = [];
+        const requests: Array<SshAuth.SshPasswordRequest> = [];
+        const denied = "julius@devbox: Permission denied (publickey,password).\r\n";
+        const spawner = ChildProcessSpawner.make((command) =>
+          Effect.gen(function* () {
+            const args = commandArgs(command);
+            if (args.includes("-G")) return makeSuccessfulProcess("");
+            if (args.includes("BatchMode=yes") || args.at(-1) === "true") {
+              askThroughHelper(command, PASSWORD_QUESTION);
+              return failedProcess(denied);
+            }
+            if (askThroughHelper(command, PASSWORD_QUESTION) !== "hunter2") {
+              return failedProcess(denied);
+            }
+            if (args.includes("-N")) return makeRunningProcess(() => undefined);
+            const stdin = command._tag === "StandardCommand" ? command.options.stdin : undefined;
+            const script =
+              typeof stdin === "object" && "stream" in stdin && Stream.isStream(stdin.stream)
+                ? yield* stdin.stream.pipe(Stream.decodeText(), Stream.mkString)
+                : "";
+            if (script.includes("authorized_keys")) {
+              appKeyInstalls.push(args.includes("other") ? "other" : "devbox");
+              return makeSuccessfulProcess("");
+            }
+            return makeSuccessfulProcess('{"remotePort":3773}\n');
+          }),
+        );
+        const appKey: SshAppKeyShape = {
+          installedPrivateKeyPath: () => Effect.succeed(null),
+          ensurePublicKey: Effect.succeed(
+            "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGNpZWwtdGVzdC1rZXk ciel@desk",
+          ),
+          recordInstalled: () => Effect.void,
+        };
+        // The user unchecks the offer and mistypes, then types the right password and leaves the
+        // box as the retry shows it.
+        const layer = Layer.mergeAll(
+          NodeServices.layer,
+          NodeCrypto.layer,
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
+          Layer.succeed(HttpClient.HttpClient, testHttpClient),
+          Layer.succeed(NetService.NetService, testNetService),
+          Layer.succeed(
+            SshAuth.SshPasswordPrompt,
+            SshAuth.SshPasswordPrompt.of({
+              isAvailable: true,
+              request: (request) =>
+                Effect.sync(() => {
+                  requests.push(request);
+                  return request.destination === "devbox" && requests.length === 1
+                    ? { secret: "wrong", installAppKey: false }
+                    : { secret: "hunter2", installAppKey: request.installAppKeyDefault };
+                }),
+              confirmHostKey: () => Effect.succeed(false),
+            }),
+          ),
+          SshTunnel.SshEnvironmentManager.layer({
+            resolveCliRunner: Effect.succeed(ARCHIVE),
+            appKey,
+          }),
+        );
+        yield* Effect.gen(function* () {
+          const manager = yield* SshTunnel.SshEnvironmentManager;
+          yield* manager.ensureEnvironment({
+            alias: "devbox",
+            hostname: "devbox",
+            username: null,
+            port: null,
+          });
+          yield* manager.ensureEnvironment({
+            alias: "other",
+            hostname: "other",
+            username: null,
+            port: null,
+          });
+          assert.deepEqual(
+            requests.map((request) => [request.destination, request.installAppKeyDefault]),
+            [
+              ["devbox", true],
+              ["devbox", false],
+              ["other", true],
+            ],
+          );
+          assert.deepEqual(appKeyInstalls, ["other"]);
         }).pipe(Effect.provide(layer), Effect.scoped);
       }),
     );

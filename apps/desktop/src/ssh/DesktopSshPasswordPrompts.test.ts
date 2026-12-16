@@ -138,6 +138,7 @@ describe("DesktopSshPasswordPrompts", () => {
           prompt: "Enter the SSH password.",
           attempt: 1,
           canInstallAppKey: true,
+          installAppKeyDefault: true,
         })
         .pipe(Effect.forkScoped);
 
@@ -176,6 +177,7 @@ describe("DesktopSshPasswordPrompts", () => {
             prompt: "Enter the SSH password.",
             attempt: 1,
             canInstallAppKey: true,
+            installAppKeyDefault: true,
           })
           .pipe(Effect.exit, Effect.forkScoped);
 
@@ -223,6 +225,7 @@ describe("DesktopSshPasswordPrompts", () => {
           prompt: "Enter the SSH password.",
           attempt: 1,
           canInstallAppKey: true,
+          installAppKeyDefault: true,
         })
         .pipe(Effect.forkScoped);
 

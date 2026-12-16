@@ -101,7 +101,7 @@ export function SshPasswordPromptDialog() {
 export function useSshPasswordPromptForm(request: DesktopSshPasswordPromptRequest) {
   const gt = useGT();
   const [password, setPassword] = useState("");
-  const [installAppKey, setInstallAppKey] = useState(true);
+  const [installAppKey, setInstallAppKey] = useState(request.installAppKeyDefault);
   const [isResponding, setIsResponding] = useState(false);
   const [responseError, setResponseError] = useState<string | null>(null);
   const isRespondingRef = useRef(false);

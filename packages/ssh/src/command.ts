@@ -11,7 +11,12 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { buildSshChildEnvironment, type SshAuthOptions, type SshTrustedHostKey } from "./auth.ts";
+import {
+  buildSshChildEnvironment,
+  type SshAuthAnswer,
+  type SshAuthOptions,
+  type SshTrustedHostKey,
+} from "./auth.ts";
 import { SshCommandError, SshInvalidTargetError } from "./errors.ts";
 
 const DEFAULT_SSH_COMMAND_TIMEOUT_MS = 60_000;
@@ -112,7 +117,10 @@ export const buildSshHostSpecEffect = (
 
 export function baseSshArgs(
   target: DesktopSshEnvironmentTarget,
-  input?: { readonly batchMode?: "yes" | "no" },
+  input?: {
+    readonly batchMode?: "yes" | "no";
+    readonly authAnswer?: SshAuthAnswer | null | undefined;
+  },
 ): string[] {
   return [
     "-o",
@@ -125,6 +133,8 @@ export function baseSshArgs(
     "RemoteCommand=none",
     "-o",
     "RequestTTY=no",
+    // ssh would otherwise send a wrong typed secret up to 3 times on one connection.
+    ...(input?.authAnswer ? ["-o", "NumberOfPasswordPrompts=1"] : []),
     ...(target.port !== null ? ["-p", String(target.port)] : []),
   ];
 }
@@ -275,6 +285,7 @@ const runSshCommandInScope = Effect.fn("ssh/command.runSshCommand.inScope")(func
   const args = [
     ...baseSshArgs(target, {
       batchMode: input.batchMode ?? (input.interactiveAuth ? "no" : "yes"),
+      authAnswer: input.authAnswer,
     }),
     // Cold installs need a long command budget; a lost connection must fail sooner.
     "-o",

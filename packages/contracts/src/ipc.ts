@@ -507,6 +507,9 @@ export interface DesktopSshPasswordPromptRequest {
   // False for a prompt the key cannot replace, such as a verification code asked
   // while the app key is already installed.
   canInstallAppKey: boolean;
+  // What the offer to add the key starts as. False after the user unchecked it for this
+  // connection, so a retry after a wrong password keeps their choice.
+  installAppKeyDefault: boolean;
 }
 
 export interface DesktopSshHostKeyPromptRequest {

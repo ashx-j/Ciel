@@ -21,6 +21,8 @@ export interface SshPasswordRequest {
   readonly attempt: number;
   // False when the host does not offer publickey sign-in at this step, so the app key cannot help.
   readonly canInstallAppKey: boolean;
+  // False once the user turned the app key down for this connection, so a retry keeps their choice.
+  readonly installAppKeyDefault: boolean;
 }
 
 export interface SshPasswordAnswer {

@@ -1604,6 +1604,7 @@ const startSshTunnel = Effect.fn("ssh/tunnel.startSshTunnel")(function* (input: 
   const directArgs = [
     ...baseSshArgs(input.resolvedTarget, {
       batchMode: input.authOptions.batchMode ?? "no",
+      authAnswer: input.authOptions.authAnswer,
     }),
     "-o",
     "ExitOnForwardFailure=yes",
@@ -1864,6 +1865,8 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
   const authAnswers = new Map<string, SshAuth.SshAuthAnswer>();
   // Targets whose user agreed to the app key with the secret now in authAnswers.
   const pendingAppKeyInstalls = new Set<string>();
+  // Targets whose user unchecked the app key offer, so later prompts start unchecked.
+  const appKeyOptOuts = new Set<string>();
   const resolveLauncherId = options.resolveLauncherId ?? Effect.succeed(null);
   const { appKey } = options;
 
@@ -1907,6 +1910,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
     attempt: number,
     prompt: string,
     canInstallAppKey: boolean,
+    installAppKeyDefault: boolean,
   ): Effect.fn.Return<
     SshAuth.SshPasswordAnswer,
     SshInvalidTargetError | SshPasswordPromptError,
@@ -1934,6 +1938,7 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
       username: target.username,
       prompt: prompt.trim(),
       canInstallAppKey,
+      installAppKeyDefault,
     });
     if (answer === null) {
       yield* Effect.logWarning("ssh.auth.passwordPrompt.cancelled", {
@@ -2083,13 +2088,18 @@ const makeSshEnvironmentManager = Effect.fn("ssh/tunnel.SshEnvironmentManager.ma
         nextPromptCount,
         question,
         canInstallAppKey,
+        !appKeyOptOuts.has(input.key),
       );
       const authAnswer = { prompt: question, secret: answer.secret };
       authAnswers.set(input.key, authAnswer);
-      if (canInstallAppKey && answer.installAppKey && answer.secret.length > 0) {
-        pendingAppKeyInstalls.add(input.key);
-      } else {
-        pendingAppKeyInstalls.delete(input.key);
+      pendingAppKeyInstalls.delete(input.key);
+      if (canInstallAppKey && answer.secret.length > 0) {
+        if (answer.installAppKey) {
+          pendingAppKeyInstalls.add(input.key);
+          appKeyOptOuts.delete(input.key);
+        } else {
+          appKeyOptOuts.add(input.key);
+        }
       }
       return yield* runWithSshAuthAttempt({
         ...input,

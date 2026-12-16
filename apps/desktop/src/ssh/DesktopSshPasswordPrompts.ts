@@ -516,6 +516,7 @@ export const make = Effect.fn("desktop.sshPasswordPrompts.make")(function* (
           prompt: input.prompt,
           expiresAt,
           canInstallAppKey: input.canInstallAppKey,
+          installAppKeyDefault: input.installAppKeyDefault,
         }),
       );
     }),

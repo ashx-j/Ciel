@@ -28,6 +28,6 @@ Ash wants a button in Add environment that lists the Ciel servers on the same ne
 
 ## Install the server with one short command
 
-The machines page of the welcome flow shows a command that installs the server on a Linux machine the app cannot reach over SSH. `linuxServerInstallCommand` in `apps/web/src/onboarding/serverInstallCommand.ts` builds it. Ciel has no install script, so the command is the steps of `docs/releasing.md` joined with `&&`, followed by `ciel up --lan` and `ciel pair`. It is long, it covers 64-bit Linux only, and nobody has run it from start to end.
+The machines page of the welcome flow shows a command that installs the server on a Linux machine the app cannot reach over SSH. `linuxServerInstallCommand` in `apps/web/src/onboarding/serverInstallCommand.ts` builds it. Ciel has no install script, so the command is the steps of `docs/releasing.md` joined with `&&`, followed by `ciel up --lan` and a loop that runs `ciel pair` once the service is ready, for up to about a minute. It is long, it covers 64-bit Linux only, and nobody has run it from start to end.
 
 Ash wants one short command there. Once Ciel has an install script, or another short way to install, show it on the welcome page and in `docs/releasing.md`.
