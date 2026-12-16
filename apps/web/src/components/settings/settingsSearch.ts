@@ -472,9 +472,11 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "environment-identification",
-    title: msg("Environment identification"),
+    title: msg("Sidebar corner"),
     to: "/settings/appearance",
-    searchTerms: [msg("dev nightly latest channel artwork pill label hide none")],
+    searchTerms: [
+      msg("environment identification sky artwork background image transparent see-through none"),
+    ],
     targetId: "appearance-interface",
   },
   {
@@ -583,12 +585,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     // Shown inside the boring sidebar row only while it is on, so search lands on the parent.
     targetId: "boring-sidebar",
     searchTerms: [msg("beta boring sidebar folder rows multiline branch pull request details")],
-  },
-  {
-    id: "machine-in-new-thread-heading",
-    title: msg("Machine in the new thread heading"),
-    to: "/settings/labs",
-    searchTerms: [msg("beta machine host environment auto balance new thread heading picker")],
   },
 
   {

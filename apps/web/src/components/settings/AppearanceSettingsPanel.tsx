@@ -15,9 +15,8 @@ import {
   MIN_GLASS_OPACITY,
   MIN_PANEL_ANIMATION_DURATION_MS,
 } from "@t3tools/contracts/settings";
-import { useChatBackdropBehindSidebar } from "../../chatBackground/ChatBackdrop";
+import { useChatBackdropBehindSidebar, useSidebarCorner } from "../../chatBackground/ChatBackdrop";
 import { useCustomThemes } from "../../hooks/useCustomThemes";
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { useTheme } from "../../hooks/useTheme";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
@@ -37,6 +36,7 @@ import { ThreadDetailsItemsRow } from "./ThreadDetailsItemsRow";
 
 const ENVIRONMENT_IDENTIFICATION_LABELS: Record<EnvironmentIdentificationMode, string> = {
   artwork: msg("Artwork"),
+  background: msg("Background"),
   none: msg("None"),
 };
 
@@ -75,15 +75,23 @@ export function AppearanceSettingsPanel() {
   const [isImportThemeOpen, setIsImportThemeOpen] = useState(false);
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const effectiveEnvironmentIdentificationMode = useEnvironmentIdentificationMode();
+  const sidebarCorner = useSidebarCorner();
   const backdropBehindSidebar = useChatBackdropBehindSidebar();
-  const environmentIdentificationDescription =
-    settings.environmentIdentificationMode === "artwork" &&
-    effectiveEnvironmentIdentificationMode === "none"
-      ? gt("Only built-in themes show artwork.")
-      : backdropBehindSidebar
-        ? gt("Your background image shows in the sidebar in place of the sunset sky.")
-        : gt("Show the sunset sky in the sidebar header.");
+  const sidebarCornerDescriptions: Record<EnvironmentIdentificationMode, string> = {
+    artwork:
+      sidebarCorner === "artwork"
+        ? gt("Show the sunset sky at the top of the sidebar.")
+        : gt("Only built-in themes show artwork."),
+    background:
+      sidebarCorner === "background"
+        ? gt("Your background image shows through the top of the sidebar.")
+        : gt("Set a background image in Backgrounds to show it here."),
+    none: gt("Show art at the top of the sidebar."),
+  };
+  const sidebarCornerDescription =
+    backdropBehindSidebar && settings.environmentIdentificationMode !== "none"
+      ? gt("Show behind the sidebar is on, so your background image fills the whole sidebar.")
+      : sidebarCornerDescriptions[settings.environmentIdentificationMode];
   const glassOpacityRatio =
     (settings.glassOpacity - MIN_GLASS_OPACITY) / (MAX_GLASS_OPACITY - MIN_GLASS_OPACITY);
   const glassOpacitySliderStyle = {
@@ -365,7 +373,7 @@ export function AppearanceSettingsPanel() {
           targetIds={[
             searchableSetting("panel-animations").id,
             searchableSetting("environment-identification").id,
-            // Environment identification's search result lands on this section.
+            // Sidebar corner's search result lands on this section.
             "appearance-interface",
             searchableSetting("composer-context").id,
           ]}
@@ -423,11 +431,11 @@ export function AppearanceSettingsPanel() {
           />
           <SettingsRow
             {...searchableSetting("environment-identification")}
-            description={environmentIdentificationDescription}
+            description={sidebarCornerDescription}
             resetAction={
               settings.environmentIdentificationMode !== DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE ? (
                 <SettingResetButton
-                  ariaLabel={gt("Reset environment identification to default")}
+                  ariaLabel={gt("Reset sidebar corner to default")}
                   onClick={() =>
                     updateSettings({
                       environmentIdentificationMode: DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE,
@@ -440,7 +448,7 @@ export function AppearanceSettingsPanel() {
               <Select
                 value={settings.environmentIdentificationMode}
                 onValueChange={(value) => {
-                  if (value === "artwork" || value === "none") {
+                  if (value === "artwork" || value === "background" || value === "none") {
                     updateSettings({ environmentIdentificationMode: value });
                   }
                 }}
@@ -448,7 +456,7 @@ export function AppearanceSettingsPanel() {
                 <SelectTrigger
                   size="sm"
                   className="w-full sm:w-40"
-                  aria-label={gt("Environment identification")}
+                  aria-label={gt("Sidebar corner")}
                 >
                   <SelectValue>
                     {m(ENVIRONMENT_IDENTIFICATION_LABELS[settings.environmentIdentificationMode])}

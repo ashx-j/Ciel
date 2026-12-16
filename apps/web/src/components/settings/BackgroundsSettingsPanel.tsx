@@ -576,7 +576,7 @@ export function BackgroundsSettingsPanel() {
         <SettingsRow
           {...searchableSetting("chat-background-sidebar")}
           description={gt(
-            "The sidebar shows the image through frosted glass, in place of the sunset sky. Off keeps the sidebar solid.",
+            "The whole sidebar shows the image through frosted glass. This overrides the Sidebar corner setting in Appearance.",
           )}
           resetAction={
             settings.chatBackgroundBehindSidebar !==

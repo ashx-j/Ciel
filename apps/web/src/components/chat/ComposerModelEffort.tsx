@@ -700,6 +700,13 @@ export function ComposerUltracodeToggle(props: { traits: TraitsSelectionInput | 
   return props.traits ? <UltracodeToggle traits={props.traits} /> : null;
 }
 
+// Offsets ignore transforms, so the menu's open animation can't skew the measurement.
+function modeButtonsCenter(popup: HTMLElement | null) {
+  const buttons = popup?.querySelector<HTMLElement>('[role="group"]');
+  if (!popup || !buttons) return 0;
+  return popup.clientTop + buttons.offsetTop + buttons.offsetHeight / 2;
+}
+
 /** Permissions change rarely, so the row names the mode and nests the choice in a menu. */
 function PermissionsRow(props: {
   runtimeMode: RuntimeMode;
@@ -708,6 +715,7 @@ function PermissionsRow(props: {
 }) {
   const gt = useGT();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popupRef = useRef<HTMLDivElement>(null);
   const current = props.options.find((option) => option.mode === props.runtimeMode);
   if (!current) return null;
   const CurrentIcon = current.icon;
@@ -741,8 +749,15 @@ function PermissionsRow(props: {
         />
       </MenuTrigger>
       <MenuPopup
+        ref={popupRef}
         side="right"
-        align="end"
+        align="start"
+        // Level with this row, so the pointer moves straight across to a mode.
+        alignOffset={({ side, anchor }) =>
+          side === "right" || side === "left"
+            ? anchor.height / 2 - modeButtonsCenter(popupRef.current)
+            : 0
+        }
         sideOffset={10}
         // A full-width picker on phones leaves no room beside it, so fall below or above.
         collisionAvoidance={{ fallbackAxisSide: "end" }}

@@ -3,6 +3,8 @@ import { type ReactNode, useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
+import "~/index.css";
+
 import { render } from "../../../test/render";
 import { ComposerHandleContext, type ComposerHandleRef } from "../../composerHandleContext";
 import { ComposerContextPermissions } from "../ComposerContextPermissions";
@@ -138,6 +140,27 @@ it("on a touch tablet, tapping outside the Permissions menu leaves the editor un
   await expect.element(permissionsTrigger).not.toBeInTheDocument();
   // Focusing the editor after a tap opens the on-screen keyboard on Android tablets.
   expect(handle.focusAtEnd).not.toHaveBeenCalled();
+});
+
+it("opens the picker's Permissions menu with the mode buttons level with its row", async () => {
+  // At phone width the menu falls below the row instead of beside it.
+  const viewport = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(1280, 800);
+  await using _viewport = {
+    [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
+  };
+  await using screen = await render(<PickerWithPermissions />, { router: false }); // no routes involved
+  await userEvent.click(screen.getByRole("button", { name: "Model" }));
+  const trigger = page.getByRole("button", { name: "Permissions: Full access" });
+  await userEvent.click(trigger);
+  const buttons = page.getByRole("group", { name: "Permissions" });
+  const center = (element: Element) => {
+    const box = element.getBoundingClientRect();
+    return box.top + box.height / 2;
+  };
+  await vi.waitFor(() =>
+    expect(center(buttons.element())).toBeCloseTo(center(trigger.element()), 0),
+  );
 });
 
 it("opens on the checked permission when composer.mode marked the trigger", async () => {

@@ -3431,13 +3431,7 @@
     " pour commencer"
   ],
   "99c183d2407cd36d": "Ajoutez un projet pour commencer",
-  "4ec3d67ccb8dcbb5": "équilibrage automatique",
   "0cdf0f772aa775d2": "Démarrer un fil dans {project}",
-  "3231d3a36097404d": "Démarrer un fil dans {project} avec {machine}",
-  "8acc764f1993da22": "Démarrer un fil dans {project} sur {machine}",
-  "95b02f9128e5eef9": "Machine dans le titre du nouveau fil",
-  "6a39b1d2bd3fc0f0": "Choisir la machine d'un nouveau fil dans le titre au-dessus de la zone de saisie plutôt qu'en dessous.",
-  "3e183b9dafb0b2ee": "bêta machine hôte environnement équilibrage automatique nouveau fil titre sélecteur",
   "613f8257a433cec4": "Médias",
   "e3baa1d5c822a835": "Afficher la capture d’écran",
   "267cc83b60e5e771": "Afficher le JSON d’accessibilité",

@@ -3431,13 +3431,7 @@
     " zum Starten"
   ],
   "99c183d2407cd36d": "Füge ein Projekt hinzu, um zu starten",
-  "4ec3d67ccb8dcbb5": "automatischem Lastausgleich",
   "0cdf0f772aa775d2": "Neuer Thread in {project}",
-  "3231d3a36097404d": "Neuer Thread in {project} mit {machine}",
-  "8acc764f1993da22": "Neuer Thread in {project} auf {machine}",
-  "95b02f9128e5eef9": "Rechner in der Überschrift neuer Threads",
-  "6a39b1d2bd3fc0f0": "Den Rechner eines neuen Threads in der Überschrift über dem Eingabefeld wählen statt darunter.",
-  "3e183b9dafb0b2ee": "beta rechner host umgebung lastausgleich neuer thread überschrift auswahl",
   "613f8257a433cec4": "Medien",
   "e3baa1d5c822a835": "Screenshot anzeigen",
   "267cc83b60e5e771": "Barrierefreiheits-JSON anzeigen",
