@@ -2,6 +2,7 @@ import { expect, it, vi } from "vite-plus/test";
 
 import indexHtml from "../../index.html?raw";
 import {
+  chatBackgroundPreview,
   rememberChatBackground,
   rememberChatBackgroundLook,
   rememberedChatBackground,
@@ -122,4 +123,14 @@ it("keeps the splash's preview in step when an image is saved, moved and removed
 
   await removeChatBackgroundImage("light");
   expect(rememberedChatBackground("light")).toBeNull();
+});
+
+it("tells an opaque picture from one with a see-through pixel", async () => {
+  const canvas = new OffscreenCanvas(48, 32);
+  const context = canvas.getContext("2d")!;
+  context.fillRect(0, 0, 48, 32);
+  expect((await chatBackgroundPreview(canvas.transferToImageBitmap())).opaque).toBe(true);
+  context.fillRect(0, 0, 48, 32);
+  context.clearRect(47, 31, 1, 1);
+  expect((await chatBackgroundPreview(canvas.transferToImageBitmap())).opaque).toBe(false);
 });

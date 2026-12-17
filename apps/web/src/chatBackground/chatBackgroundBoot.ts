@@ -103,9 +103,12 @@ export async function chatBackgroundPreview(
       if (!context) break;
       context.imageSmoothingQuality = "high";
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      opaque ??= context
-        .getImageData(0, 0, canvas.width, canvas.height)
-        .data.every((value, index) => index % 4 !== 3 || value === 255);
+      if (opaque === null) {
+        const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+        let alpha = 3;
+        while (alpha < data.length && data[alpha] === 255) alpha += 4;
+        opaque = alpha >= data.length;
+      }
       const preview = await dataUrl(
         await canvas.convertToBlob({ type: "image/webp", quality: 0.8 }),
       );
