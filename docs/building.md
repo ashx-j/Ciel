@@ -88,4 +88,4 @@ A build machine may also run a live T3 Code, as `t3code.service` on loopback por
 - Ciel's default port is 4773 and its data folder is `~/.ciel`. For a test server, pass `--port` and `--base-dir` with a scratch folder anyway.
 - Ciel puts its agents in its own systemd slices and caps them the way T3 Code caps its own: 25% of the user's task limit, and memory up to 4 GB below the machine's total. The caps do not add up across the 2 products, so heavy agent work in both at once can exceed what either allows alone.
 - Leave T3 Code's process, service, and data untouched. Every `ciel` command refuses `~/.t3` as its data folder and exits with code 1. The dev runner and the dev database scripts refuse both live data folders, `~/.ciel` and `~/.t3`, and their databases, by real path. Two reads of Ciel's own live database are allowed: seeding a dev database from it, and `t3-sqlite-state query`.
-- Ciel imports T3 Code's projects on the welcome page, and never its threads. `docs/orchestrator.md` says how it reads them.
+- Ciel imports T3 Code's projects on the welcome page, and never its threads. `docs/upstream-sync.md` says how it reads them.
