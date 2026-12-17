@@ -348,6 +348,7 @@ function setup() {
   for (const command of [state.openTerminal, state.writeTerminal, state.closeTerminal]) {
     command.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   }
+  localStorage.removeItem("ciel:welcome-unfinished-imports");
   return now;
 }
 
@@ -581,6 +582,52 @@ it("imports only the projects that are not in Ciel yet", async () => {
   expect(state.createProject.mock.calls[0]?.[0]).toMatchObject({
     input: { workspaceRoot: "/projects/third" },
   });
+});
+
+it("brings only what the checked sources hold for a folder they share", async () => {
+  using _now = setup();
+  appAtomRegistry.set(candidatesAtom(), [
+    candidate("/projects/shared", {
+      title: "Shop in T3 Code",
+      sources: ["claudeAgent", "codex"],
+      t3Code: { archived: false, trackedFolders: [{ path: "/projects/docs", name: "Docs" }] },
+    }),
+  ]);
+  await using _screen = await mountWelcomeOnProjects();
+  const box = (source: string) =>
+    document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="Import from ${source}"]`);
+  await act(async () => box("T3 Code")?.click());
+  await act(async () => box("Codex")?.click());
+
+  await click("Import 1 project and start");
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+  const created = state.createProject.mock.calls[0]?.[0] as CreateProjectInput;
+  expect(created.input).toMatchObject({ title: "shared", workspaceRoot: "/projects/shared" });
+  expect(created.input).not.toHaveProperty("trackedFolders");
+  expect(state.importThreads.mock.calls[0]?.[0]).toMatchObject({
+    input: { sources: ["claudeAgent"] },
+  });
+});
+
+it("picks up an import a quit cut short when the page opens again", async () => {
+  using _now = setup();
+  appAtomRegistry.set(candidatesAtom(), [candidate("/projects/first")]);
+  state.importThreads.mockImplementationOnce(() => new Promise(() => undefined));
+  {
+    await using _first = await mountWelcomeOnProjects();
+    await click("Import 1 project and start");
+    await vi.waitFor(() => expect(state.importThreads).toHaveBeenCalledOnce());
+  }
+  // The app quit during the project's history; the project itself exists now.
+  const [first] = appAtomRegistry.get(projectsAtom());
+  appAtomRegistry.set(candidatesAtom(), [
+    candidate("/projects/first", { alreadyImported: true, projectId: first!.id }),
+  ]);
+  await using _second = await mountWelcomeOnProjects();
+  await click("Import 1 project and start");
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+  expect(state.createProject).toHaveBeenCalledOnce();
+  expect(state.importThreads).toHaveBeenCalledTimes(2);
 });
 
 it("leaves an unchecked source's projects out and offers no box for a source with none", async () => {

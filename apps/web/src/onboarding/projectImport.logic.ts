@@ -18,7 +18,8 @@ export type OnboardingImportSource = (typeof ONBOARDING_IMPORT_SOURCES)[number];
 /**
  * The projects each source offers, in the order the page lists them. Agent history offers git
  * repositories with at least 3 threads and activity in the last 30 days; candidates from servers
- * that predate git scans count as repositories. T3 Code offers every project not archived there.
+ * that predate git scans count as repositories. T3 Code offers its projects. A project archived
+ * in T3 Code is offered by no source.
  */
 export function onboardingImportSources<T extends AgentSessionProjectCandidate>(
   candidates: ReadonlyArray<T>,
@@ -31,11 +32,12 @@ export function onboardingImportSources<T extends AgentSessionProjectCandidate>(
     const lastActiveAt = Date.parse(candidate.lastActiveAt);
     return lastActiveAt >= cutoff && lastActiveAt <= now;
   };
+  const offered = candidates.filter((candidate) => candidate.t3Code?.archived !== true);
   return ONBOARDING_IMPORT_SOURCES.map((source) => ({
     source,
-    candidates: candidates.filter((candidate) =>
+    candidates: offered.filter((candidate) =>
       source === "t3Code"
-        ? candidate.t3Code !== undefined && !candidate.t3Code.archived
+        ? candidate.t3Code !== undefined
         : candidate.sources.includes(source) && recentlyActive(candidate),
     ),
   }));

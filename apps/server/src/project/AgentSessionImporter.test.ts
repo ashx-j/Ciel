@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
+  type AgentSessionImportInput,
   type AgentSessionSource,
   type ServerSettingsError,
   EventId,
@@ -263,6 +264,8 @@ const makeImporter = Effect.fn(function* (
   const importer = Context.get(context, AgentSessionImporter.AgentSessionImporter);
   return {
     run: importer.importRecentAgentThreads({ projectId }),
+    runWith: (input: Omit<AgentSessionImportInput, "projectId">) =>
+      importer.importRecentAgentThreads({ projectId, ...input }),
     published,
   };
 });
@@ -523,6 +526,28 @@ it.effect("counts only new threads when re-importing cached and recovered transc
     ).toMatchObject({
       runtimePayload: { importedTranscripts: [recovered.source, duplicate] },
     });
+  }).pipe(Effect.scoped, Effect.provide(persistence)),
+);
+
+it.effect("imports only the agents the caller names", () =>
+  Effect.gen(function* () {
+    const claude = candidate(
+      CLAUDE_MODEL_SELECTION,
+      "020e7f00-dce6-406b-8ec6-ed90498945d6",
+      "claudeAgent",
+    );
+    const codex = candidate(CODEX_MODEL_SELECTION, "codex-only");
+    const importer = yield* makeImporter([claude, codex]);
+
+    expect(yield* importer.runWith({ sources: ["claudeAgent"] })).toEqual({
+      importedCount: 1,
+      skippedCount: 0,
+    });
+    expect(
+      new Set(
+        importer.published.flatMap((stored) => ("event" in stored ? [stored.event.threadId] : [])),
+      ),
+    ).toEqual(new Set([importId(claude)]));
   }).pipe(Effect.scoped, Effect.provide(persistence)),
 );
 

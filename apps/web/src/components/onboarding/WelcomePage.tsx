@@ -775,14 +775,14 @@ function ImportSourcesSection({
     projectImport;
   const checking = scan.data === null && scan.isPending;
   const ordered = [
-    ...sources.filter((entry) => entry.candidates.length > 0),
-    ...sources.filter((entry) => entry.candidates.length === 0),
+    ...sources.filter((entry) => entry.pending.length > 0),
+    ...sources.filter((entry) => entry.pending.length === 0),
   ];
   return (
     <WelcomeSection>
-      {ordered.map(({ source, candidates }) => {
+      {ordered.map(({ source, candidates, pending }) => {
         const name = IMPORT_SOURCE_NAMES[source];
-        const empty = !checking && candidates.length === 0;
+        const empty = !checking && pending.length === 0;
         const offered = !checking && !empty;
         return (
           <label
@@ -801,11 +801,13 @@ function ImportSourcesSection({
               <span className="block text-xs text-muted-foreground">
                 {checking
                   ? gt("Checking…")
-                  : empty
+                  : candidates.length === 0
                     ? gt("No projects found")
-                    : gt("{count, plural, one {{count} project} other {{count} projects}}", {
-                        count: candidates.length,
-                      })}
+                    : empty
+                      ? gt("Already added")
+                      : gt("{count, plural, one {{count} project} other {{count} projects}}", {
+                          count: pending.length,
+                        })}
               </span>
             </span>
             {offered ? (
@@ -1217,8 +1219,16 @@ function useProjectImport({
   const gt = useGT();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
-  // Projects this page created whose import did not finish, so the next Start picks them up.
-  const [resumeKeys, setResumeKeys] = useState<ReadonlySet<string>>(() => new Set());
+  // Projects this page created whose import did not finish, so the next Start, even after a
+  // restart, picks them up. The page keeps its own copy, so a failed write cannot drop one.
+  const [storedResumeKeys, storeResumeKeys] = useLocalStorage(
+    UNFINISHED_IMPORTS_KEY,
+    [],
+    UnfinishedImports,
+  );
+  const [resumeKeys, setResumeKeys] = useState<ReadonlySet<string>>(
+    () => new Set(storedResumeKeys),
+  );
   // Every source with projects starts checked; this holds the ones the user unchecked.
   const [uncheckedSources, setUncheckedSources] = useState<ReadonlySet<OnboardingImportSource>>(
     () => new Set(),
@@ -1305,12 +1315,16 @@ function useProjectImport({
       });
   };
 
-  const runImport = async (selection: ReadonlyArray<ImportCandidate>) => {
+  const runImport = async (selection: ReadonlyArray<ImportPick>) => {
     const hasAccess = () =>
       selection.every((candidate) =>
         readEnvironmentScope(candidate.environmentId, AuthOrchestrationOperateScope),
       );
     if (!hasAccess()) return false;
+    importWarningRef.current = "";
+    // Imports run one at a time, so resumeKeys is current here. A created project is saved at
+    // once, because a quit ends the run before it finishes.
+    const unfinished = new Set(resumeKeys);
     importedKeysRef.current = [
       ...new Set([...importedKeysRef.current, ...selection.map((candidate) => candidate.key)]),
     ];
@@ -1349,13 +1363,17 @@ function useProjectImport({
             input: {
               projectId,
               commandId: attempt.commandId,
-              title: candidate.title,
+              // T3 Code's name and folders come only with T3 Code checked.
+              title:
+                candidate.t3Code === undefined || candidate.withT3Code
+                  ? candidate.title
+                  : (candidate.path.split(/[\\/]/).findLast(Boolean) ?? candidate.path),
               workspaceRoot: candidate.path,
               createWorkspaceRootIfMissing: false,
               defaultModelSelection: null,
-              ...(candidate.t3Code === undefined
-                ? {}
-                : { trackedFolders: candidate.t3Code.trackedFolders }),
+              ...(candidate.withT3Code && candidate.t3Code !== undefined
+                ? { trackedFolders: candidate.t3Code.trackedFolders }
+                : {}),
             },
           });
           if (importGeneration !== importGenerationRef.current) return false;
@@ -1367,9 +1385,11 @@ function useProjectImport({
             }
             continue;
           }
+          unfinished.add(candidate.key);
+          storeResumeKeys([...unfinished]);
         }
-        // A project found only in T3 Code has no agent history to import.
-        if (candidate.sources.length === 0) {
+        // Without a checked agent that has this folder, there is no history to import.
+        if (candidate.historySources.length === 0) {
           importedProjectsCount += 1;
           importedProjects.set(candidate.key, scopeProjectRef(environmentId, projectId));
           continue;
@@ -1378,7 +1398,11 @@ function useProjectImport({
         if (!hasAccess()) return false;
         const threadImportResult = await importThreads({
           environmentId,
-          input: { projectId, expectedWorkspaceRoot: candidate.path },
+          input: {
+            projectId,
+            expectedWorkspaceRoot: candidate.path,
+            sources: candidate.historySources,
+          },
         });
         if (importGeneration !== importGenerationRef.current) return false;
         if (threadImportResult._tag === "Success") {
@@ -1408,14 +1432,11 @@ function useProjectImport({
     holdPageRef.current = true;
     const completed = await importEach().finally(() => {
       holdPageRef.current = false;
-      setResumeKeys((current) => {
-        const next = new Set(current);
-        for (const { key } of selection) {
-          if (importedProjects.has(key)) next.delete(key);
-          else next.add(key);
-        }
-        return next;
-      });
+      for (const { key } of selection) {
+        if (importedProjects.has(key)) unfinished.delete(key);
+      }
+      setResumeKeys(unfinished);
+      storeResumeKeys([...unfinished]);
     });
     if (!completed) return false;
     for (const scan of scans) {
@@ -1448,22 +1469,29 @@ function useProjectImport({
             ? `${importedThreadsText} ${gt("Some thread history could not be imported.")}`
             : gt("Could not import thread history.")
           : "";
-    importWarningRef.current = [importWarningRef.current, projectWarning, historyWarning]
-      .filter(Boolean)
-      .join(" ");
+    importWarningRef.current = [projectWarning, historyWarning].filter(Boolean).join(" ");
     return true;
   };
 
-  const checkedSources = sources.filter(
-    (entry) => entry.candidates.length > 0 && !uncheckedSources.has(entry.source),
-  );
-  const selection = [
-    ...new Map(
-      checkedSources.flatMap((entry) =>
-        entry.pending.map((candidate) => [candidate.key, candidate]),
-      ),
-    ).values(),
-  ];
+  // A folder 2 sources share is imported once, with what each checked source brings.
+  const picks = new Map<string, ImportPick>();
+  for (const { source, pending } of sources) {
+    if (uncheckedSources.has(source)) continue;
+    for (const candidate of pending) {
+      const pick = picks.get(candidate.key) ?? {
+        ...candidate,
+        withT3Code: false,
+        historySources: [],
+      };
+      picks.set(
+        candidate.key,
+        source === "t3Code"
+          ? { ...pick, withT3Code: true }
+          : { ...pick, historySources: [...pick.historySources, source] },
+      );
+    }
+  }
+  const selection = [...picks.values()];
   const setSourceChecked = (source: OnboardingImportSource, checked: boolean) =>
     setUncheckedSources((current) => {
       const next = new Set(current);
@@ -1499,6 +1527,14 @@ type ImportCandidate = AgentSessionProjectCandidate & {
   readonly environmentId: EnvironmentId;
   readonly key: string;
 };
+
+type ImportPick = ImportCandidate & {
+  readonly withT3Code: boolean;
+  readonly historySources: ReadonlyArray<AgentSessionSource>;
+};
+
+const UNFINISHED_IMPORTS_KEY = "ciel:welcome-unfinished-imports";
+const UnfinishedImports = Schema.Array(Schema.String);
 
 const IMPORT_SOURCE_NAMES: Record<OnboardingImportSource, string> = {
   t3Code: "T3 Code",

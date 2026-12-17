@@ -63,6 +63,8 @@ export type AgentSessionScanResult = typeof AgentSessionScanResult.Type;
 export const AgentSessionImportInput = Schema.Struct({
   projectId: ProjectId,
   expectedWorkspaceRoot: Schema.optional(TrimmedNonEmptyString),
+  /** Import only these agents' sessions. All of them when left out. */
+  sources: Schema.optional(Schema.Array(AgentSessionSource)),
 });
 export type AgentSessionImportInput = typeof AgentSessionImportInput.Type;
 

@@ -56,7 +56,7 @@ describe("onboardingImportSources", () => {
     });
   });
 
-  it("offers every project kept in T3 Code, and none archived there, whatever their history", () => {
+  it("offers every project kept in T3 Code whatever its history, and none archived there", () => {
     const t3Code = (archived: boolean) => ({ archived, trackedFolders: [] });
     expect(
       offered([
@@ -67,9 +67,10 @@ describe("onboardingImportSources", () => {
           git: null,
           t3Code: t3Code(false),
         }),
-        candidate("/projects/archived", { sources: [], t3Code: t3Code(true) }),
-      ]).t3Code,
-    ).toEqual(["/projects/kept"]);
+        // Recent Codex history does not bring back a project archived in T3 Code.
+        candidate("/projects/archived", { t3Code: t3Code(true) }),
+      ]),
+    ).toEqual({ t3Code: ["/projects/kept"], claudeAgent: [], codex: [], pi: [] });
   });
 
   it("offers agent history only from git repositories with 3 threads active in the last 30 days", () => {
