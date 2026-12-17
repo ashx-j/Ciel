@@ -125,6 +125,8 @@ let images: ChatBackgroundImages = {
   light: rememberedImage("light"),
 };
 let loading: Promise<void> | null = null;
+// Modes whose image was moved, which matters until the first read from IndexedDB has finished.
+const moved = new Set<ChatBackgroundSlot>();
 const listeners = new Set<() => void>();
 
 function replaceImage(slot: ChatBackgroundSlot, image: ChatBackgroundImage | null) {
@@ -267,14 +269,19 @@ function loadChatBackgroundImages(): Promise<void> {
             shown?.fileSize === image.fileSize && shown.fileModifiedAt === image.fileModifiedAt
               ? shown
               : null;
+          // A move made while this read ran is newer than the position it returned.
+          const current =
+            kept && moved.has(slot) ? kept.position : (position ?? CENTERED_CHAT_BACKGROUND);
           replaceImage(slot, {
             ...image,
             preview: kept?.preview ?? null,
             opaque: kept?.opaque ?? false,
-            // What is on screen has any move made while this read ran.
-            position: kept?.position ?? position ?? CENTERED_CHAT_BACKGROUND,
+            position: current,
           });
-          if (!kept) void addPreview(slot, file);
+          if (!kept?.preview) void addPreview(slot, file);
+          else if (backgroundPositionCss(kept.position) !== backgroundPositionCss(current)) {
+            rememberImage(slot);
+          }
         } else {
           // No file is left, so whatever the last session kept is stale.
           if (shown) replaceImage(slot, null);
@@ -303,9 +310,9 @@ export async function saveChatBackgroundImage(
 ): Promise<ChatBackgroundFileProblem | null> {
   const problem = chatBackgroundFileProblem(file);
   if (problem) return problem;
-  const decoded = await decode(file);
-  if (!decoded) return "unreadable";
   return inOrder(async () => {
+    const decoded = await decode(file);
+    if (!decoded) return "unreadable";
     try {
       await withStore("readwrite", (store) =>
         Promise.all([settled(store.put(file, slot)), settled(store.delete(positionKey(slot)))]),
@@ -350,6 +357,7 @@ export async function moveChatBackgroundImage(
 ): Promise<void> {
   const image = images[slot];
   if (!image) return;
+  moved.add(slot);
   replaceImage(slot, { ...image, position });
   if (!persist) return;
   rememberImage(slot);

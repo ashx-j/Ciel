@@ -108,7 +108,9 @@ it("keeps the splash's preview in step when an image is saved, moved and removed
     new File([picture], "dunes.png", { type: "image/png" }),
   );
   expect(problem).toBeNull();
-  expect(rememberedChatBackground("light")).toMatchObject({
+  const saved = rememberedChatBackground("light");
+  expect(saved).toMatchObject({
+    preview: expect.stringMatching(/^data:image\//),
     name: "dunes.png",
     width: 64,
     height: 40,
@@ -116,7 +118,7 @@ it("keeps the splash's preview in step when an image is saved, moved and removed
   });
 
   await moveChatBackgroundImage("light", { x: 10, y: 90 }, { persist: true });
-  expect(rememberedChatBackground("light")?.position).toEqual({ x: 10, y: 90 });
+  expect(rememberedChatBackground("light")).toEqual({ ...saved, position: { x: 10, y: 90 } });
 
   await removeChatBackgroundImage("light");
   expect(rememberedChatBackground("light")).toBeNull();
