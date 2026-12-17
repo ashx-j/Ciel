@@ -30,9 +30,10 @@ export function SidebarSky() {
 }
 
 /**
- * The chat background behind the sidebar header, lined up with the backdrop behind the window, so
- * the top of the sidebar looks see-through. It fades out downward like the sky. The narrow-window
- * sheet pads its content by the safe-area insets, so the image moves back by them there.
+ * The chat background behind the sidebar header, lined up with the backdrop behind the window and
+ * dimmed by the same veil as the chat, so the top of the sidebar looks see-through. It fades out
+ * downward like the sky. The narrow-window sheet pads its content by the safe-area insets, so the
+ * image moves back by them there.
  */
 export function SidebarBackgroundCorner() {
   return (
@@ -44,6 +45,7 @@ export function SidebarBackgroundCorner() {
       <div className="absolute top-0 left-0 h-dvh w-screen in-data-[mobile=true]:-top-[env(safe-area-inset-top)] in-data-[mobile=true]:-left-[env(safe-area-inset-left)]">
         <ChatBackdropImage />
       </div>
+      <div className="absolute inset-0" data-chat-backdrop-surface="veil" />
     </div>
   );
 }
