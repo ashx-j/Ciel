@@ -1,11 +1,21 @@
+import { useSyncExternalStore } from "react";
+
 import { useClientSettings, useEnvironmentIdentificationMode } from "../hooks/useSettings";
 import { useRenderedAppearance } from "../hooks/useTheme";
 import {
+  backgroundImageCss,
   backgroundPositionCss,
+  getChatBackgroundImages,
   shownChatBackground,
   shownSidebarCorner,
-  useChatBackgroundImages,
+  subscribeChatBackgroundImages,
+  type ChatBackgroundImages,
 } from "./chatBackgroundImages";
+
+/** Each mode's own image. */
+export function useChatBackgroundImages(): ChatBackgroundImages {
+  return useSyncExternalStore(subscribeChatBackgroundImages, getChatBackgroundImages);
+}
 
 function useShownChatBackground() {
   return shownChatBackground(useChatBackgroundImages(), useRenderedAppearance());
@@ -56,7 +66,7 @@ export function ChatBackdropImage() {
     <div
       className="absolute -inset-[calc(var(--chat-backdrop-blur)*2)] bg-cover blur-(--chat-backdrop-blur)"
       style={{
-        backgroundImage: `url("${image.url}")`,
+        backgroundImage: backgroundImageCss(image),
         backgroundPosition: backgroundPositionCss(image.position),
       }}
     />

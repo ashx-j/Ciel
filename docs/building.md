@@ -41,6 +41,19 @@ A live test drives a server through its own command line, or through the UI in t
 - Stop the server by the process ID that listens on its port. Check its command line first.
 - `docs/user/` says how each feature should behave. Its pages describe T3 Code, so never run a `t3` command from them.
 
+## Timing the chat background
+
+`apps/web/scripts/bench-chat-background.ts` times how long the chat background image takes to reach the screen when the built web client loads, and how long the app itself takes. Run it before and after a change to startup or to the chat background, on the same machine.
+
+- Build the web client with `vp run --filter @t3tools/web build`, and start a server on a scratch folder as in "Testing a feature live".
+- Serve the build next to that server, from `apps/web`: `CIEL_PORT=<server port> vp preview --port <web port> --host 127.0.0.1 --strictPort`.
+- Make a pairing link for the web port with `auth pairing create --base-dir <scratch>/home --base-url http://127.0.0.1:<web port>`.
+- From `apps/web`: `node scripts/bench-chat-background.ts --url http://127.0.0.1:<web port>/ --pair-url <link> --out <folder> --label <name>`.
+
+Each run starts a new Chromium process on a warm profile, opens a new thread and records every frame. The script reports when the splash, the app and the image first showed, with no image, with 2 sizes of JPEG and with a PNG. `<folder>/<name>.json` holds the times, and `<folder>/<name>-<scenario>-frames` holds the frames of the median run.
+
+2 sessions on the same build can differ by 40 ms in the app's time. Run each build several times in alternation before reading a smaller difference as real.
+
 ## Kept test threads
 
 A test generates the threads it needs with `claude-haiku-5-5`, and those threads are kept. UI work then has real threads to show, since no machine has a live `~/.ciel` to seed a dev database from.

@@ -13,6 +13,7 @@ import { applyAppearanceFontVariables, TYPOGRAPHY_ADVANCED_STORAGE_KEY } from ".
 import { startElectronBrowserHost } from "./browser/ElectronBrowserHost";
 import { startBrowserProfileReporting } from "./browser/BrowserProfileReporter";
 import { startPreviewTitleRecording } from "./browserHistoryStore";
+import { rememberChatBackgroundLook } from "./chatBackground/chatBackgroundBoot";
 import { retainThreadOverlaysForThread } from "./components/chat/threadOverlayRetention";
 import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
 import { startBackgroundThreadAnnouncements } from "./components/BackgroundThreadAnnouncer";
@@ -43,8 +44,10 @@ import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLoca
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
   getClientSettings,
+  getClientSettingsHydratedSnapshot,
   startModelPreferencesMigration,
   subscribeClientSettings,
+  subscribeClientSettingsHydration,
 } from "./hooks/useSettings";
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
@@ -68,6 +71,24 @@ import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommand
 import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
 import { environmentThreadShells, threadEnvironment } from "./state/threads";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
+
+/**
+ * Keeps the chat background's Dimming and Blur for the next launch's splash. It waits for the
+ * saved settings, since the defaults that stand in for them at startup are not the user's.
+ */
+function startChatBackgroundLookMemory(): void {
+  const remember = () => {
+    if (!getClientSettingsHydratedSnapshot()) return;
+    const settings = getClientSettings();
+    rememberChatBackgroundLook({
+      dim: settings.chatBackgroundDim,
+      // Center blur leaves the image itself sharp.
+      blurPx: settings.chatBackgroundCenterBlur ? 0 : settings.chatBackgroundBlurPx,
+    });
+  };
+  subscribeClientSettings(remember);
+  subscribeClientSettingsHydration(remember);
+}
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
@@ -279,6 +300,7 @@ export function startAppServices(): AppRouter {
   guardDomAgainstPageTranslation();
 
   startClientAppearance();
+  startChatBackgroundLookMemory();
   startI18n();
   startDocumentTitle(router);
   startHostEnvironmentLookup();
