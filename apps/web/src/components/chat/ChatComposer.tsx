@@ -309,6 +309,8 @@ import { PLUGIN_CONTEXT_KIND } from "../../plugins/pluginRegistry";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
+import { openPastedKeyDialog } from "./PastedKeyDialog";
+import { detectPastedKey } from "./pastedKey";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
   const armed = Date.now() <= deadline.current;
@@ -3116,6 +3118,34 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
 
     if (pastedContext) return;
+    const pastedKey =
+      files.length === 0 &&
+      !bypassAutoAttachment &&
+      !isLiteralPendingAnswer &&
+      pendingUserInputs.length === 0
+        ? detectPastedKey(plainText)
+        : null;
+    const keySelection = composerEditorRef.current?.readSelectionRange();
+    if (pastedKey && activeThreadId && keySelection) {
+      event.preventDefault();
+      event.stopPropagation();
+      const promptAtPaste = promptRef.current;
+      openPastedKeyDialog({
+        environmentId,
+        threadId: activeThreadId,
+        pastedKey,
+        onResolve: (text) => {
+          if (text === null) return focusComposer();
+          // The prompt can change behind the dialog, as when a queued message sends; then the text goes at the cursor.
+          const inserted =
+            promptRef.current === promptAtPaste
+              ? applyPromptReplacementStable(keySelection.start, keySelection.end, text)
+              : insertComposerTextStable(text, "cursor");
+          if (!inserted) focusComposer();
+        },
+      });
+      return;
+    }
     const imagesBesideText = imagesToAttachBesidePastedText({
       files,
       plainText,

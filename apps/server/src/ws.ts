@@ -2118,6 +2118,19 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(secretRequests.answer(input)),
           ),
+        [WS_METHODS.secretsSavePasted]: (input) =>
+          Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+            Effect.andThen(
+              // Keyed by the value, so a retried paste reuses its file instead of writing another.
+              secretRequests.savePasted({
+                threadId: input.threadId,
+                requestNamespace: "composer",
+                requestKey: input.secret,
+                value: input.secret,
+              }),
+            ),
+            Effect.map((file) => ({ file })),
+          ),
         [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),
