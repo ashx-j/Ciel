@@ -2,98 +2,43 @@ import {
   findProjectByPath,
   normalizeProjectPathForComparison,
 } from "@t3tools/client-runtime/state/projects";
-import type { AgentSessionProjectCandidate, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import {
+  AgentSessionSource,
+  type AgentSessionProjectCandidate,
+  type EnvironmentId,
+  type ProjectId,
+} from "@t3tools/contracts";
 
 const RECENT_PROJECT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
-const DEFAULT_SELECTION_MIN_THREADS = 3;
+const MIN_THREADS = 3;
 
-/** Archived T3 Code projects are offered but never picked for the user. */
-export function isArchivedT3CodeProject(candidate: Pick<AgentSessionProjectCandidate, "t3Code">) {
-  return candidate.t3Code?.archived === true;
-}
+const ONBOARDING_IMPORT_SOURCES = ["t3Code", ...AgentSessionSource.literals] as const;
+export type OnboardingImportSource = (typeof ONBOARDING_IMPORT_SOURCES)[number];
 
 /**
- * Treat candidates missing git as repositories for servers predating git scans. A project the user
- * kept in T3 Code is recent whatever its history, unless they archived it there.
+ * The projects each source offers, in the order the page lists them. Agent history offers git
+ * repositories with at least 3 threads and activity in the last 30 days; candidates from servers
+ * that predate git scans count as repositories. T3 Code offers every project not archived there.
  */
-export function partitionOnboardingProjects<T extends AgentSessionProjectCandidate>(
+export function onboardingImportSources<T extends AgentSessionProjectCandidate>(
   candidates: ReadonlyArray<T>,
   now = Date.now(),
 ) {
   const cutoff = now - RECENT_PROJECT_WINDOW_MS;
-
-  return {
-    available: candidates,
-    recent: candidates.filter((candidate) => {
-      if (candidate.t3Code !== undefined) return !candidate.t3Code.archived;
-      if (candidate.git === null) return false;
-      if (candidate.threadCount < DEFAULT_SELECTION_MIN_THREADS) return false;
-      if (candidate.lastActiveAt === null) return false;
-      const lastActiveAt = Date.parse(candidate.lastActiveAt);
-      return lastActiveAt >= cutoff && lastActiveAt <= now;
-    }),
+  const recentlyActive = (candidate: T) => {
+    if (candidate.git === null || candidate.threadCount < MIN_THREADS) return false;
+    if (candidate.lastActiveAt === null) return false;
+    const lastActiveAt = Date.parse(candidate.lastActiveAt);
+    return lastActiveAt >= cutoff && lastActiveAt <= now;
   };
-}
-
-export interface OnboardingProjectGroup<T> {
-  readonly key: string;
-  readonly label: string;
-  readonly repository: string | null;
-  readonly candidates: ReadonlyArray<T>;
-  readonly threadCount: number;
-  readonly lastActiveAt: string | null;
-}
-
-function latestActivity(left: string | null, right: string | null): string | null {
-  if (left === null) return right;
-  if (right === null) return left;
-  return left > right ? left : right;
-}
-
-export function groupOnboardingProjects<
-  T extends Pick<
-    AgentSessionProjectCandidate,
-    "path" | "title" | "git" | "threadCount" | "lastActiveAt"
-  >,
->(candidates: ReadonlyArray<T>) {
-  const groups = new Map<string, OnboardingProjectGroup<T> & { candidates: Array<T> }>();
-  const other: Array<T> = [];
-
-  for (const candidate of candidates) {
-    if (candidate.git === null) {
-      other.push(candidate);
-      continue;
-    }
-    const git = candidate.git ?? { remoteKey: null, repository: null };
-    const key = git.remoteKey === null ? `path:${candidate.path}` : `remote:${git.remoteKey}`;
-    const existing = groups.get(key);
-    if (existing === undefined) {
-      groups.set(key, {
-        key,
-        label: git.repository ?? candidate.title,
-        repository: git.repository,
-        candidates: [candidate],
-        threadCount: candidate.threadCount,
-        lastActiveAt: candidate.lastActiveAt,
-      });
-      continue;
-    }
-    existing.candidates.push(candidate);
-    groups.set(key, {
-      ...existing,
-      threadCount: existing.threadCount + candidate.threadCount,
-      lastActiveAt: latestActivity(existing.lastActiveAt, candidate.lastActiveAt),
-    });
-  }
-
-  const repositories = [...groups.values()].sort((left, right) => {
-    if (left.lastActiveAt === right.lastActiveAt) return left.label.localeCompare(right.label);
-    if (left.lastActiveAt === null) return 1;
-    if (right.lastActiveAt === null) return -1;
-    return right.lastActiveAt.localeCompare(left.lastActiveAt);
-  });
-
-  return { repositories, other };
+  return ONBOARDING_IMPORT_SOURCES.map((source) => ({
+    source,
+    candidates: candidates.filter((candidate) =>
+      source === "t3Code"
+        ? candidate.t3Code !== undefined && !candidate.t3Code.archived
+        : candidate.sources.includes(source) && recentlyActive(candidate),
+    ),
+  }));
 }
 
 /** Use the server's project match before the client snapshot, which can lag behind the scan. */
@@ -153,20 +98,6 @@ export function resolveOnboardingLandingProject<T>(
     if (project !== undefined) return project;
   }
   return undefined;
-}
-
-export function splitOnboardingProjectPath(path: string): {
-  readonly name: string;
-  readonly parent: string;
-} {
-  if (/^[A-Za-z]:[\\/]+$/.test(path) || /^[\\/]{2}[^\\/]+[\\/][^\\/]+[\\/]*$/.test(path)) {
-    return { name: path, parent: "" };
-  }
-  const trimmed = path.replace(/[\\/]+$/, "");
-  const separatorIndex = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
-  if (trimmed.length === 0) return { name: path, parent: "" };
-  if (separatorIndex < 0) return { name: trimmed, parent: "" };
-  return { name: trimmed.slice(separatorIndex + 1), parent: trimmed.slice(0, separatorIndex + 1) };
 }
 
 export function onboardingProjectKey(environmentId: EnvironmentId, path: string): string {

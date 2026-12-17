@@ -5686,27 +5686,14 @@
   "8893cd596459e03f": "Einrichtung wird abgeschlossen",
   "761c68c5ba05cd29": "Einen Moment.",
   "5e0e380e1154b19b": "Nicht alles wurde importiert",
-  "3360b220b3d7e7aa": "{count, plural, one {{count} Projekt importieren} other {{count} Projekte importieren}}",
   "538f609b70627234": "{count, plural, one {{count} Projekt konnte nicht hinzugefügt werden.} other {{count} Projekte konnten nicht hinzugefügt werden.}}",
   "ed2f3077617c32f8": "Ein Teil des Thread-Verlaufs konnte nicht importiert werden.",
-  "c64fc463b21f32ef": [
-    "Aus T3 Code und deinem ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "-Verlauf"
-  ],
-  "bc9d0f134e2b4593": "T3-Code-Projekte",
-  "9e0e71048f2e77ca": "Archiviert",
   "7f1520773b596b7a": "{count, plural, one {{count} Thread importiert} other {{count} Threads importiert}}",
   "b923ddc935ea2555": "Einrichtung konnte nicht abgeschlossen werden",
   "152184c4aefef5d1": "Deine Einstellungen konnten nicht gespeichert werden. Versuche es erneut.",
   "23ec0110d2170502": "Willkommen",
   "fd8f75f97a5c0e6d": "Wird importiert…",
   "cd609620fafff02b": "{count, plural, one {{count} Projekt importieren und starten} other {{count} Projekte importieren und starten}}",
-  "99decfb4ea686b61": "Threads importieren und starten",
   "88ddebac4d96eb62": "Starten",
   "9877b52c6722fe99": "{agent} konnte nicht aktiviert werden",
   "15903f7ea6a43f95": "{action}: {agent}",
@@ -5722,12 +5709,7 @@
   "598d1d38b945c279": "Weitere Agenten hinzufügen",
   "615a8310fb4afa0b": "Einen Agenten einrichten",
   "878c6bcda7eb5adc": "Projekte konnten nicht geprüft werden. {error}",
-  "e6bcf138d25188d7": "{count, plural, one {{count} Projekt mit seinen Threads importieren} other {{count} Projekte mit ihren Threads importieren}}",
-  "d72f296745294c3a": "Projekte mit ihren Threads importieren",
   "18d144bcd97f0371": "Ausblenden",
-  "54fc1526df1c0cce": "{count, plural, one {Alle {count} prüfen} other {Alle {count} prüfen}}",
-  "bd2304f25f6f999e": "{selected, plural, one {{selected} von {total} ausgewählt} other {{selected} von {total} ausgewählt}}",
-  "228cd9fd55a55070": "Projekte konnten nicht erneut geprüft werden. {error}",
   "a8c7bd8349214c14": "Codex-Einrichtung konnte nicht gespeichert werden",
   "5d973795984549fc": "Installieren",
   "4c180d45134b7da4": "Prüfe den Befehl und drücke dann Enter, um ihn auszuführen.",
@@ -5737,7 +5719,6 @@
   "b79e42281b0acc9e": "{count, plural, one {{count} Thread importiert.} other {{count} Threads importiert.}}",
   "686dd0744640be73": "{count, plural, one {{count} Thread konnte nicht importiert werden.} other {{count} Threads konnten nicht importiert werden.}}",
   "a0fd24f965eb070b": "Thread-Verlauf konnte nicht importiert werden.",
-  "a506c135c2183ac3": "{count, plural, one {{count} Ordner} other {{count} Ordner}}",
   "efc48b9736a534bc": "jetzt",
   "c13271db140ebbbb": "Willkommen bei Ciel",
   "3cc77f9daa7eeafd": [
@@ -5754,8 +5735,9 @@
   ],
   "a6d3661c2829473e": "Richte einen Agenten ein, um fortzufahren.",
   "213af6e148b238ba": "Ohne Agenten fortfahren",
+  "7403c723c0ec360d": "Keine Projekte gefunden",
+  "76e446f5c28bd758": "Aus {source} importieren",
   "e02767564e6fc0ae": "Füge dein erstes Projekt hinzu",
-  "2a838df74c15e6a8": "Ein Projekt ist ein Ordner, in dem deine Agenten arbeiten.",
   "fcb059c4dd992d04": "Projekt hinzufügen",
   "5316e49de93aa61f": "Wähle einen Ordner, klone ein Repository oder beginne ein neues",
   "f77d000c0710f066": "Aktivieren",
@@ -5767,24 +5749,6 @@
       "v": "v"
     },
     " wird geprüft…"
-  ],
-  "479c0cfec556167f": [
-    "Suche nach Projekten in deinem ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "-Verlauf…"
-  ],
-  "45194b35dc6d858a": [
-    "Aus deinem ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "-Verlauf"
   ],
   "2eb756ce7da7d95d": "Bereit",
   "cade8b9f59f4b690": [
@@ -5802,7 +5766,6 @@
     " ",
     "in diesem Terminal aus."
   ],
-  "9d9b9624c7bd95df": "Andere Ordner",
   "d812fd8729a382df": [
     "Zu ",
     {

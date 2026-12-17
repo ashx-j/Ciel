@@ -163,7 +163,6 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
   ) => state[command]) as never,
 }));
 
-import { welcomeImportSelectionKey } from "../../onboarding/welcomeState";
 import {
   SshHostKeyPromptDialog,
   startSshHostKeyPromptQueue,
@@ -349,7 +348,6 @@ function setup() {
   for (const command of [state.openTerminal, state.writeTerminal, state.closeTerminal]) {
     command.mockReset().mockResolvedValue(AsyncResult.success(undefined));
   }
-  localStorage.removeItem(welcomeImportSelectionKey(primaryId));
   return now;
 }
 
@@ -374,8 +372,8 @@ it("rechecks after project creation and can retry its history without recreating
   await vi.waitFor(() => expect(pageText()).toContain(permissionMessage));
 
   await act(async () => setGrant(primaryId, true));
-  // The first project now exists, so only the second counts as new.
-  await click("Import 1 project and start");
+  // The first project exists now, but its history is still to import.
+  await click("Import 2 projects and start");
   expect(state.createProject).toHaveBeenCalledTimes(2);
   expect(state.importThreads).toHaveBeenCalledTimes(2);
   expect(state.onDone).toHaveBeenCalledOnce();
@@ -543,49 +541,6 @@ it("blocks leaving the page until the imported projects have landed", async () =
   expect(state.createProject).toHaveBeenCalledTimes(2);
 });
 
-it("gives projects a later scan finds the default, unless the main box was unchecked", async () => {
-  using _now = setup();
-  await using _screen = await mountWelcomeOnProjects();
-  // Turning on another agent rescans and finds a recent project the user has not seen.
-  const findProject = (path: string) =>
-    act(async () =>
-      appAtomRegistry.set(candidatesAtom(), [
-        ...appAtomRegistry.get(candidatesAtom()),
-        candidate(path),
-      ]),
-    );
-
-  await click("Review all 2");
-  await click("Select none");
-  await findProject("/projects/third");
-  await vi.waitFor(() => expect(button("Import 1 project and start").disabled).toBe(false));
-
-  const importProjects = document.querySelector<HTMLElement>('[role="checkbox"]');
-  await act(async () => importProjects?.click());
-  await findProject("/projects/fourth");
-  await vi.waitFor(() => expect(button("Start").disabled).toBe(false));
-});
-
-it("keeps the project choice across a visit to Settings until setup finishes", async () => {
-  using _now = setup();
-  {
-    await using _first = await mountWelcomeOnProjects();
-    const importProjects = document.querySelector<HTMLElement>('[role="checkbox"]');
-    await act(async () => importProjects?.click());
-    await vi.waitFor(() => expect(button("Start").disabled).toBe(false));
-  }
-  // Coming back from Settings mounts the page again.
-  {
-    await using _second = await mountWelcomeOnProjects();
-    expect(button("Start").disabled).toBe(false);
-    await click("Start");
-    await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
-    expect(state.createProject).not.toHaveBeenCalled();
-  }
-  await using _third = await mountWelcomeOnProjects();
-  expect(button("Import 2 projects and start").disabled).toBe(false);
-});
-
 it("stays busy while setup saves after an import with nothing to open", async () => {
   using _now = setup();
   appAtomRegistry.set(candidatesAtom(), [candidate("/projects/first")]);
@@ -605,7 +560,7 @@ it("stays busy while setup saves after an import with nothing to open", async ()
   expect(state.createProject).toHaveBeenCalledOnce();
 });
 
-it("leaves projects already in T3 Code out of the default import, unless the box is checked", async () => {
+it("imports only the projects that are not in Ciel yet", async () => {
   using _now = setup();
   const existing = ProjectId.make("existing");
   const justAdded = ProjectId.make("just-added");
@@ -619,39 +574,39 @@ it("leaves projects already in T3 Code out of the default import, unless the box
     candidate("/projects/second"),
     candidate("/projects/third"),
   ]);
-  {
-    await using _screen = await mountWelcomeOnProjects();
-    await vi.waitFor(() => expect(pageText()).toContain("Import 1 project and their threads"));
-  }
-
-  // With every project already in T3 Code, checking the box still picks them.
-  appAtomRegistry.set(candidatesAtom(), appAtomRegistry.get(candidatesAtom()).slice(0, 2));
   await using _screen = await mountWelcomeOnProjects();
-  const importProjects = document.querySelector<HTMLElement>('[role="checkbox"]');
-  await act(async () => importProjects?.click());
-  await vi.waitFor(() => expect(pageText()).toContain("Import 2 projects and their threads"));
-  expect(button("Import threads and start").disabled).toBe(false);
+  await click("Import 1 project and start");
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+  expect(state.createProject).toHaveBeenCalledOnce();
+  expect(state.createProject.mock.calls[0]?.[0]).toMatchObject({
+    input: { workspaceRoot: "/projects/third" },
+  });
 });
 
-it("keeps the started projects checked when the page opens again after a quit", async () => {
+it("leaves an unchecked source's projects out and offers no box for a source with none", async () => {
   using _now = setup();
-  const imported = deferred<{ importedCount: number; skippedCount: number }>();
-  state.importThreads.mockImplementationOnce(async () =>
-    AsyncResult.success(await imported.promise),
-  );
-  {
-    await using _first = await mountWelcomeOnProjects();
-    await click("Import 2 projects and start");
-    await vi.waitFor(() => expect(state.importThreads).toHaveBeenCalledOnce());
-  }
-  // The app quit during the first project's history; it now exists in T3 Code.
-  const [first] = appAtomRegistry.get(projectsAtom());
   appAtomRegistry.set(candidatesAtom(), [
-    candidate("/projects/first", { alreadyImported: true, projectId: first!.id }),
-    candidate("/projects/second"),
+    candidate("/projects/t3", {
+      sources: [],
+      threadCount: 0,
+      lastActiveAt: null,
+      t3Code: { archived: false, trackedFolders: [] },
+    }),
+    candidate("/projects/codex"),
   ]);
-  await using _second = await mountWelcomeOnProjects();
-  await vi.waitFor(() => expect(pageText()).toContain("Import 2 projects and their threads"));
+  await using _screen = await mountWelcomeOnProjects();
+  const box = (source: string) =>
+    document.querySelector<HTMLElement>(`[role="checkbox"][aria-label="Import from ${source}"]`);
+  expect(box("Claude Code")).toBeNull();
+  expect(pageText()).toContain("No projects found");
+
+  await act(async () => box("Codex")?.click());
+  await click("Import 1 project and start");
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+  expect(state.createProject).toHaveBeenCalledOnce();
+  expect(state.createProject.mock.calls[0]?.[0]).toMatchObject({
+    input: { workspaceRoot: "/projects/t3" },
+  });
 });
 
 it("keeps the project controls when a later scan fails", async () => {
@@ -661,22 +616,9 @@ it("keeps the project controls when a later scan fails", async () => {
   await act(async () =>
     appAtomRegistry.set(candidatesAtom(), [...appAtomRegistry.get(candidatesAtom())]),
   );
-  await vi.waitFor(() => expect(pageText()).toContain("Could not check projects again."));
+  await vi.waitFor(() => expect(pageText()).toContain("Could not check projects."));
   expect(button("Import 2 projects and start").disabled).toBe(false);
   expect(button("Retry").disabled).toBe(false);
-});
-
-it("keeps saved picks when Start comes before the project list loads", async () => {
-  using _now = setup();
-  const saved = JSON.stringify({ knownKeys: ["a"], keys: ["a"], optedOut: false });
-  localStorage.setItem(welcomeImportSelectionKey(primaryId), saved);
-  state.scanPending = true;
-  await using _screen = await mountWelcomeOnProjects();
-
-  await click("Start");
-  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
-  // An import a quit cut short is still checked on the next visit.
-  expect(localStorage.getItem(welcomeImportSelectionKey(primaryId))).toBe(saved);
 });
 
 it("offers Update for a signed-in agent whose version is broken, and keeps Continue off", async () => {
@@ -732,20 +674,6 @@ it("checks an agent again once its install command finishes in the setup termina
   expect(state.closeTerminal).not.toHaveBeenCalled();
 });
 
-it("keeps an import opt-out on the page when storage cannot save it", async () => {
-  using _now = setup();
-  await using _screen = await mountWelcomeOnProjects();
-  using _full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-    throw new DOMException("The quota has been exceeded.", "QuotaExceededError");
-  });
-  const importProjects = document.querySelector<HTMLElement>('[role="checkbox"]');
-  await act(async () => importProjects?.click());
-
-  await click("Start");
-  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
-  expect(state.createProject).not.toHaveBeenCalled();
-});
-
 it("opens the list of agents to add once the checks find none, even after a wrong first status", async () => {
   using _now = setup();
   const pi = {
@@ -782,7 +710,7 @@ it("starts without importing when this connection cannot import projects", async
   using _now = setup();
   setGrant(primaryId, false);
   await using _screen = await mountWelcomeOnProjects();
-  expect(pageText()).not.toContain("Review all");
+  expect(pageText()).toContain(permissionMessage);
 
   await click("Start");
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());

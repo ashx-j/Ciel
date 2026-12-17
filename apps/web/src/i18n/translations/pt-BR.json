@@ -5685,26 +5685,14 @@
   "8893cd596459e03f": "Concluindo a configuração",
   "761c68c5ba05cd29": "Um momento.",
   "5e0e380e1154b19b": "Nem tudo foi importado",
-  "3360b220b3d7e7aa": "{count, plural, one {Importar {count} projeto} other {Importar {count} projetos}}",
   "538f609b70627234": "{count, plural, one {Não foi possível adicionar {count} projeto.} other {Não foi possível adicionar {count} projetos.}}",
   "ed2f3077617c32f8": "Não foi possível importar parte do histórico de threads.",
-  "c64fc463b21f32ef": [
-    "Do T3 Code e do seu histórico do ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "bc9d0f134e2b4593": "Projetos do T3 Code",
-  "9e0e71048f2e77ca": "Arquivado",
   "7f1520773b596b7a": "{count, plural, one {{count} thread importada} other {{count} threads importadas}}",
   "b923ddc935ea2555": "Não foi possível concluir a configuração",
   "152184c4aefef5d1": "Não foi possível salvar suas configurações. Tente novamente.",
   "23ec0110d2170502": "Boas-vindas",
   "fd8f75f97a5c0e6d": "Importando…",
   "cd609620fafff02b": "{count, plural, one {Importar {count} projeto e começar} other {Importar {count} projetos e começar}}",
-  "99decfb4ea686b61": "Importar threads e começar",
   "88ddebac4d96eb62": "Começar",
   "9877b52c6722fe99": "Não foi possível ativar {agent}",
   "15903f7ea6a43f95": "{action}: {agent}",
@@ -5720,12 +5708,7 @@
   "598d1d38b945c279": "Adicionar mais agentes",
   "615a8310fb4afa0b": "Configurar um agente",
   "878c6bcda7eb5adc": "Não foi possível verificar os projetos. {error}",
-  "e6bcf138d25188d7": "{count, plural, one {Importar {count} projeto e suas threads} other {Importar {count} projetos e suas threads}}",
-  "d72f296745294c3a": "Importar projetos e suas threads",
   "18d144bcd97f0371": "Ocultar",
-  "54fc1526df1c0cce": "{count, plural, one {Revisar {count}} other {Revisar todos os {count}}}",
-  "bd2304f25f6f999e": "{selected, plural, one {{selected} de {total} selecionado} other {{selected} de {total} selecionados}}",
-  "228cd9fd55a55070": "Não foi possível verificar os projetos novamente. {error}",
   "a8c7bd8349214c14": "Não foi possível salvar a configuração do Codex",
   "5d973795984549fc": "Instalar",
   "4c180d45134b7da4": "Revise o comando e pressione Enter para executá-lo.",
@@ -5735,7 +5718,6 @@
   "b79e42281b0acc9e": "{count, plural, one {{count} thread importada.} other {{count} threads importadas.}}",
   "686dd0744640be73": "{count, plural, one {Não foi possível importar {count} thread.} other {Não foi possível importar {count} threads.}}",
   "a0fd24f965eb070b": "Não foi possível importar o histórico de threads.",
-  "a506c135c2183ac3": "{count, plural, one {{count} pasta} other {{count} pastas}}",
   "efc48b9736a534bc": "agora",
   "c13271db140ebbbb": "Boas-vindas ao Ciel",
   "3cc77f9daa7eeafd": [
@@ -5754,8 +5736,9 @@
   ],
   "a6d3661c2829473e": "Configure um agente para continuar.",
   "213af6e148b238ba": "Continuar sem agente",
+  "7403c723c0ec360d": "Nenhum projeto encontrado",
+  "76e446f5c28bd758": "Importar do {source}",
   "e02767564e6fc0ae": "Adicione seu primeiro projeto",
-  "2a838df74c15e6a8": "Um projeto é uma pasta em que seus agentes trabalham.",
   "fcb059c4dd992d04": "Adicionar um projeto",
   "5316e49de93aa61f": "Escolha uma pasta, clone um repositório ou comece um novo",
   "f77d000c0710f066": "Ativar",
@@ -5768,23 +5751,6 @@
       "v": "v"
     },
     "…"
-  ],
-  "479c0cfec556167f": [
-    "Procurando projetos no seu histórico do ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "…"
-  ],
-  "45194b35dc6d858a": [
-    "Do seu histórico do ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
   ],
   "2eb756ce7da7d95d": "Pronto",
   "cade8b9f59f4b690": [
@@ -5802,7 +5768,6 @@
     " ",
     "neste terminal."
   ],
-  "9d9b9624c7bd95df": "Outras pastas",
   "d812fd8729a382df": [
     "Adicionado a ",
     {

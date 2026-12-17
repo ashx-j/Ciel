@@ -5686,26 +5686,14 @@
   "8893cd596459e03f": "Finalisation de la configuration",
   "761c68c5ba05cd29": "Un instant.",
   "5e0e380e1154b19b": "Tout n’a pas été importé",
-  "3360b220b3d7e7aa": "{count, plural, one {Importer {count} projet} other {Importer {count} projets}}",
   "538f609b70627234": "{count, plural, one {{count} projet n’a pas pu être ajouté.} other {{count} projets n’ont pas pu être ajoutés.}}",
   "ed2f3077617c32f8": "Une partie de l’historique des fils n’a pas pu être importée.",
-  "c64fc463b21f32ef": [
-    "Depuis T3 Code et votre historique ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
-  "bc9d0f134e2b4593": "Projets T3 Code",
-  "9e0e71048f2e77ca": "Archivé",
   "7f1520773b596b7a": "{count, plural, one {{count} fil importé} other {{count} fils importés}}",
   "b923ddc935ea2555": "Impossible de terminer la configuration",
   "152184c4aefef5d1": "Impossible d’enregistrer vos paramètres. Réessayez.",
   "23ec0110d2170502": "Bienvenue",
   "fd8f75f97a5c0e6d": "Import…",
   "cd609620fafff02b": "{count, plural, one {Importer {count} projet et commencer} other {Importer {count} projets et commencer}}",
-  "99decfb4ea686b61": "Importer les fils et commencer",
   "88ddebac4d96eb62": "Commencer",
   "9877b52c6722fe99": "Impossible d’activer {agent}",
   "15903f7ea6a43f95": "{action} : {agent}",
@@ -5721,12 +5709,7 @@
   "598d1d38b945c279": "Ajouter d’autres agents",
   "615a8310fb4afa0b": "Configurer un agent",
   "878c6bcda7eb5adc": "Impossible de vérifier les projets. {error}",
-  "e6bcf138d25188d7": "{count, plural, one {Importer {count} projet et ses fils} other {Importer {count} projets et leurs fils}}",
-  "d72f296745294c3a": "Importer les projets et leurs fils",
   "18d144bcd97f0371": "Masquer",
-  "54fc1526df1c0cce": "{count, plural, one {Passer en revue les {count}} other {Passer en revue les {count}}}",
-  "bd2304f25f6f999e": "{selected, plural, one {{selected} sélectionné sur {total}} other {{selected} sélectionnés sur {total}}}",
-  "228cd9fd55a55070": "Impossible de vérifier à nouveau les projets. {error}",
   "a8c7bd8349214c14": "Impossible d’enregistrer la configuration de Codex",
   "5d973795984549fc": "Installer",
   "4c180d45134b7da4": "Vérifiez la commande, puis appuyez sur Enter pour l’exécuter.",
@@ -5736,7 +5719,6 @@
   "b79e42281b0acc9e": "{count, plural, one {{count} fil importé.} other {{count} fils importés.}}",
   "686dd0744640be73": "{count, plural, one {{count} fil n’a pas pu être importé.} other {{count} fils n’ont pas pu être importés.}}",
   "a0fd24f965eb070b": "Impossible d’importer l’historique des fils.",
-  "a506c135c2183ac3": "{count, plural, one {{count} dossier} other {{count} dossiers}}",
   "efc48b9736a534bc": "maintenant",
   "c13271db140ebbbb": "Bienvenue dans Ciel",
   "3cc77f9daa7eeafd": [
@@ -5755,8 +5737,9 @@
   ],
   "a6d3661c2829473e": "Configurez un agent pour continuer.",
   "213af6e148b238ba": "Continuer sans agent",
+  "7403c723c0ec360d": "Aucun projet trouvé",
+  "76e446f5c28bd758": "Importer depuis {source}",
   "e02767564e6fc0ae": "Ajoutez votre premier projet",
-  "2a838df74c15e6a8": "Un projet est un dossier dans lequel vos agents travaillent.",
   "fcb059c4dd992d04": "Ajouter un projet",
   "5316e49de93aa61f": "Choisissez un dossier, clonez un dépôt ou commencez-en un nouveau",
   "f77d000c0710f066": "Activer",
@@ -5769,23 +5752,6 @@
       "v": "v"
     },
     "…"
-  ],
-  "479c0cfec556167f": [
-    "Recherche de projets dans votre historique ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "…"
-  ],
-  "45194b35dc6d858a": [
-    "Depuis votre historique ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
   ],
   "2eb756ce7da7d95d": "Prêt",
   "cade8b9f59f4b690": [
@@ -5803,7 +5769,6 @@
     " ",
     "dans ce terminal."
   ],
-  "9d9b9624c7bd95df": "Autres dossiers",
   "d812fd8729a382df": [
     "Ajouté à ",
     {

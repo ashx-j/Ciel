@@ -34,7 +34,7 @@ import {
   PlusIcon,
   TerminalIcon,
 } from "lucide-react";
-import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 
 import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
@@ -45,15 +45,12 @@ import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSe
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import {
-  groupOnboardingProjects,
-  isArchivedT3CodeProject,
-  partitionOnboardingProjects,
+  onboardingImportSources,
   onboardingProjectKey,
   resolveOnboardingLandingProject,
   isNewOnboardingProject,
   resolveOnboardingProjectId,
-  type OnboardingProjectGroup,
-  splitOnboardingProjectPath,
+  type OnboardingImportSource,
 } from "../../onboarding/projectImport.logic";
 import {
   resolveOnboardingProviderInstallCommand,
@@ -67,11 +64,6 @@ import {
   turnedOnInstance,
   welcomeAgentState,
 } from "../../onboarding/welcomePage.logic";
-import {
-  StoredWelcomeImportSelection,
-  type WelcomeImportSelection,
-  welcomeImportSelectionKey,
-} from "../../onboarding/welcomeState";
 import { newProjectId, randomUUID } from "../../lib/utils";
 import { agentSessionImport } from "../../state/agentSessions";
 import { readProjects, useProjects, waitForProject } from "../../state/entities";
@@ -95,11 +87,10 @@ import { CodexSetupSection } from "../settings/CodexSetupSection";
 import { readCodexSetupMode } from "../settings/CodexSetupSection.logic";
 import { TerminalViewport } from "../ThreadTerminalDrawer";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { T3CodeIcon } from "../Icons";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
-import { Tooltip, TooltipTrigger, TooltipPopup } from "../ui/tooltip";
-import { ScrollArea } from "../ui/scroll-area";
 import { SidebarInset } from "../ui/sidebar";
 import { toastManager } from "../ui/toast";
 import { WorkspacePageHeader } from "../WorkspacePageHeader";
@@ -115,7 +106,6 @@ import {
   WelcomeStepHeader,
 } from "./WelcomeSteps";
 import { cn } from "../../lib/utils";
-import { formatRelativeTime } from "../../timestampFormat";
 
 const AGENT_ONBOARDING_THREAD_ID = ThreadId.make("onboarding-agent-setup");
 /**
@@ -153,17 +143,6 @@ export function WelcomePage({
   // `ciel` on PATH belongs to the primary computer, so only it offers it.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
   const scans = useProjectScans([environmentId]);
-  const [storedSelection, storeSelection] = useLocalStorage(
-    welcomeImportSelectionKey(environmentId),
-    null,
-    StoredWelcomeImportSelection,
-  );
-  // The page keeps its own copy, so a failed write (a full quota) cannot undo a choice.
-  const [importSelection, setImportSelectionState] = useState(storedSelection);
-  const setImportSelection = (next: WelcomeImportSelection | null) => {
-    setImportSelectionState(next);
-    storeSelection(next);
-  };
   const [isImporting, setIsImporting] = useState(false);
   // True from Start until the landing; leaving earlier would drop the import or the landing.
   const holdPageRef = useRef(false);
@@ -182,8 +161,6 @@ export function WelcomePage({
     enableBeforeUnload: false,
   });
   const finishingPromiseRef = useRef<Promise<boolean> | null>(null);
-  // Starting before the project list loads keeps saved picks, such as an import a quit cut short.
-  const keepChoicesRef = useRef(false);
   const completionErrorToastIdRef = useRef<ReturnType<typeof toastManager.add> | null>(null);
   const finish = (
     projectRef?: ScopedProjectRef,
@@ -206,7 +183,6 @@ export function WelcomePage({
         // Release before onDone so its own navigation is not blocked.
         holdPageRef.current = false;
         await onDone(projectRef);
-        if (!keepChoicesRef.current) setImportSelection(null);
         if (importWarning) {
           toastManager.add({
             type: "warning",
@@ -249,26 +225,13 @@ export function WelcomePage({
   };
   const projectImport = useProjectImport({
     scans,
-    importSelection,
-    onImportSelectionChange: setImportSelection,
     isImporting,
     setIsImporting,
     holdPageRef,
     onDone: finish,
   });
-  // Without import permission, starting simply skips the projects.
-  const selected = projectImport.canWrite ? projectImport.selected : [];
-  const newCount = selected.filter(projectImport.isNew).length;
-  const start = () => {
-    keepChoicesRef.current = scans.some((scan) => scan.data === null);
-    if (selected.length === 0) {
-      projectImport.finishAfterImport();
-      return;
-    }
-    // Stored now, so after a restart mid-import these stay checked even once they exist.
-    projectImport.setSelectedKeys(new Set(selected.map((candidate) => candidate.key)));
-    void projectImport.runImport(selected);
-  };
+  // Without import permission, Start skips the projects.
+  const importCount = projectImport.canWrite ? projectImport.selection.length : 0;
 
   return (
     <SidebarInset
@@ -366,11 +329,9 @@ export function WelcomePage({
                   />
                 ) : (
                   <>
-                    <WelcomeStepHeader title={<T>Add your first project</T>}>
-                      <T>A project is a folder your agents work in.</T>
-                    </WelcomeStepHeader>
+                    <WelcomeStepHeader title={<T>Add your first project</T>} />
                     <div className="mt-8">
-                      <ProjectsSection
+                      <ImportSourcesSection
                         scan={scans[0]}
                         projectImport={projectImport}
                         isImporting={isImporting}
@@ -379,22 +340,20 @@ export function WelcomePage({
                     </div>
                     <WelcomeStepFooter>
                       <Button
-                        size={selected.length > 0 ? "multiline" : "xl"}
+                        size="xl"
                         disabled={isImporting}
-                        onClick={start}
+                        onClick={() => void projectImport.importAndStart()}
                       >
                         {isImporting
-                          ? selected.length > 0
+                          ? importCount > 0
                             ? gt("Importing…")
                             : gt("Starting…")
-                          : newCount > 0
+                          : importCount > 0
                             ? gt(
                                 "{count, plural, one {Import {count} project and start} other {Import {count} projects and start}}",
-                                { count: newCount },
+                                { count: importCount },
                               )
-                            : selected.length > 0
-                              ? gt("Import threads and start")
-                              : gt("Start", { $context: "verb, finishes setup" })}
+                            : gt("Start", { $context: "verb, finishes setup" })}
                       </Button>
                       <div className="flex">
                         <Button
@@ -799,7 +758,8 @@ function AgentLogoStack({ providers }: { readonly providers: ReadonlyArray<Serve
   );
 }
 
-function ProjectsSection({
+// Sources with projects come first, in a fixed order; the rest sit greyed out below them.
+function ImportSourcesSection({
   scan,
   projectImport,
   isImporting,
@@ -810,177 +770,68 @@ function ProjectsSection({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const importSourcesLabel = useImportSourcesLabel();
-  const [reviewing, setReviewing] = useState(false);
-  const {
-    canWrite,
-    candidates,
-    isNew,
-    recent,
-    selected,
-    selectedKeys,
-    setSelectedKeys,
-    visibleImportError,
-  } = projectImport;
   if (scan === undefined) return null;
-  if (scan.isPending && candidates.length === 0) {
-    return (
-      <WelcomeSection>
-        <p className="py-2.5 text-sm text-muted-foreground">
-          <T>
-            Looking for projects in your <Var>{importSourcesLabel}</Var> history…
-          </T>
-        </p>
-      </WelcomeSection>
-    );
-  }
-  const retry = (
-    <Button variant="ghost" size="sm" onClick={scan.refresh}>
-      <T>Retry</T>
-    </Button>
-  );
-  if (scan.error !== null && candidates.length === 0) {
-    return (
-      <WelcomeSection>
+  const { canWrite, sources, uncheckedSources, setSourceChecked, visibleImportError } =
+    projectImport;
+  const checking = scan.data === null && scan.isPending;
+  const ordered = [
+    ...sources.filter((entry) => entry.candidates.length > 0),
+    ...sources.filter((entry) => entry.candidates.length === 0),
+  ];
+  return (
+    <WelcomeSection>
+      {ordered.map(({ source, candidates }) => {
+        const name = IMPORT_SOURCE_NAMES[source];
+        const empty = !checking && candidates.length === 0;
+        const offered = !checking && !empty;
+        return (
+          <label
+            key={source}
+            className={cn(
+              "flex min-h-14 items-center gap-3 border-b border-border/60 py-2",
+              offered && canWrite && !isImporting && "cursor-pointer",
+              empty && "opacity-45",
+            )}
+          >
+            <RowIcon>
+              <ImportSourceIcon source={source} />
+            </RowIcon>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-base font-medium text-foreground">{name}</span>
+              <span className="block text-xs text-muted-foreground">
+                {checking
+                  ? gt("Checking…")
+                  : empty
+                    ? gt("No projects found")
+                    : gt("{count, plural, one {{count} project} other {{count} projects}}", {
+                        count: candidates.length,
+                      })}
+              </span>
+            </span>
+            {offered ? (
+              <Checkbox
+                aria-label={gt("Import from {source}", { source: name })}
+                checked={canWrite && !uncheckedSources.has(source)}
+                disabled={isImporting || !canWrite}
+                onCheckedChange={(checked) => setSourceChecked(source, checked === true)}
+              />
+            ) : null}
+          </label>
+        );
+      })}
+      {scan.error !== null ? (
         <div
           role="alert"
           className="flex min-h-10 items-center justify-between gap-3 text-sm text-muted-foreground"
         >
           <span>{gt("Could not check projects. {error}", { error: scan.error })}</span>
-          {retry}
-        </div>
-      </WelcomeSection>
-    );
-  }
-  if (candidates.length === 0) return null;
-
-  const allKeys = candidates.map((candidate) => candidate.key);
-  // Checking the box picks recent new projects, else any new ones, else everything listed, never
-  // a project archived in T3 Code.
-  const offered = candidates.filter((candidate) => !isArchivedT3CodeProject(candidate));
-  const fresh = offered.filter(isNew);
-  const defaultKeys = (recent.length > 0 ? recent : fresh.length > 0 ? fresh : offered).map(
-    (candidate) => candidate.key,
-  );
-  const withHistory = selected.some((candidate) => candidate.sources.length > 0);
-  const fromT3Code = candidates.some((candidate) => candidate.t3Code !== undefined);
-  const partial =
-    selected.length > 0 &&
-    selected.length < candidates.length &&
-    !(selected.length === defaultKeys.length && defaultKeys.every((key) => selectedKeys.has(key)));
-  return (
-    <WelcomeSection>
-      <div className="flex min-h-10 items-center gap-3 py-1">
-        <label className="flex min-w-0 flex-1 items-center gap-3">
-          <RowIcon>
-            <Checkbox
-              checked={canWrite && selected.length > 0}
-              indeterminate={canWrite && partial}
-              disabled={
-                isImporting || !canWrite || (defaultKeys.length === 0 && selected.length === 0)
-              }
-              onCheckedChange={(checked) =>
-                setSelectedKeys(new Set(checked ? defaultKeys : []), { optedOut: !checked })
-              }
-            />
-          </RowIcon>
-          <span className="min-w-0 flex-1">
-            <span className="block text-sm font-medium text-foreground">
-              {canWrite && selected.length > 0
-                ? withHistory
-                  ? gt(
-                      "{count, plural, one {Import {count} project and their threads} other {Import {count} projects and their threads}}",
-                      { count: selected.length },
-                    )
-                  : gt(
-                      "{count, plural, one {Import {count} project} other {Import {count} projects}}",
-                      { count: selected.length },
-                    )
-                : gt("Import projects and their threads")}
-            </span>
-            <span className="block text-xs text-muted-foreground">
-              {fromT3Code ? (
-                <T>
-                  From T3 Code and your <Var>{importSourcesLabel}</Var> history
-                </T>
-              ) : (
-                <T>
-                  From your <Var>{importSourcesLabel}</Var> history
-                </T>
-              )}
-            </span>
-          </span>
-        </label>
-        {canWrite ? (
-          <Button
-            variant="ghost-muted"
-            size="xs"
-            aria-expanded={reviewing}
-            onClick={() => setReviewing((open) => !open)}
-          >
-            {reviewing
-              ? gt("Hide")
-              : gt("{count, plural, one {Review all {count}} other {Review all {count}}}", {
-                  count: candidates.length,
-                })}
-            <ChevronDownIcon className={cn("size-3.5", reviewing && "rotate-180")} />
+          <Button variant="ghost" size="sm" onClick={scan.refresh}>
+            <T>Retry</T>
           </Button>
-        ) : null}
-      </div>
-      {reviewing && canWrite ? (
-        // The negative margin lines the list's checkboxes up with the one above it.
-        <fieldset className="-mx-1 mt-1 min-w-0" disabled={isImporting}>
-          <div className="flex flex-wrap items-center justify-between gap-2 px-2 text-xs text-muted-foreground">
-            <span role="status">
-              {gt(
-                "{selected, plural, one {{selected} of {total} selected} other {{selected} of {total} selected}}",
-                {
-                  selected: selected.length,
-                  total: candidates.length,
-                },
-              )}
-            </span>
-            <div className="flex items-center gap-1">
-              <Button
-                variant="ghost"
-                size="xs"
-                disabled={selected.length === candidates.length}
-                onClick={() => setSelectedKeys(new Set(allKeys))}
-              >
-                <T>Select all</T>
-              </Button>
-              <Button
-                variant="ghost"
-                size="xs"
-                disabled={selected.length === 0}
-                onClick={() => setSelectedKeys(new Set())}
-              >
-                <T>Select none</T>
-              </Button>
-            </div>
-          </div>
-          <ScrollArea scrollFade className="mt-1 h-auto max-h-80">
-            <div className="space-y-0.5 pr-3">
-              <ImportCandidateList
-                candidates={candidates}
-                selectedKeys={selectedKeys}
-                onSelectionChange={setSelectedKeys}
-              />
-            </div>
-          </ScrollArea>
-        </fieldset>
-      ) : null}
-      {scan.error !== null ? (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-3 pl-9 text-sm text-muted-foreground"
-        >
-          <span>{gt("Could not check projects again. {error}", { error: scan.error })}</span>
-          {retry}
         </div>
       ) : null}
       {visibleImportError ? (
-        <p className="pt-1 pl-8 text-sm text-destructive">{m(visibleImportError)}</p>
+        <p className="pt-2 text-sm text-destructive">{m(visibleImportError)}</p>
       ) : null}
     </WelcomeSection>
   );
@@ -1342,20 +1193,16 @@ function AgentInstallTerminal({
 
 const IMPORT_PERMISSION_MESSAGE = msg("This connection cannot import projects or thread history.");
 
-// Creates the selected projects, then imports each one's agent history. Owns retry state so a
-// second Start resumes instead of recreating projects.
+// Imports the checked sources' projects on Start: creates each one, then imports its agent
+// history. Owns retry state, so a second Start resumes instead of recreating projects.
 function useProjectImport({
   scans,
-  importSelection,
-  onImportSelectionChange,
   isImporting,
   setIsImporting,
   holdPageRef,
   onDone,
 }: {
   readonly scans: ReturnType<typeof useProjectScans>;
-  readonly importSelection: WelcomeImportSelection | null;
-  readonly onImportSelectionChange: (next: WelcomeImportSelection) => void;
   readonly isImporting: boolean;
   readonly setIsImporting: (value: boolean) => void;
   // Blocks leaving the page; onDone releases it before landing.
@@ -1370,12 +1217,19 @@ function useProjectImport({
   const gt = useGT();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
+  // Projects this page created whose import did not finish, so the next Start picks them up.
+  const [resumeKeys, setResumeKeys] = useState<ReadonlySet<string>>(() => new Set());
+  // Every source with projects starts checked; this holds the ones the user unchecked.
+  const [uncheckedSources, setUncheckedSources] = useState<ReadonlySet<OnboardingImportSource>>(
+    () => new Set(),
+  );
   const importWarningRef = useRef("");
   // Per project, so a retry that skips finished projects still counts their threads.
   const importedThreadsRef = useRef(new Map<string, number>());
   const importedProjectsRef = useRef(new Map<string, ScopedProjectRef>());
   const projectsWithImportedHistoryRef = useRef(new Map<string, ScopedProjectRef>());
-  const lastImportSelectionRef = useRef<ReadonlyArray<string>>([]);
+  // Every project an import ran on, in order, so Start lands in the first one.
+  const importedKeysRef = useRef<ReadonlyArray<string>>([]);
   const projectAttemptsRef = useRef(
     new Map<string, { readonly projectId: ProjectId; readonly commandId: CommandId }>(),
   );
@@ -1389,58 +1243,42 @@ function useProjectImport({
     };
   }, []);
 
-  const { available: candidates, recent: recentActive } = partitionOnboardingProjects(
+  // The scan can be 30 s old, so the live project list decides what is still new.
+  const projects = useProjects();
+  const isNewProject = isNewOnboardingProject(projects);
+  const sources = onboardingImportSources(
     scans.flatMap((scan) =>
-      (scan.data?.candidates ?? []).map((candidate) => ({
+      (scan.data?.candidates ?? []).map((candidate): ImportCandidate => ({
         ...candidate,
         environmentId: scan.environmentId,
         key: onboardingProjectKey(scan.environmentId, candidate.path),
       })),
     ),
-  );
-  // Projects already in T3 Code stay in the list, but reopening the page does not import their
-  // history again unless the user picks them. The scan can be 30 s old, so the live list decides.
-  const projects = useProjects();
-  const isNewProject = isNewOnboardingProject(projects);
-  const isNew = (candidate: ImportCandidate) => isNewProject(candidate.environmentId, candidate);
-  const recent = recentActive.filter(isNew);
-  const recentKeys = new Set(recent.map((candidate) => candidate.key));
-  const knownKeys = new Set(importSelection?.knownKeys);
-  const pickedKeys = new Set(importSelection?.keys);
-  const selected = importSelection?.optedOut
-    ? []
-    : candidates.filter((candidate) =>
-        knownKeys.has(candidate.key)
-          ? pickedKeys.has(candidate.key)
-          : recentKeys.has(candidate.key),
-      );
-  const selectedKeys = new Set(selected.map((candidate) => candidate.key));
-  const setSelectedKeys = (keys: ReadonlySet<string>, { optedOut = false } = {}) =>
-    onImportSelectionChange({
-      knownKeys: candidates.map((candidate) => candidate.key),
-      keys: [...keys],
-      optedOut,
-    });
+  ).map(({ source, candidates }) => ({
+    source,
+    candidates,
+    pending: candidates.filter(
+      (candidate) =>
+        resumeKeys.has(candidate.key) || isNewProject(candidate.environmentId, candidate),
+    ),
+  }));
 
   const canWrite = scans.every((scan) => writableEnvironments.has(scan.environmentId));
-  const canImport = selected.every((candidate) =>
-    writableEnvironments.has(candidate.environmentId),
-  );
-  const visibleImportError = canWrite && canImport ? "" : IMPORT_PERMISSION_MESSAGE;
+  const visibleImportError = canWrite ? "" : IMPORT_PERMISSION_MESSAGE;
 
   const importedThreadTotal = () =>
-    lastImportSelectionRef.current.reduce(
+    importedKeysRef.current.reduce(
       (total, key) => total + (importedThreadsRef.current.get(key) ?? 0),
       0,
     );
 
   const finishAfterImport = () => {
     const projectRef = resolveOnboardingLandingProject(
-      lastImportSelectionRef.current,
+      importedKeysRef.current,
       projectsWithImportedHistoryRef.current,
       importedProjectsRef.current,
     );
-    // Busy until setup is saved, so Start cannot run the import again meanwhile.
+    // Busy until setup is saved, so nothing can import meanwhile.
     setIsImporting(true);
     if (projectRef === undefined) {
       void onDone(undefined, importWarningRef.current, importedThreadTotal()).then((completed) => {
@@ -1467,42 +1305,32 @@ function useProjectImport({
       });
   };
 
-  const runImport = async (selection: typeof candidates) => {
-    if (isImporting) return;
+  const runImport = async (selection: ReadonlyArray<ImportCandidate>) => {
     const hasAccess = () =>
       selection.every((candidate) =>
         readEnvironmentScope(candidate.environmentId, AuthOrchestrationOperateScope),
       );
-    // The permission message shows from the session's scopes.
-    const stopForDeniedAccess = () => setIsImporting(false);
-    if (!hasAccess()) {
-      stopForDeniedAccess();
-      return;
-    }
-    setIsImporting(true);
-    importWarningRef.current = "";
-    lastImportSelectionRef.current = selection.map((candidate) => candidate.key);
+    if (!hasAccess()) return false;
+    importedKeysRef.current = [
+      ...new Set([...importedKeysRef.current, ...selection.map((candidate) => candidate.key)]),
+    ];
     const importGeneration = importGenerationRef.current;
     const importedThreads = importedThreadsRef.current;
     const importedProjects = importedProjectsRef.current;
     const projectAttempts = projectAttemptsRef.current;
-    let importedProjectsCount =
-      importedProjects.size > 0
-        ? selection.filter((candidate) => importedProjects.has(candidate.key)).length
-        : 0;
+    let importedProjectsCount = selection.filter((candidate) =>
+      importedProjects.has(candidate.key),
+    ).length;
     let skippedThreadCount = 0;
     let failedProjectCount = 0;
     let failedHistoryCount = 0;
+    const threadsBefore = importedThreadTotal();
     const refreshEnvironments = new Set<EnvironmentId>();
-    // Resolves false when the run stopped early: a newer run, an unmount, or lost access.
+    // Resolves false when the run stopped early: an unmount or lost access.
     const importEach = async () => {
       for (const candidate of selection) {
         const { environmentId } = candidate;
-        if (importGeneration !== importGenerationRef.current) return false;
-        if (!hasAccess()) {
-          stopForDeniedAccess();
-          return false;
-        }
+        if (importGeneration !== importGenerationRef.current || !hasAccess()) return false;
         if (importedProjects.has(candidate.key)) continue;
         let projectId = resolveOnboardingProjectId(readProjects(), environmentId, candidate);
         if (projectId === null) {
@@ -1547,10 +1375,7 @@ function useProjectImport({
           continue;
         }
 
-        if (!hasAccess()) {
-          stopForDeniedAccess();
-          return false;
-        }
+        if (!hasAccess()) return false;
         const threadImportResult = await importThreads({
           environmentId,
           input: { projectId, expectedWorkspaceRoot: candidate.path },
@@ -1583,55 +1408,90 @@ function useProjectImport({
     holdPageRef.current = true;
     const completed = await importEach().finally(() => {
       holdPageRef.current = false;
+      setResumeKeys((current) => {
+        const next = new Set(current);
+        for (const { key } of selection) {
+          if (importedProjects.has(key)) next.delete(key);
+          else next.add(key);
+        }
+        return next;
+      });
     });
-    if (!completed) return;
+    if (!completed) return false;
     for (const scan of scans) {
       if (refreshEnvironments.has(scan.environmentId)) scan.refresh();
     }
-    setIsImporting(false);
-    const importedThreadCount = importedThreadTotal();
-    if (importedProjectsCount < selection.length) {
-      const projectWarning =
-        failedProjectCount > 0
-          ? gt(
-              "{count, plural, one {{count} project could not be added.} other {{count} projects could not be added.}}",
-              { count: failedProjectCount },
-            )
-          : "";
-      const importedThreads = gt(
-        "{count, plural, one {Imported {count} thread.} other {Imported {count} threads.}}",
-        { count: importedThreadCount },
-      );
-      const skippedThreads = gt(
-        "{count, plural, one {{count} thread could not be imported.} other {{count} threads could not be imported.}}",
-        { count: skippedThreadCount },
-      );
-      const historyWarning =
-        skippedThreadCount > 0
+    if (importedProjectsCount === selection.length) return true;
+    const importedThreadCount = importedThreadTotal() - threadsBefore;
+    const projectWarning =
+      failedProjectCount > 0
+        ? gt(
+            "{count, plural, one {{count} project could not be added.} other {{count} projects could not be added.}}",
+            { count: failedProjectCount },
+          )
+        : "";
+    const importedThreadsText = gt(
+      "{count, plural, one {Imported {count} thread.} other {Imported {count} threads.}}",
+      { count: importedThreadCount },
+    );
+    const skippedThreads = gt(
+      "{count, plural, one {{count} thread could not be imported.} other {{count} threads could not be imported.}}",
+      { count: skippedThreadCount },
+    );
+    const historyWarning =
+      skippedThreadCount > 0
+        ? importedThreadCount > 0
+          ? `${importedThreadsText} ${skippedThreads}`
+          : skippedThreads
+        : failedHistoryCount > 0 || !projectWarning
           ? importedThreadCount > 0
-            ? `${importedThreads} ${skippedThreads}`
-            : skippedThreads
-          : failedHistoryCount > 0 || !projectWarning
-            ? importedThreadCount > 0
-              ? `${importedThreads} ${gt("Some thread history could not be imported.")}`
-              : gt("Could not import thread history.")
-            : "";
-      importWarningRef.current = [projectWarning, historyWarning].filter(Boolean).join(" ");
+            ? `${importedThreadsText} ${gt("Some thread history could not be imported.")}`
+            : gt("Could not import thread history.")
+          : "";
+    importWarningRef.current = [importWarningRef.current, projectWarning, historyWarning]
+      .filter(Boolean)
+      .join(" ");
+    return true;
+  };
+
+  const checkedSources = sources.filter(
+    (entry) => entry.candidates.length > 0 && !uncheckedSources.has(entry.source),
+  );
+  const selection = [
+    ...new Map(
+      checkedSources.flatMap((entry) =>
+        entry.pending.map((candidate) => [candidate.key, candidate]),
+      ),
+    ).values(),
+  ];
+  const setSourceChecked = (source: OnboardingImportSource, checked: boolean) =>
+    setUncheckedSources((current) => {
+      const next = new Set(current);
+      if (checked) next.delete(source);
+      else next.add(source);
+      return next;
+    });
+
+  const importAndStart = async () => {
+    if (isImporting) return;
+    if (selection.length === 0 || !canWrite) {
+      finishAfterImport();
+      return;
     }
-    finishAfterImport();
+    setIsImporting(true);
+    const completed = await runImport(selection);
+    if (completed) finishAfterImport();
+    else setIsImporting(false);
   };
 
   return {
     canWrite,
-    candidates,
-    isNew,
-    recent,
-    selected,
-    selectedKeys,
-    setSelectedKeys,
+    sources,
+    uncheckedSources,
+    setSourceChecked,
+    selection,
     visibleImportError,
-    runImport,
-    finishAfterImport,
+    importAndStart,
   };
 }
 
@@ -1640,311 +1500,22 @@ type ImportCandidate = AgentSessionProjectCandidate & {
   readonly key: string;
 };
 
-function ImportCandidateList({
-  candidates,
-  selectedKeys,
-  onSelectionChange,
-}: {
-  readonly candidates: ReadonlyArray<ImportCandidate>;
-  readonly selectedKeys: ReadonlySet<string>;
-  readonly onSelectionChange: (next: ReadonlySet<string>) => void;
-}) {
-  const t3Code = candidates.filter((candidate) => candidate.t3Code !== undefined);
-  const { repositories, other } = groupOnboardingProjects(
-    candidates.filter((candidate) => candidate.t3Code === undefined),
-  );
-  const setKeys = (keys: ReadonlyArray<string>, checked: boolean) => {
-    const next = new Set(selectedKeys);
-    for (const key of keys) {
-      if (checked) next.add(key);
-      else next.delete(key);
-    }
-    onSelectionChange(next);
-  };
-  const otherSelected = other.filter((candidate) => selectedKeys.has(candidate.key)).length;
-  const gt = useGT();
-
-  return (
-    <>
-      {t3Code.length > 0 ? (
-        <T3CodeProjectGroup candidates={t3Code} selectedKeys={selectedKeys} onToggle={setKeys} />
-      ) : null}
-      {repositories.map((group) => (
-        <ImportRepositoryGroup
-          key={group.key}
-          group={group}
-          selectedKeys={selectedKeys}
-          onToggle={setKeys}
-        />
-      ))}
-      {other.length > 0 ? (
-        <Collapsible>
-          <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted/40">
-            <Checkbox
-              checked={otherSelected === other.length}
-              indeterminate={otherSelected > 0 && otherSelected < other.length}
-              onCheckedChange={(checked) =>
-                setKeys(
-                  other.map((candidate) => candidate.key),
-                  checked === true,
-                )
-              }
-            />
-            <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1.5 text-left">
-              <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90" />
-              <span className="truncate text-sm text-muted-foreground">
-                <T>Other folders</T>
-              </span>
-              <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
-                {gt("{count, plural, one {{count} folder} other {{count} folders}}", {
-                  count: other.length,
-                })}
-              </span>
-            </CollapsibleTrigger>
-          </div>
-          <CollapsiblePanel>
-            {other.map((candidate) => (
-              <ImportCandidateRow
-                key={candidate.key}
-                candidate={candidate}
-                path={candidate.path}
-                nested
-                checked={selectedKeys.has(candidate.key)}
-                onCheckedChange={(checked) => setKeys([candidate.key], checked)}
-              />
-            ))}
-          </CollapsiblePanel>
-        </Collapsible>
-      ) : null}
-    </>
-  );
-}
-
-// T3 Code's projects keep the names the user gave them there, so they are not regrouped by repository.
-function T3CodeProjectGroup({
-  candidates,
-  selectedKeys,
-  onToggle,
-}: {
-  readonly candidates: ReadonlyArray<ImportCandidate>;
-  readonly selectedKeys: ReadonlySet<string>;
-  readonly onToggle: (keys: ReadonlyArray<string>, checked: boolean) => void;
-}) {
-  const gt = useGT();
-  const keys = candidates.map((candidate) => candidate.key);
-  const selectedCount = keys.filter((key) => selectedKeys.has(key)).length;
-  return (
-    <Collapsible defaultOpen>
-      <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted/40">
-        <Checkbox
-          checked={selectedCount === keys.length}
-          indeterminate={selectedCount > 0 && selectedCount < keys.length}
-          onCheckedChange={(checked) => onToggle(keys, checked === true)}
-        />
-        <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1.5 text-left">
-          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90" />
-          <span className="truncate text-sm font-medium">
-            <T>T3 Code projects</T>
-          </span>
-          <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
-            {gt("{count, plural, one {{count} project} other {{count} projects}}", {
-              count: candidates.length,
-            })}
-          </span>
-        </CollapsibleTrigger>
-      </div>
-      <CollapsiblePanel>
-        {candidates.map((candidate) => (
-          <ImportCandidateRow
-            key={candidate.key}
-            candidate={candidate}
-            label={candidate.title}
-            path={candidate.path}
-            nested
-            checked={selectedKeys.has(candidate.key)}
-            onCheckedChange={(checked) => onToggle([candidate.key], checked)}
-          />
-        ))}
-      </CollapsiblePanel>
-    </Collapsible>
-  );
-}
-
-function ImportRepositoryGroup({
-  group,
-  selectedKeys,
-  onToggle,
-}: {
-  readonly group: OnboardingProjectGroup<ImportCandidate>;
-  readonly selectedKeys: ReadonlySet<string>;
-  readonly onToggle: (keys: ReadonlyArray<string>, checked: boolean) => void;
-}) {
-  const keys = group.candidates.map((candidate) => candidate.key);
-  const selectedCount = keys.filter((key) => selectedKeys.has(key)).length;
-  const single = group.candidates.length === 1;
-  const only = group.candidates[0];
-  if (single && only !== undefined) {
-    return (
-      <ImportCandidateRow
-        candidate={only}
-        label={group.label}
-        path={only.path}
-        checked={selectedKeys.has(only.key)}
-        onCheckedChange={(checked) => onToggle([only.key], checked)}
-      />
-    );
-  }
-  return (
-    <Collapsible defaultOpen>
-      <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted/40">
-        <Checkbox
-          checked={selectedCount === keys.length}
-          indeterminate={selectedCount > 0 && selectedCount < keys.length}
-          onCheckedChange={(checked) => onToggle(keys, checked === true)}
-        />
-        <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1.5 text-left">
-          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90" />
-          <span className="truncate text-sm font-medium">{group.label}</span>
-          <ImportRowMeta
-            sources={[...new Set(group.candidates.flatMap((c) => c.sources))]}
-            threadCount={group.threadCount}
-            lastActiveAt={group.lastActiveAt}
-          />
-        </CollapsibleTrigger>
-      </div>
-      <CollapsiblePanel>
-        {group.candidates.map((candidate) => (
-          <ImportCandidateRow
-            key={candidate.key}
-            candidate={candidate}
-            path={candidate.path}
-            nested
-            checked={selectedKeys.has(candidate.key)}
-            onCheckedChange={(checked) => onToggle([candidate.key], checked)}
-          />
-        ))}
-      </CollapsiblePanel>
-    </Collapsible>
-  );
-}
-
-function ProjectPathText({
-  path,
-  className,
-}: {
-  readonly path: string;
-  readonly className?: string;
-}) {
-  const { name, parent } = splitOnboardingProjectPath(path);
-  return (
-    <span className={cn("flex min-w-0 items-baseline font-mono", className)}>
-      {parent.length > 0 ? <span className="truncate">{parent}</span> : null}
-      <span className="max-w-full shrink-0 truncate">{name}</span>
-    </span>
-  );
-}
-
-function ImportCandidateRow({
-  candidate,
-  label,
-  path,
-  nested = false,
-  checked,
-  onCheckedChange,
-}: {
-  readonly candidate: ImportCandidate;
-  readonly label?: string;
-  readonly path?: string;
-  readonly nested?: boolean;
-  readonly checked: boolean;
-  readonly onCheckedChange: (checked: boolean) => void;
-}) {
-  return (
-    <label
-      className={cn(
-        "flex cursor-pointer items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted/40 has-disabled:cursor-default",
-        nested && "pl-8",
-      )}
-    >
-      <Checkbox checked={checked} onCheckedChange={(value) => onCheckedChange(value === true)} />
-      <Tooltip>
-        <TooltipTrigger
-          render={<span className="flex min-w-0 flex-1 items-baseline gap-2 truncate" />}
-        >
-          {label !== undefined ? (
-            <span className="max-w-[60%] shrink-0 truncate text-sm font-medium">{label}</span>
-          ) : null}
-          {isArchivedT3CodeProject(candidate) ? (
-            <span className="shrink-0 text-2xs text-muted-foreground">
-              <T>Archived</T>
-            </span>
-          ) : null}
-          {path !== undefined ? (
-            <ProjectPathText
-              path={path}
-              className={label === undefined ? "text-xs" : "text-2xs text-muted-foreground"}
-            />
-          ) : null}
-        </TooltipTrigger>
-        <TooltipPopup variant="code">{candidate.path}</TooltipPopup>
-      </Tooltip>
-      <ImportRowMeta
-        sources={nested ? null : candidate.sources}
-        threadCount={candidate.threadCount}
-        lastActiveAt={candidate.lastActiveAt}
-      />
-    </label>
-  );
-}
-
-const IMPORT_SOURCE_NAMES: Record<AgentSessionSource, string> = {
+const IMPORT_SOURCE_NAMES: Record<OnboardingImportSource, string> = {
+  t3Code: "T3 Code",
   claudeAgent: "Claude Code",
   codex: "Codex",
   pi: "Pi",
 };
-function useImportSourcesLabel() {
-  return new Intl.ListFormat(useLocale(), { type: "conjunction" }).format(
-    AgentSessionSource.literals.map((source) => IMPORT_SOURCE_NAMES[source]),
-  );
-}
 
-function ImportRowMeta({
-  sources,
-  threadCount,
-  lastActiveAt,
-}: {
-  readonly sources: ReadonlyArray<AgentSessionSource> | null;
-  readonly threadCount: number;
-  readonly lastActiveAt: string | null;
-}) {
-  const gt = useGT();
-  const messages = useMessages();
-  const relative =
-    lastActiveAt === null ? null : formatRelativeTime(lastActiveAt, undefined, messages);
-  const age =
-    relative === null
-      ? ""
-      : relative.suffix === null
-        ? gt("now", { $context: "relative time" })
-        : relative.value;
-  return (
-    <span className="ml-auto grid shrink-0 grid-cols-[1rem_1rem_1rem_2.5rem_2.25rem] items-center gap-x-1 text-xs text-muted-foreground tabular-nums">
-      {AgentSessionSource.literals.map((source) => (
-        <span key={source} className="flex size-4 items-center justify-center">
-          {sources?.includes(source) ? (
-            <span role="img" aria-label={IMPORT_SOURCE_NAMES[source]}>
-              <ProviderInstanceIcon
-                driverKind={ProviderDriverKind.make(source)}
-                displayName={IMPORT_SOURCE_NAMES[source]}
-                iconClassName="size-3"
-              />
-            </span>
-          ) : null}
-        </span>
-      ))}
-      <span className="text-right">{threadCount}</span>
-      <span className="text-right whitespace-nowrap">{age}</span>
-    </span>
+function ImportSourceIcon({ source }: { readonly source: OnboardingImportSource }) {
+  return source === "t3Code" ? (
+    <T3CodeIcon className="size-5.5 rounded-sm dark:ring-1 dark:ring-white/15" />
+  ) : (
+    <ProviderInstanceIcon
+      driverKind={ProviderDriverKind.make(source)}
+      displayName={IMPORT_SOURCE_NAMES[source]}
+      iconClassName="size-5"
+    />
   );
 }
 
