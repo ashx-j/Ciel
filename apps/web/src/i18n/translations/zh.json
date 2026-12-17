@@ -5690,7 +5690,21 @@
   "1cdf16e5edb6bd99": "这台电脑",
   "8893cd596459e03f": "正在完成设置",
   "761c68c5ba05cd29": "请稍候。",
-  "bfce9883d7ef1bf7": "部分历史记录未能导入",
+  "5e0e380e1154b19b": "部分内容未能导入",
+  "3360b220b3d7e7aa": "{count, plural, other {导入 {count} 个项目}}",
+  "538f609b70627234": "{count, plural, other {{count} 个项目无法添加。}}",
+  "ed2f3077617c32f8": "部分会话历史无法导入。",
+  "c64fc463b21f32ef": [
+    "来自 T3 Code 和你的 ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 历史记录"
+  ],
+  "bc9d0f134e2b4593": "T3 Code 项目",
+  "9e0e71048f2e77ca": "已归档",
   "7f1520773b596b7a": "{count, plural, other {已导入 {count} 个会话}}",
   "b923ddc935ea2555": "无法完成设置",
   "152184c4aefef5d1": "无法保存你的设置，请重试。",
@@ -5727,7 +5741,6 @@
   "f3889aa139ecefa7": "安装 {agent}",
   "b79e42281b0acc9e": "{count, plural, other {已导入 {count} 个会话。}}",
   "686dd0744640be73": "{count, plural, other {{count} 个会话无法导入。}}",
-  "ce247a620407cec4": "{count, plural, other {已导入 {count} 个会话。部分会话历史无法导入。}}",
   "a0fd24f965eb070b": "无法导入会话历史。",
   "a506c135c2183ac3": "{count, plural, other {{count} 个文件夹}}",
   "efc48b9736a534bc": "刚刚",

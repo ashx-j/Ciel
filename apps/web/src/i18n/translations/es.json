@@ -5684,7 +5684,20 @@
   "1cdf16e5edb6bd99": "este equipo",
   "8893cd596459e03f": "Terminando la configuración",
   "761c68c5ba05cd29": "Un momento.",
-  "bfce9883d7ef1bf7": "Parte del historial no se importó",
+  "5e0e380e1154b19b": "No se importó todo",
+  "3360b220b3d7e7aa": "{count, plural, one {Importar {count} proyecto} other {Importar {count} proyectos}}",
+  "538f609b70627234": "{count, plural, one {No se pudo añadir {count} proyecto.} other {No se pudieron añadir {count} proyectos.}}",
+  "ed2f3077617c32f8": "No se pudo importar parte del historial de hilos.",
+  "c64fc463b21f32ef": [
+    "De T3 Code y de tu historial de ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "bc9d0f134e2b4593": "Proyectos de T3 Code",
+  "9e0e71048f2e77ca": "Archivado",
   "7f1520773b596b7a": "{count, plural, one {Se importó {count} hilo} other {Se importaron {count} hilos}}",
   "b923ddc935ea2555": "No se pudo terminar la configuración",
   "152184c4aefef5d1": "No se pudieron guardar tus ajustes. Vuelve a intentarlo.",
@@ -5721,7 +5734,6 @@
   "f3889aa139ecefa7": "Instalar {agent}",
   "b79e42281b0acc9e": "{count, plural, one {Se importó {count} hilo.} other {Se importaron {count} hilos.}}",
   "686dd0744640be73": "{count, plural, one {No se pudo importar {count} hilo.} other {No se pudieron importar {count} hilos.}}",
-  "ce247a620407cec4": "{count, plural, one {Se importó {count} hilo. Parte del historial de hilos no se pudo importar.} other {Se importaron {count} hilos. Parte del historial de hilos no se pudo importar.}}",
   "a0fd24f965eb070b": "No se pudo importar el historial de hilos.",
   "a506c135c2183ac3": "{count, plural, one {{count} carpeta} other {{count} carpetas}}",
   "efc48b9736a534bc": "ahora",

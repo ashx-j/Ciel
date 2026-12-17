@@ -432,6 +432,15 @@ const t3CodeDataMatcher = Effect.fn("devHome.t3CodeDataMatcher")(function* (
 });
 
 /**
+ * A check for many folders at once of whether each is T3 Code's data, by the rules of
+ * {@link t3CodeDataMatcher}. It shares 1 resolver, so folders with common parents resolve once.
+ */
+export const makeT3CodeDataCheck = Effect.fn("devHome.makeT3CodeDataCheck")(function* () {
+  const t3Homes = (yield* liveHomeDirectories()).filter((home) => home.product === "t3");
+  return yield* t3CodeDataMatcher(t3Homes, yield* makeRealPathResolver());
+});
+
+/**
  * The first path where a server would touch T3 Code's data: one of `paths` that is T3 Code's
  * data by {@link t3CodeDataMatcher}, or a SQLite file in one of `stateDirs` that is, or that is a
  * hard link to a T3 Code database file. `homes` defaults to {@link liveHomeDirectories}.

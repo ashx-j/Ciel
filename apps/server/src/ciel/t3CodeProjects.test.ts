@@ -2,7 +2,7 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { ProjectId, type AgentSessionProjectCandidate } from "@t3tools/contracts";
+import { PROJECT_TRACKED_FOLDERS_MAX, type AgentSessionProjectCandidate } from "@t3tools/contracts";
 import { AccountHomeDirectory } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -76,6 +76,10 @@ it.layer(NodeServices.layer)("t3CodeProjects", (it) => {
       const docs = yield* folder("code", "docs");
       const managed = yield* folder(".t3", "projects", "cloned");
       const scratch = yield* folder(".t3", "scratch");
+      // `link/../..` is the home on disk but T3 Code's userdata by the path's text.
+      yield* folder("userdata");
+      const fs = yield* FileSystem.FileSystem;
+      yield* fs.symlink(yield* folder("deep", "er"), path.join(home, ".t3", "projects", "link"));
       yield* writeProjects([
         {
           title: "App",
@@ -90,6 +94,10 @@ it.layer(NodeServices.layer)("t3CodeProjects", (it) => {
         },
         { title: "Cloned", root: managed, archived: true },
         { title: "No project", root: scratch },
+        {
+          title: "Sneaky",
+          root: path.join(home, ".t3", "projects", "link", "..", "..", "userdata"),
+        },
         { title: "Removed", root: docs, deleted: true },
         { title: "Missing", root: path.join(home, "missing") },
         { title: "Bad folders", root: docs, trackedFolders: "{not json" },
@@ -107,6 +115,26 @@ it.layer(NodeServices.layer)("t3CodeProjects", (it) => {
         { title: "Cloned", workspaceRoot: managed, archived: true, trackedFolders: [] },
         { title: "Bad folders", workspaceRoot: docs, archived: false, trackedFolders: [] },
       ]);
+    }),
+  );
+
+  it.effect("keeps no more folders than a Ciel project can hold", () =>
+    Effect.gen(function* () {
+      const { home, folder, writeProjects } = yield* makeHome;
+      const folders = yield* Effect.forEach(
+        Array.from({ length: PROJECT_TRACKED_FOLDERS_MAX + 2 }, (_, index) => `extra-${index}`),
+        (name) => folder(name),
+      );
+      yield* writeProjects([
+        {
+          title: "App",
+          root: yield* folder("app"),
+          trackedFolders: JSON.stringify(folders.map((path) => ({ path, name: "Extra" }))),
+        },
+      ]);
+
+      const [project] = yield* inHome(home)(readT3CodeProjects());
+      assert.strictEqual(project?.trackedFolders.length, PROJECT_TRACKED_FOLDERS_MAX);
     }),
   );
 
@@ -144,7 +172,7 @@ it.layer(NodeServices.layer)("t3CodeProjects", (it) => {
     }),
   );
 
-  it.effect("merges T3 Code's projects into the scan by real path", () =>
+  it.effect("merges T3 Code's projects into the scan by real path, at T3 Code's path", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -173,22 +201,12 @@ it.layer(NodeServices.layer)("t3CodeProjects", (it) => {
         withT3CodeProjects(
           { candidates: [scanned], scannedAt: "2026-12-17T00:00:00.000Z" },
           [t3("App", app), t3("Added", added), t3("Old fresh", fresh, true), t3("Fresh", fresh)],
-          [{ id: ProjectId.make("ciel-added"), workspaceRoot: added }],
+          [{ workspaceRoot: added }],
         ),
       );
 
       assert.deepStrictEqual(result.candidates, [
-        { ...scanned, title: "App", t3Code: { archived: false, trackedFolders: [] } },
-        {
-          path: added,
-          title: "Added",
-          projectId: ProjectId.make("ciel-added"),
-          sources: [],
-          threadCount: 0,
-          lastActiveAt: null,
-          alreadyImported: true,
-          t3Code: { archived: false, trackedFolders: [] },
-        },
+        { ...scanned, path: app, title: "App", t3Code: { archived: false, trackedFolders: [] } },
         {
           path: fresh,
           title: "Fresh",

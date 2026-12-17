@@ -5685,7 +5685,21 @@
   "1cdf16e5edb6bd99": "dieser Computer",
   "8893cd596459e03f": "Einrichtung wird abgeschlossen",
   "761c68c5ba05cd29": "Einen Moment.",
-  "bfce9883d7ef1bf7": "Ein Teil des Verlaufs wurde nicht importiert",
+  "5e0e380e1154b19b": "Nicht alles wurde importiert",
+  "3360b220b3d7e7aa": "{count, plural, one {{count} Projekt importieren} other {{count} Projekte importieren}}",
+  "538f609b70627234": "{count, plural, one {{count} Projekt konnte nicht hinzugefügt werden.} other {{count} Projekte konnten nicht hinzugefügt werden.}}",
+  "ed2f3077617c32f8": "Ein Teil des Thread-Verlaufs konnte nicht importiert werden.",
+  "c64fc463b21f32ef": [
+    "Aus T3 Code und deinem ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "-Verlauf"
+  ],
+  "bc9d0f134e2b4593": "T3-Code-Projekte",
+  "9e0e71048f2e77ca": "Archiviert",
   "7f1520773b596b7a": "{count, plural, one {{count} Thread importiert} other {{count} Threads importiert}}",
   "b923ddc935ea2555": "Einrichtung konnte nicht abgeschlossen werden",
   "152184c4aefef5d1": "Deine Einstellungen konnten nicht gespeichert werden. Versuche es erneut.",
@@ -5722,7 +5736,6 @@
   "f3889aa139ecefa7": "{agent} installieren",
   "b79e42281b0acc9e": "{count, plural, one {{count} Thread importiert.} other {{count} Threads importiert.}}",
   "686dd0744640be73": "{count, plural, one {{count} Thread konnte nicht importiert werden.} other {{count} Threads konnten nicht importiert werden.}}",
-  "ce247a620407cec4": "{count, plural, one {{count} Thread importiert. Ein Teil des Thread-Verlaufs konnte nicht importiert werden.} other {{count} Threads importiert. Ein Teil des Thread-Verlaufs konnte nicht importiert werden.}}",
   "a0fd24f965eb070b": "Thread-Verlauf konnte nicht importiert werden.",
   "a506c135c2183ac3": "{count, plural, one {{count} Ordner} other {{count} Ordner}}",
   "efc48b9736a534bc": "jetzt",

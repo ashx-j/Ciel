@@ -5685,7 +5685,21 @@
   "1cdf16e5edb6bd99": "den här datorn",
   "8893cd596459e03f": "Slutför konfigurationen",
   "761c68c5ba05cd29": "Ett ögonblick.",
-  "bfce9883d7ef1bf7": "En del historik importerades inte",
+  "5e0e380e1154b19b": "Allt importerades inte",
+  "3360b220b3d7e7aa": "{count, plural, one {Importera {count} projekt} other {Importera {count} projekt}}",
+  "538f609b70627234": "{count, plural, one {{count} projekt kunde inte läggas till.} other {{count} projekt kunde inte läggas till.}}",
+  "ed2f3077617c32f8": "En del av trådhistoriken kunde inte importeras.",
+  "c64fc463b21f32ef": [
+    "Från T3 Code och din ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    "-historik"
+  ],
+  "bc9d0f134e2b4593": "T3 Code-projekt",
+  "9e0e71048f2e77ca": "Arkiverat",
   "7f1520773b596b7a": "{count, plural, one {Importerade {count} tråd} other {Importerade {count} trådar}}",
   "b923ddc935ea2555": "Kunde inte slutföra konfigurationen",
   "152184c4aefef5d1": "Dina inställningar kunde inte sparas. Försök igen.",
@@ -5722,7 +5736,6 @@
   "f3889aa139ecefa7": "Installera {agent}",
   "b79e42281b0acc9e": "{count, plural, one {Importerade {count} tråd.} other {Importerade {count} trådar.}}",
   "686dd0744640be73": "{count, plural, one {{count} tråd kunde inte importeras.} other {{count} trådar kunde inte importeras.}}",
-  "ce247a620407cec4": "{count, plural, one {Importerade {count} tråd. En del trådhistorik kunde inte importeras.} other {Importerade {count} trådar. En del trådhistorik kunde inte importeras.}}",
   "a0fd24f965eb070b": "Kunde inte importera trådhistorik.",
   "a506c135c2183ac3": "{count, plural, one {{count} mapp} other {{count} mappar}}",
   "efc48b9736a534bc": "nu",

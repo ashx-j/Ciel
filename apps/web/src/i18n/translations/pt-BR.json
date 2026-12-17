@@ -5684,7 +5684,20 @@
   "1cdf16e5edb6bd99": "este computador",
   "8893cd596459e03f": "Concluindo a configuração",
   "761c68c5ba05cd29": "Um momento.",
-  "bfce9883d7ef1bf7": "Parte do histórico não foi importada",
+  "5e0e380e1154b19b": "Nem tudo foi importado",
+  "3360b220b3d7e7aa": "{count, plural, one {Importar {count} projeto} other {Importar {count} projetos}}",
+  "538f609b70627234": "{count, plural, one {Não foi possível adicionar {count} projeto.} other {Não foi possível adicionar {count} projetos.}}",
+  "ed2f3077617c32f8": "Não foi possível importar parte do histórico de threads.",
+  "c64fc463b21f32ef": [
+    "Do T3 Code e do seu histórico do ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    }
+  ],
+  "bc9d0f134e2b4593": "Projetos do T3 Code",
+  "9e0e71048f2e77ca": "Arquivado",
   "7f1520773b596b7a": "{count, plural, one {{count} thread importada} other {{count} threads importadas}}",
   "b923ddc935ea2555": "Não foi possível concluir a configuração",
   "152184c4aefef5d1": "Não foi possível salvar suas configurações. Tente novamente.",
@@ -5721,7 +5734,6 @@
   "f3889aa139ecefa7": "Instalar {agent}",
   "b79e42281b0acc9e": "{count, plural, one {{count} thread importada.} other {{count} threads importadas.}}",
   "686dd0744640be73": "{count, plural, one {Não foi possível importar {count} thread.} other {Não foi possível importar {count} threads.}}",
-  "ce247a620407cec4": "{count, plural, one {{count} thread importada. Parte do histórico não pôde ser importada.} other {{count} threads importadas. Parte do histórico não pôde ser importada.}}",
   "a0fd24f965eb070b": "Não foi possível importar o histórico de threads.",
   "a506c135c2183ac3": "{count, plural, one {{count} pasta} other {{count} pastas}}",
   "efc48b9736a534bc": "agora",

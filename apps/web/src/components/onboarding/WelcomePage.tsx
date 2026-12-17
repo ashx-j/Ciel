@@ -210,7 +210,7 @@ export function WelcomePage({
         if (importWarning) {
           toastManager.add({
             type: "warning",
-            title: gt("Some history was not imported"),
+            title: gt("Not everything was imported"),
             description: importWarning,
             timeout: 0,
           });
@@ -876,7 +876,9 @@ function ProjectsSection({
             <Checkbox
               checked={canWrite && selected.length > 0}
               indeterminate={canWrite && partial}
-              disabled={isImporting || !canWrite}
+              disabled={
+                isImporting || !canWrite || (defaultKeys.length === 0 && selected.length === 0)
+              }
               onCheckedChange={(checked) =>
                 setSelectedKeys(new Set(checked ? defaultKeys : []), { optedOut: !checked })
               }
@@ -1490,6 +1492,7 @@ function useProjectImport({
         : 0;
     let skippedThreadCount = 0;
     let failedProjectCount = 0;
+    let failedHistoryCount = 0;
     const refreshEnvironments = new Set<EnvironmentId>();
     // Resolves false when the run stopped early: a newer run, an unmount, or lost access.
     const importEach = async () => {
@@ -1570,6 +1573,7 @@ function useProjectImport({
             importedProjects.set(candidate.key, scopeProjectRef(environmentId, projectId));
           }
         } else if (!isAtomCommandInterrupted(threadImportResult)) {
+          failedHistoryCount += 1;
           projectAttempts.delete(candidate.key);
           refreshEnvironments.add(environmentId);
         }
@@ -1594,30 +1598,25 @@ function useProjectImport({
               { count: failedProjectCount },
             )
           : "";
-      if (importedThreadCount > 0 && skippedThreadCount > 0) {
-        importWarningRef.current = `${gt(
-          "{count, plural, one {Imported {count} thread.} other {Imported {count} threads.}}",
-          { count: importedThreadCount },
-        )} ${gt(
-          "{count, plural, one {{count} thread could not be imported.} other {{count} threads could not be imported.}}",
-          { count: skippedThreadCount },
-        )}`;
-      } else if (skippedThreadCount > 0) {
-        importWarningRef.current = gt(
-          "{count, plural, one {{count} thread could not be imported.} other {{count} threads could not be imported.}}",
-          { count: skippedThreadCount },
-        );
-      } else if (importedThreadCount > 0) {
-        importWarningRef.current = gt(
-          "{count, plural, one {Imported {count} thread. Some thread history could not be imported.} other {Imported {count} threads. Some thread history could not be imported.}}",
-          { count: importedThreadCount },
-        );
-      } else {
-        importWarningRef.current = projectWarning ? "" : gt("Could not import thread history.");
-      }
-      importWarningRef.current = [projectWarning, importWarningRef.current]
-        .filter(Boolean)
-        .join(" ");
+      const importedThreads = gt(
+        "{count, plural, one {Imported {count} thread.} other {Imported {count} threads.}}",
+        { count: importedThreadCount },
+      );
+      const skippedThreads = gt(
+        "{count, plural, one {{count} thread could not be imported.} other {{count} threads could not be imported.}}",
+        { count: skippedThreadCount },
+      );
+      const historyWarning =
+        skippedThreadCount > 0
+          ? importedThreadCount > 0
+            ? `${importedThreads} ${skippedThreads}`
+            : skippedThreads
+          : failedHistoryCount > 0 || !projectWarning
+            ? importedThreadCount > 0
+              ? `${importedThreads} ${gt("Some thread history could not be imported.")}`
+              : gt("Could not import thread history.")
+            : "";
+      importWarningRef.current = [projectWarning, historyWarning].filter(Boolean).join(" ");
     }
     finishAfterImport();
   };

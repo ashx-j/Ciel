@@ -5688,7 +5688,21 @@
   "1cdf16e5edb6bd99": "this computer",
   "8893cd596459e03f": "Finishing setup",
   "761c68c5ba05cd29": "One moment.",
-  "bfce9883d7ef1bf7": "Some history was not imported",
+  "5e0e380e1154b19b": "Not everything was imported",
+  "3360b220b3d7e7aa": "{count, plural, one {Import {count} project} other {Import {count} projects}}",
+  "538f609b70627234": "{count, plural, one {{count} project could not be added.} other {{count} projects could not be added.}}",
+  "ed2f3077617c32f8": "Some thread history could not be imported.",
+  "c64fc463b21f32ef": [
+    "From T3 Code and your ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " history"
+  ],
+  "bc9d0f134e2b4593": "T3 Code projects",
+  "9e0e71048f2e77ca": "Archived",
   "7f1520773b596b7a": "{count, plural, one {Imported {count} thread} other {Imported {count} threads}}",
   "b923ddc935ea2555": "Could not finish setup",
   "152184c4aefef5d1": "Your settings could not be saved. Try again.",
@@ -5725,7 +5739,6 @@
   "f3889aa139ecefa7": "Install {agent}",
   "b79e42281b0acc9e": "{count, plural, one {Imported {count} thread.} other {Imported {count} threads.}}",
   "686dd0744640be73": "{count, plural, one {{count} thread could not be imported.} other {{count} threads could not be imported.}}",
-  "ce247a620407cec4": "{count, plural, one {Imported {count} thread. Some thread history could not be imported.} other {Imported {count} threads. Some thread history could not be imported.}}",
   "a0fd24f965eb070b": "Could not import thread history.",
   "a506c135c2183ac3": "{count, plural, one {{count} folder} other {{count} folders}}",
   "efc48b9736a534bc": "now",

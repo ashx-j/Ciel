@@ -13,6 +13,7 @@ import {
   type AuthSessionState,
   type ServerProvider,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
@@ -401,6 +402,33 @@ it("adds T3 Code's projects with their folders and imports no history for them",
   });
   expect(state.importThreads).not.toHaveBeenCalled();
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+});
+
+it("says a project could not be added without blaming the history that imported", async () => {
+  using _now = setup();
+  appAtomRegistry.set(candidatesAtom(), [
+    candidate("/projects/first"),
+    candidate("/projects/t3-only", {
+      sources: [],
+      threadCount: 0,
+      t3Code: { archived: false, trackedFolders: [] },
+    }),
+  ]);
+  state.createProject
+    .mockImplementationOnce(async (input: CreateProjectInput) => recordProject(input))
+    .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("folder is gone"))));
+  await using _screen = await mountWelcomeOnProjects();
+  using toastAdd = vi.spyOn(toastManager, "add");
+
+  await click("Import 2 projects and start");
+  await vi.waitFor(() =>
+    expect(toastAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: "Not everything was imported",
+        description: "1 project could not be added.",
+      }),
+    ),
+  );
 });
 
 it("completes accepted imports when permission is revoked after the final server write", async () => {

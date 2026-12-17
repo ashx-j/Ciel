@@ -5667,7 +5667,21 @@
   "1cdf16e5edb6bd99": "이 컴퓨터",
   "8893cd596459e03f": "설정 마무리 중",
   "761c68c5ba05cd29": "잠시만 기다려 주세요.",
-  "bfce9883d7ef1bf7": "일부 기록을 가져오지 못했습니다",
+  "5e0e380e1154b19b": "일부를 가져오지 못했습니다",
+  "3360b220b3d7e7aa": "{count, plural, other {프로젝트 {count}개 가져오기}}",
+  "538f609b70627234": "{count, plural, other {프로젝트 {count}개를 추가할 수 없습니다.}}",
+  "ed2f3077617c32f8": "스레드 기록 일부를 가져올 수 없습니다.",
+  "c64fc463b21f32ef": [
+    "T3 Code와 ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " 기록에서"
+  ],
+  "bc9d0f134e2b4593": "T3 Code 프로젝트",
+  "9e0e71048f2e77ca": "보관됨",
   "7f1520773b596b7a": "{count, plural, other {스레드 {count}개 가져옴}}",
   "b923ddc935ea2555": "설정을 완료할 수 없습니다",
   "152184c4aefef5d1": "설정을 저장할 수 없습니다. 다시 시도하세요.",
@@ -5704,7 +5718,6 @@
   "f3889aa139ecefa7": "{agent} 설치",
   "b79e42281b0acc9e": "{count, plural, other {스레드 {count}개를 가져왔습니다.}}",
   "686dd0744640be73": "{count, plural, other {스레드 {count}개를 가져올 수 없습니다.}}",
-  "ce247a620407cec4": "{count, plural, other {스레드 {count}개를 가져왔습니다. 일부 스레드 기록은 가져올 수 없었습니다.}}",
   "a0fd24f965eb070b": "스레드 기록을 가져올 수 없습니다.",
   "a506c135c2183ac3": "{count, plural, other {폴더 {count}개}}",
   "efc48b9736a534bc": "지금",

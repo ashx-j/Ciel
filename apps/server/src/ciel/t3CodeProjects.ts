@@ -1,6 +1,7 @@
 import * as NodeSqlite from "node:sqlite";
 
 import {
+  PROJECT_TRACKED_FOLDERS_MAX,
   ProjectTrackedFolder,
   type AgentSessionProjectCandidate,
   type AgentSessionScanResult,
@@ -9,7 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { T3_CODE_HOME_DIRECTORY } from "@t3tools/shared/cielIdentity";
-import { findT3CodeData } from "@t3tools/shared/devHome";
+import { makeT3CodeDataCheck } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import * as Duration from "effect/Duration";
@@ -117,13 +118,16 @@ export const readT3CodeProjects = Effect.fn("t3CodeProjects.read")(function* () 
     ),
   );
 
+  const isT3CodeData = yield* makeT3CodeDataCheck();
+  // Checks the path Ciel will store, so `..` after a symlink cannot lead the check elsewhere.
   const usableFolder = Effect.fn("t3CodeProjects.usableFolder")(function* (stored: string) {
-    const folder = expandHomePath(stored.trim(), homeDir);
-    if (!path.isAbsolute(folder)) return null;
+    const expanded = expandHomePath(stored.trim(), homeDir);
+    if (!path.isAbsolute(expanded)) return null;
+    const folder = path.resolve(expanded);
     const info = yield* fileSystem.stat(folder).pipe(Effect.option);
     if (info._tag === "None" || info.value.type !== "Directory") return null;
-    if ((yield* findT3CodeData({ paths: [folder], stateDirs: [] })) !== undefined) return null;
-    return path.resolve(folder);
+    if ((yield* isT3CodeData(folder)) !== undefined) return null;
+    return folder;
   });
 
   const projects: Array<T3CodeProject> = [];
@@ -136,6 +140,7 @@ export const readT3CodeProjects = Effect.fn("t3CodeProjects.read")(function* () 
     const seen = new Set([normalizeProjectPathForComparison(workspaceRoot)]);
     const trackedFolders: Array<{ path: string; name: string }> = [];
     for (const entry of parseTrackedFolders(tracked_folders_json)) {
+      if (trackedFolders.length === PROJECT_TRACKED_FOLDERS_MAX) break;
       const folder = decodeTrackedFolder(entry);
       if (folder._tag === "None" || folder.value.discovered === true) continue;
       const folderPath = yield* usableFolder(folder.value.path);
@@ -154,15 +159,14 @@ export const readT3CodeProjects = Effect.fn("t3CodeProjects.read")(function* () 
 });
 
 /**
- * Adds T3 Code's projects to a scan. A folder the scan found already gets T3 Code's title and
- * folders; a folder that is already a Ciel project keeps Ciel's id and path. Folders match by
- * real path, so a symlink and its target are one project. When T3 Code has a folder twice, the
- * project that is not archived wins.
+ * Adds T3 Code's projects to a scan, matched by real path. A new project takes T3 Code's path, the
+ * one its folders were checked against; an existing Ciel project keeps its own, and is left out
+ * when it has no agent history to import. Of 2 T3 Code projects on 1 folder, the active one wins.
  */
 export const withT3CodeProjects = Effect.fn("t3CodeProjects.merge")(function* (
   scan: AgentSessionScanResult,
   projects: ReadonlyArray<T3CodeProject>,
-  cielProjects: ReadonlyArray<Pick<OrchestrationProjectShell, "id" | "workspaceRoot">>,
+  cielProjects: ReadonlyArray<Pick<OrchestrationProjectShell, "workspaceRoot">>,
 ) {
   if (projects.length === 0) return scan;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -194,25 +198,25 @@ export const withT3CodeProjects = Effect.fn("t3CodeProjects.merge")(function* (
     byFolder.delete(key);
     candidates.push({
       ...candidate,
+      ...(candidate.alreadyImported ? {} : { path: project.workspaceRoot }),
       title: project.title,
       t3Code: { archived: project.archived, trackedFolders: project.trackedFolders },
     });
   }
 
-  const cielByFolder = new Map<string, (typeof cielProjects)[number]>();
+  const cielFolders = new Set<string>();
   for (const project of cielProjects) {
-    cielByFolder.set(yield* identity(project.workspaceRoot), project);
+    cielFolders.add(yield* identity(project.workspaceRoot));
   }
   for (const [key, project] of byFolder) {
-    const cielProject = cielByFolder.get(key);
+    if (cielFolders.has(key)) continue;
     candidates.push({
-      path: cielProject?.workspaceRoot ?? project.workspaceRoot,
+      path: project.workspaceRoot,
       title: project.title,
-      ...(cielProject === undefined ? {} : { projectId: cielProject.id }),
       sources: [],
       threadCount: 0,
       lastActiveAt: null,
-      alreadyImported: cielProject !== undefined,
+      alreadyImported: false,
       t3Code: { archived: project.archived, trackedFolders: project.trackedFolders },
     });
   }
