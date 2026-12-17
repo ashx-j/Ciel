@@ -127,6 +127,8 @@ import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import {
   claudeCompactionCutPoint,
   claudePreparedCompactionTail,
+  CLAUDE_COMPACTION_TITLE,
+  isUnusedClaudeCompaction,
 } from "./claudePreparedCompaction.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
@@ -3412,6 +3414,51 @@ const compactionQuerySession = (
 });
 
 describe("ClaudeAdapterV2 background compaction", () => {
+  it("discards a failed copy for Claude's own task notification, never for an unmatched prompt", () => {
+    const notification =
+      "<task-notification>\n<task-id>bg</task-id>\n<status>stopped</status>\n</task-notification>";
+    const enqueue = (content: string) => ({
+      type: "queue-operation",
+      operation: "enqueue",
+      content,
+    });
+    const system = {
+      type: "user",
+      uuid: "n1",
+      parentUuid: "c1",
+      isSidechain: false,
+      origin: { kind: "task-notification" },
+      promptSource: "system",
+      queueTranscriptOnly: true,
+      message: { role: "user", content: notification },
+    };
+    const copy = (...rows: ReadonlyArray<object>) =>
+      [
+        { type: "custom-title", customTitle: CLAUDE_COMPACTION_TITLE },
+        { type: "user", uuid: "c1", parentUuid: null, forkedFrom: { messageUuid: "s1" } },
+        ...rows,
+      ]
+        .map((row) => JSON.stringify(row))
+        .join("\n");
+    const notified = copy(enqueue(notification), enqueue("/compact"), system);
+    assert.isTrue(isUnusedClaudeCompaction(notified, "s1"));
+    // Applying the copy still refuses it; only cleanup accepts the notification.
+    assert.isFalse(isUnusedClaudeCompaction(notified));
+    const prompt = `${notification}\nWhat causes this message?`;
+    assert.isFalse(isUnusedClaudeCompaction(copy(enqueue(prompt), enqueue("/compact")), "s1"));
+    assert.isFalse(
+      isUnusedClaudeCompaction(
+        copy(enqueue(notification), enqueue("/compact"), system, enqueue(notification)),
+        "s1",
+      ),
+    );
+    // A notification copied from the source does not account for a new enqueue in the copy.
+    const inherited = { ...system, uuid: "n0", forkedFrom: { messageUuid: "s0" } };
+    assert.isFalse(
+      isUnusedClaudeCompaction(copy(inherited, enqueue(notification), enqueue("/compact")), "s1"),
+    );
+  });
+
   it("cuts only where every tool call has its result, and copies only a tail that answers its own calls", () => {
     const sessionId = "44444444-4444-4444-8444-444444444444";
     const copySessionId = "55555555-5555-4555-8555-555555555555";
@@ -4255,6 +4302,210 @@ describe("ClaudeAdapterV2 background compaction", () => {
       assert.isNotNull(prepared);
       assert.equal(prepared.afterTokenCount, 8_000);
       assert.equal(prepared.tokensAtCut, 50_000);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("removes a failed copy that only answered an inherited task notification", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const attachmentsDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-claude-bg-cmp-notified-attachments-",
+      });
+      const configDir = yield* fileSystem.makeTempDirectoryScoped({
+        prefix: "t3-claude-bg-cmp-notified-",
+      });
+      const sourceSessionId = "44444444-4444-4444-8444-444444444444";
+      const projectDir = NodePath.join(configDir, "projects", "-workspace");
+      yield* fileSystem.makeDirectory(projectDir, { recursive: true });
+      const sourcePath = NodePath.join(projectDir, `${sourceSessionId}.jsonl`);
+      const uuid = (index: number) => `dddddddd-0000-4000-8000-${String(index).padStart(12, "0")}`;
+      const entry = (index: number, type: "user" | "assistant", content: unknown) =>
+        JSON.stringify({
+          type,
+          uuid: uuid(index),
+          parentUuid: index === 1 ? null : uuid(index - 1),
+          sessionId: sourceSessionId,
+          cwd: "/workspace",
+          isSidechain: false,
+          timestamp: "2026-12-10T00:00:00.000Z",
+          message:
+            type === "user"
+              ? { role: "user", content }
+              : { role: "assistant", content, stop_reason: "end_turn" },
+        });
+      const transcript = [
+        entry(1, "user", [{ type: "text", text: "Summarize the repository" }]),
+        entry(2, "assistant", [{ type: "text", text: "It is a small CLI." }]),
+      ];
+      yield* fileSystem.writeFileString(sourcePath, `${transcript[0]}\n`);
+      const realRunner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner.pipe(
+        Effect.provide(
+          ClaudeAdapterV2.layerQueryRunner.pipe(
+            Layer.provide(PortScanner.layerTest),
+            Layer.provide(
+              Layer.succeed(ProviderEventLoggers.ProviderEventLoggers, {
+                native: undefined,
+                canonical: undefined,
+              }),
+            ),
+          ),
+        ),
+      );
+      const frame = (value: unknown) => value as SDKMessage;
+      const result = (index: number, sessionId: string) =>
+        frame({
+          type: "result",
+          subtype: "success",
+          duration_ms: 10,
+          duration_api_ms: 10,
+          is_error: false,
+          num_turns: 1,
+          result: "",
+          stop_reason: "end_turn",
+          total_cost_usd: 0,
+          usage: {
+            input_tokens: 1,
+            output_tokens: 1,
+            cache_creation_input_tokens: 0,
+            cache_read_input_tokens: 0,
+          },
+          modelUsage: {},
+          permission_denials: [],
+          uuid: uuid(index),
+          session_id: sessionId,
+          terminal_reason: "completed",
+        });
+      const notification =
+        "<task-notification>\n<task-id>bg-build</task-id>\n<status>stopped</status>\n" +
+        "<summary>Background shell command didn't finish before the previous session ended</summary>\n" +
+        "</task-notification>";
+      let copyPath: string | undefined;
+      const liveMessages = yield* Queue.unbounded<SDKMessage>();
+      const adapter = yield* ClaudeAdapterV2.makeClaudeAdapterV2({
+        instanceId: ClaudeAdapterV2.CLAUDE_DEFAULT_INSTANCE_ID,
+        settings: { ...DEFAULT_CLAUDE_SETTINGS, autoCompactWindow: "120000" },
+        environment: { CLAUDE_CONFIG_DIR: configDir },
+        attachmentsDir,
+        fileSystem,
+        path: yield* Path.Path,
+        random: yield* SecureRandom.SecureRandom,
+        idAllocator: yield* IdAllocator.IdAllocatorV2,
+        queryRunner: {
+          allocateSessionId: Effect.succeed(sourceSessionId),
+          open: (input) =>
+            Effect.gen(function* () {
+              const copyId = input.options.resume;
+              if (copyId === undefined) {
+                return compactionQuerySession(Stream.fromQueue(liveMessages));
+              }
+              copyPath = NodePath.join(projectDir, `${copyId}.jsonl`);
+              const copied = (yield* fileSystem.readFileString(copyPath)).trimEnd().split("\n");
+              const head = JSON.parse(copied.findLast((line) => line.includes('"uuid"'))!).uuid;
+              // Recorded from Claude Code 2.1.321: an inherited job's notification is queued and
+              // written as a system-origin user entry before /compact, which then never compacts.
+              const written = [
+                {
+                  type: "queue-operation",
+                  operation: "enqueue",
+                  sessionId: copyId,
+                  content: notification,
+                },
+                { type: "queue-operation", operation: "dequeue", sessionId: copyId },
+                {
+                  type: "queue-operation",
+                  operation: "enqueue",
+                  sessionId: copyId,
+                  content: "/compact",
+                },
+                {
+                  type: "user",
+                  uuid: uuid(50),
+                  parentUuid: head,
+                  isSidechain: false,
+                  sessionId: copyId,
+                  origin: { kind: "task-notification" },
+                  promptSource: "system",
+                  queueSkipAttachments: true,
+                  queueTranscriptOnly: true,
+                  message: { role: "user", content: notification },
+                },
+                { type: "queue-operation", operation: "dequeue", sessionId: copyId },
+              ];
+              yield* fileSystem.writeFileString(
+                copyPath,
+                `${[...copied, ...written.map((row) => JSON.stringify(row))].join("\n")}\n`,
+              );
+              return compactionQuerySession(
+                Stream.make(
+                  frame({
+                    type: "system",
+                    subtype: "task_notification",
+                    task_id: "bg-build",
+                    tool_use_id: "tool-1",
+                    status: "stopped",
+                    output_file: "",
+                    summary: "",
+                    uuid: uuid(98),
+                    session_id: copyId,
+                  }),
+                  result(100, copyId),
+                  result(101, copyId),
+                ),
+              );
+            }).pipe(Effect.orDie),
+          forkSession: realRunner.forkSession,
+          subagentLaunchToolUseId: () => Effect.succeed(null),
+          subagentModel: () => Effect.succeed(null),
+          assertComplete: Effect.void,
+        },
+      });
+      const threadId = ThreadId.make("thread-claude-bg-compaction-notified");
+      const runtime = yield* adapter.openSession({
+        threadId,
+        providerSessionId: ProviderSessionId.make("provider-session-claude-bg-compaction-notified"),
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+        backgroundCompaction: Effect.succeed(true),
+      });
+      const providerThread = yield* runtime.ensureThread({
+        threadId,
+        modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+        runtimePolicy: CLAUDE_TEST_RUNTIME_POLICY,
+      });
+      yield* runtime.startTurn(
+        makeClaudeTestTurnInput({
+          threadId,
+          providerThread,
+          now: yield* DateTime.now,
+          attemptId: RunAttemptId.make("attempt-claude-bg-compaction-notified"),
+          text: "Summarize the repository",
+          attachments: [],
+          runtimePolicy: { ...CLAUDE_TEST_RUNTIME_POLICY, cwd: configDir },
+        }),
+      );
+      const terminal = yield* runtime.events.pipe(
+        Stream.filter((event) => event.type === "turn.terminal"),
+        Stream.runHead,
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      yield* Queue.offer(liveMessages, result(99, sourceSessionId));
+      yield* Fiber.join(terminal);
+      yield* fileSystem.writeFileString(sourcePath, `${transcript.join("\n")}\n`);
+
+      const exit = yield* Effect.exit(
+        Effect.scoped(
+          runtime.prepareCompaction!({
+            providerThread,
+            modelSelection: CLAUDE_TEST_MODEL_SELECTION,
+          }),
+        ),
+      );
+      assert.isTrue(Exit.isFailure(exit));
+      assert.include(String(exit), "did not report the copy's size");
+      assert.isDefined(copyPath);
+      assert.isTrue(yield* fileSystem.exists(sourcePath));
+      // The copy holds only inherited history and Claude's own notification; nothing else owns it.
+      assert.isFalse(yield* fileSystem.exists(copyPath!));
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 });
