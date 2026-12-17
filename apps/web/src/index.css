@@ -922,6 +922,18 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   & [data-chat-backdrop-surface="veil"] {
     background-color: color-mix(in srgb, var(--background) var(--chat-backdrop-dim), transparent);
   }
+
+  /* The image fills the window, but #root keeps a resize strip free at the right edge on
+     Windows, so the veil continues over that strip. */
+  &::after {
+    content: "";
+    position: fixed;
+    inset-block: 0;
+    right: 0;
+    width: var(--desktop-window-right-resize-inset);
+    pointer-events: none;
+    background-color: color-mix(in srgb, var(--background) var(--chat-backdrop-dim), transparent);
+  }
 }
 
 /* The thread's top bar shows the image unblurred. Only the breadcrumb text gets a light blur
