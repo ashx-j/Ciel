@@ -1,10 +1,6 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import {
-  isAtomCommandInterrupted,
-  squashAtomCommandFailure,
-} from "@t3tools/client-runtime/state/runtime";
+import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { KeyRoundIcon } from "lucide-react";
 import { useId, useState } from "react";
 import { create } from "zustand";
@@ -25,12 +21,17 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { maskKey, pastedKeyReference, type PastedKey } from "./pastedKey";
 
+/** Null when the user dismissed the dialog. */
+export type PastedKeyResult =
+  | { readonly kind: "as-is" }
+  | { readonly kind: "saved"; readonly reference: string }
+  | null;
+
 interface PastedKeyRequest {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly pastedKey: PastedKey;
-  /** Gets the text to paste, or null when the user dismissed the dialog. */
-  readonly onResolve: (text: string | null) => void;
+  readonly onResolve: (result: PastedKeyResult) => void;
 }
 
 const useRequest = create<{ request: PastedKeyRequest | null }>(() => ({ request: null }));
@@ -46,12 +47,11 @@ export function PastedKeyDialogHost() {
 
 function PastedKeyDialog(props: PastedKeyRequest) {
   const { pastedKey } = props;
-  const onResolve = (text: string | null) => {
+  const onResolve = (result: PastedKeyResult) => {
     useRequest.setState({ request: null });
-    props.onResolve(text);
+    props.onResolve(result);
   };
   const gt = useGT();
-  const m = useMessages();
   const formId = useId();
   const nameId = useId();
   const errorId = useId();
@@ -76,15 +76,11 @@ function PastedKeyDialog(props: PastedKeyRequest) {
     });
     setSaving(false);
     if (result._tag === "Success") {
-      onResolve(pastedKeyReference(trimmedName, result.value.file));
+      onResolve({ kind: "saved", reference: pastedKeyReference(trimmedName, result.value.file) });
       return;
     }
-    if (!isAtomCommandInterrupted(result)) {
-      setError(
-        thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-          gt("Could not save the key. Try again."),
-      );
-    }
+    // Never the failure's own message: a decode error can quote the key.
+    if (!isAtomCommandInterrupted(result)) setError(gt("Could not save the key. Try again."));
   };
 
   return (
@@ -145,7 +141,7 @@ function PastedKeyDialog(props: PastedKeyRequest) {
           </form>
         </DialogPanel>
         <DialogFooter variant="bare">
-          <Button variant="outline" disabled={saving} onClick={() => onResolve(pastedKey.value)}>
+          <Button variant="outline" disabled={saving} onClick={() => onResolve({ kind: "as-is" })}>
             <T>Paste as is</T>
           </Button>
           <Button type="submit" form={formId} disabled={saving || trimmedName === ""}>

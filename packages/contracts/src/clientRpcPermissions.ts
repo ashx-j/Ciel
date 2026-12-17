@@ -96,6 +96,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Agents read the report, so a guest or read-only client must not write it.
   [WS_METHODS.pluginsReportWebFailure]: AuthSettingsWriteScope,
   [WS_METHODS.scheduledTasksRunNow]: AuthOrchestrationOperateScope,
+  [WS_METHODS.secretsSavePasted]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRotateWebhookToken]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: AuthOrchestrationOperateScope,
   // An answer, a resume and a cancel each decide what a run's agents do next.

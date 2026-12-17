@@ -309,7 +309,7 @@ import { PLUGIN_CONTEXT_KIND } from "../../plugins/pluginRegistry";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
-import { openPastedKeyDialog } from "./PastedKeyDialog";
+import { openPastedKeyDialog, type PastedKeyResult } from "./PastedKeyDialog";
 import { detectPastedKey } from "./pastedKey";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
@@ -3086,6 +3086,58 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const addComposerFoldersStable = useStableCallback(addComposerFolders);
 
+  // Reads the composer as it is when the dialog closes, not as it was at the paste.
+  const finishPastedKey = useStableCallback(
+    (
+      result: PastedKeyResult,
+      paste: {
+        readonly text: string;
+        readonly selection: { readonly start: number; readonly end: number };
+        readonly prompt: string;
+        readonly targetKey: string;
+      },
+    ) => {
+      // A question that opened behind the dialog, or another draft, must not receive the key.
+      if (
+        result === null ||
+        pendingUserInputs.length > 0 ||
+        attachmentTargetKey !== paste.targetKey
+      ) {
+        focusComposer();
+        return;
+      }
+      const text = result.kind === "as-is" ? paste.text : result.reference;
+      const inserted =
+        promptRef.current === paste.prompt
+          ? applyPromptReplacement(paste.selection.start, paste.selection.end, text)
+          : insertComposerText(text, "cursor");
+      if (!inserted) focusComposer();
+    },
+  );
+  const openPastedKeyDialogFor = (
+    text: string,
+    selection: { readonly start: number; readonly end: number },
+  ): boolean => {
+    const pastedKey = detectPastedKey(text);
+    if (
+      pastedKey === null ||
+      activeThreadId === null ||
+      isLiteralPendingAnswer ||
+      pendingUserInputs.length > 0 ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return false;
+    }
+    const paste = { text, selection, prompt: promptRef.current, targetKey: attachmentTargetKey };
+    openPastedKeyDialog({
+      environmentId,
+      threadId: activeThreadId,
+      pastedKey,
+      onResolve: (result) => finishPastedKey(result, paste),
+    });
+    return true;
+  };
+
   const onComposerPaste = (event: React.ClipboardEvent<HTMLElement>) => {
     const { files, folders } = splitTransferredFiles(event.clipboardData);
     const plainText = event.clipboardData.getData("text/plain");
@@ -3118,32 +3170,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
 
     if (pastedContext) return;
-    const pastedKey =
-      files.length === 0 &&
-      !bypassAutoAttachment &&
-      !isLiteralPendingAnswer &&
-      pendingUserInputs.length === 0
-        ? detectPastedKey(plainText)
-        : null;
     const keySelection = composerEditorRef.current?.readSelectionRange();
-    if (pastedKey && activeThreadId && keySelection) {
+    if (files.length === 0 && keySelection && openPastedKeyDialogFor(plainText, keySelection)) {
       event.preventDefault();
       event.stopPropagation();
-      const promptAtPaste = promptRef.current;
-      openPastedKeyDialog({
-        environmentId,
-        threadId: activeThreadId,
-        pastedKey,
-        onResolve: (text) => {
-          if (text === null) return focusComposer();
-          // The prompt can change behind the dialog, as when a queued message sends; then the text goes at the cursor.
-          const inserted =
-            promptRef.current === promptAtPaste
-              ? applyPromptReplacementStable(keySelection.start, keySelection.end, text)
-              : insertComposerTextStable(text, "cursor");
-          if (!inserted) focusComposer();
-        },
-      });
       return;
     }
     const imagesBesideText = imagesToAttachBesidePastedText({
@@ -3424,6 +3454,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const shortcutArmed = consumePasteAsTextShortcut(pasteAsTextShortcutUntilRef);
         const bypassAutoAttachment = options?.bypassAutoAttachment === true || shortcutArmed;
         const promptLength = promptRef.current.length;
+        if (openPastedKeyDialogFor(text, { start: promptLength, end: promptLength })) return true;
         if (
           !foldPastedText(text, bypassAutoAttachment, {
             start: promptLength,

@@ -2120,12 +2120,14 @@ export const layerWsRpc = (
           ),
         [WS_METHODS.secretsSavePasted]: (input) =>
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
-            Effect.andThen(
-              // Keyed by the value, so a retried paste reuses its file instead of writing another.
+            Effect.andThen(random.uuidV4()),
+            Effect.orDie,
+            // A fresh key per save, so each saved paste gets a new file and its full 24 hours.
+            Effect.flatMap((requestKey) =>
               secretRequests.savePasted({
                 threadId: input.threadId,
                 requestNamespace: "composer",
-                requestKey: input.secret,
+                requestKey,
                 value: input.secret,
               }),
             ),

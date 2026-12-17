@@ -29,7 +29,7 @@ export function detectPastedKey(text: string): PastedKey | null {
 }
 
 export function maskKey(value: string): string {
-  const prefix = /^[A-Za-z]+[-_](?:[a-z]+[-_])?/.exec(value)?.[0] ?? value.slice(0, 4);
+  const prefix = /^[A-Za-z]{1,6}[-_](?:[a-z]{1,4}[-_])?/.exec(value)?.[0] ?? value.slice(0, 4);
   return `${prefix}••••••••${value.slice(-4)}`;
 }
 

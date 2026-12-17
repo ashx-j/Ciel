@@ -27,5 +27,6 @@ describe("maskKey", () => {
   it("keeps the prefix and the last 4 characters", () => {
     expect(maskKey("sk-or-v1-0123456789abcdef35cc")).toBe("sk-or-••••••••35cc");
     expect(maskKey("AKIA0123456789ABCDEF")).toBe("AKIA••••••••CDEF");
+    expect(maskKey("sk-abcdefghijklmnopqrst-1234")).toBe("sk-••••••••1234");
   });
 });
