@@ -130,6 +130,12 @@ export interface AcpSessionRuntimeOptions {
   readonly posixProcessTreeController?: AcpPosixProcessTreeController;
   readonly linuxCgroupController?: AcpLinuxCgroupController | null;
   readonly cancelBehavior?: "interrupt" | "wait-for-prompt";
+  /**
+   * Reads the agent's turn id from a session update, for agents that start turns by themselves
+   * after a cancel. With it, a drain with no prompt open drops only the assistant text of the
+   * turn that was running when the cancel went out, and text with no turn id.
+   */
+  readonly turnIdOf?: (notification: EffectAcpSchema.SessionNotification) => string | undefined;
   readonly cancelTimeout?: Duration.Input;
   readonly clientCapabilities?: EffectAcpSchema.InitializeRequest["clientCapabilities"];
   readonly clientInfo: {
@@ -1328,6 +1334,9 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
   const promptDispatchSemaphore = yield* Semaphore.make(1);
   const activePromptRef = yield* Ref.make<Option.Option<AcpActivePrompt>>(Option.none());
   const assistantUpdatesOpenRef = yield* Ref.make(true);
+  // `turnIdOf`: the last turn id seen, and the turn whose text a drain closed.
+  const lastTurnIdRef = yield* Ref.make<string | undefined>(undefined);
+  const closedTurnIdRef = yield* Ref.make<string | undefined>(undefined);
   const sessionLoadGateRef = yield* Ref.make<Option.Option<SessionLoadGate>>(Option.none());
   // When replay idle makes a loaded session usable first, the agent's real
   // session/load response is still pending; it is adopted once it arrives.
@@ -1892,10 +1901,13 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
         ) {
           return;
         }
+        const turnId = options.turnIdOf?.(notification);
+        if (turnId !== undefined) yield* Ref.set(lastTurnIdRef, turnId);
         if (
           !(yield* Ref.get(assistantUpdatesOpenRef)) &&
           (notification.update.sessionUpdate === "agent_message_chunk" ||
-            notification.update.sessionUpdate === "agent_thought_chunk")
+            notification.update.sessionUpdate === "agent_thought_chunk") &&
+          (turnId === undefined || turnId === (yield* Ref.get(closedTurnIdRef)))
         ) {
           return;
         }
@@ -2607,7 +2619,11 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     return yield* effect;
   });
 
-  const drainEvents = Effect.gen(function* () {
+  /**
+   * Waits until the event stream has taken every update read so far. With no prompt open it
+   * closes assistant text, with `turnIdOf` only the text of `closedTurnId` and text with no id.
+   */
+  const drainEventsClosing = Effect.fnUntraced(function* (closedTurnId: string | undefined) {
     if (yield* Ref.get(stoppingRef)) {
       return;
     }
@@ -2616,6 +2632,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
       Effect.gen(function* () {
         if (Option.isNone(yield* Ref.get(activePromptRef))) {
           yield* Ref.set(assistantUpdatesOpenRef, false);
+          yield* Ref.set(closedTurnIdRef, closedTurnId);
           yield* closeActiveAssistantSegment({ queue: eventQueue, assistantSegmentRef });
         }
         yield* Queue.offer(eventQueue, { _tag: "EventStreamBarrier", acknowledge });
@@ -2623,6 +2640,7 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     );
     yield* Effect.raceFirst(Deferred.await(acknowledge), Deferred.await(runtimeClosed));
   });
+  const drainEvents = Ref.get(lastTurnIdRef).pipe(Effect.flatMap(drainEventsClosing));
 
   const retireRuntime = Effect.fn("AcpSessionRuntime.retireRuntime")(function* (
     error: EffectAcpErrors.AcpError,
@@ -2670,15 +2688,24 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
     }
 
     yield* promptQueued;
+    // The turn the cancel stops. Read before the answer: a turn the agent starts right after it
+    // can reach the reader before this fiber resumes.
+    const cancelledTurnId = yield* Ref.get(lastTurnIdRef);
     yield* acp.agent.cancel(cancelPayload);
     if (Option.isNone(activePrompt)) {
+      // A turn the agent started by itself has no prompt to wait for: drop its late text now.
+      if (options.turnIdOf !== undefined) {
+        yield* drainEventsClosing(cancelledTurnId).pipe(
+          Effect.timeoutOption(options.cancelTimeout ?? defaultCancelTimeout),
+        );
+      }
       return;
     }
     const completed = yield* Effect.gen(function* () {
       const result = yield* Fiber.await(activePrompt.value.fiber);
       yield* Deferred.await(activePrompt.value.completed);
       if (Option.isNone(yield* Ref.get(terminationErrorRef))) {
-        yield* drainEvents;
+        yield* drainEventsClosing(cancelledTurnId);
       }
       return result;
     }).pipe(Effect.timeoutOption(options.cancelTimeout ?? defaultCancelTimeout));
