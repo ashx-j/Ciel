@@ -1,0 +1,98 @@
+# Upstream sync
+
+What Ciel did to T3 Code's code after copying it at the pin in `docs/orchestrator.md`: what it left out, which upstream changes it took since, and where it behaves differently on purpose.
+
+## Porting and syncing
+
+- Cherry-pick an upstream fix with `-x` and take its web part too. Add it under "Fixes ported after the pin", and name any part left out in the commit message.
+- Move the pin only when a sync takes all of upstream up to a commit.
+- Before each sync, check every entry marked "open upstream". Drop Ciel's copy when upstream merged it or a different fix.
+- Ciel's migration `118_RuntimeRecoveryIndexes` (#49016) is upstream's migration 130, and its `CREATE INDEX` statements have no `IF NOT EXISTS`. A sync that brings 130 must keep it from creating the indexes again on a database that ran 118.
+- A behavior difference from upstream gets one line under "Intended differences" in the change that makes it, naming the file and the reason.
+
+## Left out
+
+- T3 Connect: `apps/server/src/relay/`, the Connect files in `apps/server/src/cloud/`, `infra/relay/`, and the Clerk sign-in, with guest links, mobile push, and offline webhook delivery. Copied orchestrator code still names the guest link and feedback commands, the relay auth scopes, and the Connect columns migrations create. Nothing triggers them. `apps/server/src/cloud/` still holds the service launcher and self-update code, and `/api/voice/cloud/*` is speech.
+- Tailscale integration: `packages/tailscale/`, Serve and status in the desktop app, and the HTTPS setting. The desktop still skips 100.64.0.0/10 addresses when it picks the network address to show.
+- `apps/mobile`, `apps/marketing`, and serving the UI to browsers. The server serves no UI, so `/` answers 503. A pairing link opened in a browser shows a notice to paste it into the desktop app, and `/connect-agent` says this build has no approval page, so an outside MCP client cannot sign in through the browser.
+- The native process monitor, `native/resource-monitor`. `CIEL_RESOURCE_MONITOR_PATH` names a monitor binary to use instead.
+- `native/kde-snap-shot` and `native/hyprland-snap-shot`, so snapshot capture cannot install its helper on KDE and Hyprland.
+- Harnesses outside the 6 in `docs/harnesses.md`.
+- Telemetry that leaves the machine: PostHog analytics and the feedback upload to `ingest.t3.codes`, with the `t3_feedback` tool. Local metrics, tracing, OTLP export to a user's endpoint, and Codex's own `/feedback` stay.
+- Source control hosts other than GitHub, GitLab, Bitbucket, and GitCafe.
+- The Linear issue tracker. The tracker registry and `issueTrackers.*` RPC methods stay for GitHub and GitLab, and a data folder with Linear bindings still starts.
+- What only T3's organization used: triage, `app.t3.codes` and `t3.codes` links, T3's GitHub App install link, npm publish, T3's release workflows, npm launcher and install scripts, and the prompt to star T3's repository. Checkpoint commits are authored as `Ciel <noreply@ciel.invalid>`.
+- `patches/@cursor__sdk@1.5.0.patch` and `t3.json` at the pin's root.
+
+The V1 importer in `orchestration-v2/legacy/` stays and never runs, because a Ciel data folder has no V1 data. Removing it would edit 2 orchestrator files.
+
+The update code stays and reads Ciel's release feed (`docs/releasing.md`). `UpdateChannelConfigured` in `apps/server/src/ciel/updateChannel.ts` and in `apps/desktop/src/ciel/updateChannel.ts` turn it on. `server.getNpmRelease` keeps its name. The feed has no migration numbers, so a switch between Stable and Nightly is refused until Ciel publishes them.
+
+## Upstream pull requests applied
+
+Ash asked for these. Each was open upstream on 2026-12-08.
+
+- #40363 at `9e1238d6768`, for #40350: PR review guides work for pull requests in a project's tracked repositories. Unchanged.
+- #28859 at `c74d6b84a3b`, for #30329: `delegate_task` starts a child in another local project with `target.projectId`. The original patch is on the branch `upstream/28859-cross-project-delegation`. Ciel rewrote how it stops delegated work when a thread or project is deleted. Lock order is project admission, then the deletion lock, then thread locks. A deleted owner stays in the database until nothing under it runs, and maintenance purges it every 6 hours.
+- #49016 at `72e248aa75b`, for #48981: partial indexes for startup recovery reads, as migration 118.
+- #50144 at `adc4f8d29a4`: idle SQLite reader and checkpoint workers stop after 30 seconds. Ciel's fix makes the client wait for retired readers before it closes, so the WAL file goes away.
+- #50826 at `b7587dfe748`: the Claude Agent SDK and Codex app-server protocol load on first use, not at boot.
+- #50525 at `41520bc34aa`: desktop Electron bundles are minified with ASCII output. Its `BrowserSession.ts` change is left out.
+- #46362 at `46dda4786d1`: replaying stored events reads one 256-event page at a time.
+
+## Fixes ported after the pin
+
+These upstream commits are in Ciel on top of `v0.1.12`. Nobody could test Antigravity, Pi, Muse Code or Grok Build live, so their ports rely on upstream's tests.
+
+- Pi, Muse Code and Grok Build: `4c8e6a00221`, `2fbb071e0c0`, `a05a8518f90`, `d41f231a1f6`, `12fda73203e`, `affe0cdf9d6`, `9b85186ca9c` (Pi), `314f59d1e72` (Grok pricing, usage scan cache v18), `9d1f3629b7f` (image media types), `feecca53e4d`, `c8b4a49b2bc` (npm version checks), `34846ca8d66` and `002594adbe6` (handoff token budgets), `7b0d949173c`, `358cc548f7d` (usage scanner).
+- Provider sessions: `5f435d14570` (handoff test left out), `a36b40bdb0e`, `8e77ecedef`, `528bc2d11d9`, `ed2fccbf22d` (Windows job objects, Cursor and OpenCode parts left out), `36816d26be2` (see "Intended differences").
+- Antigravity and shared ACP code: 65 commits, plus 36 more up to #53188 on 2026-12-10. Those that reach further: `4f431b96d86`, `a88fe7e5e08`, `afd9ee2014a`, `d01ce6da1da`, `bdb00689773`, `9fe31507992` (cross-project delegation keeps its own target resolution), `2674f6dcaae` (agy 1.5.1 or later), `c074aca3ca7`, `75a1642c411` (only `steerPromptMeta` and its test), `cbc465cadcf`, `2325ccf6ae4`, `af6f625d28b` (mobile and Kiro parts left out). `@napi-rs/keyring` is gone.
+- Idle memory and wakeups: `ca82379a01`, `bc3d093280` (layout shift fixes, startup ordering and the shared `--git-common-dir` lookup left out).
+- Pull requests: `d7a0bf6323` (push hook approval parts and evals left out).
+- Thread handoff: `36ca39c516`, `3f63afc1f8`, `571203911c` (mobile, evals, guest share and feedback code left out), `25caf625e5`, `102d382c00`, `ae0e6bd5db`.
+- Test flakes: `4c329750ba2`, `3fa429150c7`, `531ec4b5a4b`, `17b5c1a29c6`.
+- Web: `f875d2ab53` (mobile parts left out).
+- Background waits: `29426f3f6a0` (relay, evals, Cursor and OpenCode adapters, and the relay's side chat query left out). The tool keeps Ciel's description, and an unmatched id stays `invalid_request`.
+- Git status: `9865bccaa4`, `92b5cd9e248` (see "Intended differences").
+- Server stalls: `f3e5eaed8c8`, `de4328bfb54`, `aaad3eb474f`, `3d45d1d1ea9`, `8f3d067d13d`, `b7e85befe35`.
+- Performance: `ab091dfeddf`, `02fe7262e01`, `e1b810e48f8`, `93f85f48fb4`, `17a92a4adf4` (host pressure, render metrics and settings preview parts left out), `2f3d2946f5e` (mobile parts and steer skill handling left out).
+- Thread groups, from `v0.1.16`: `60e30d5237`, `f2d77d5507`, `238be88a4f`, `106a59ce7d`, and the web commits `076b92f616`, `9449e1443b`, `e974ff50ba`, `0684d4f470`, `63be812bd6`, `54bf99c63c`, adapted to Ciel's sidebar. The rest is in `docs/todo.md`. The snooze check keeps Ciel's rule for queued scheduled-task runs.
+- Web parts that came with the desktop app: `147028a2659`, `4f431b96d86`, `96423cb5e26`, `9c67c7da9b7`, `c89933c0f53`, `d5d5c17ecb1`, `f9ed85a8971`.
+
+## Not ported
+
+- `82a879acd97` (#47244), which prefers a PATH `agy` over the managed runtime, and the fixes that need it or other missing code: #48754, #48039, #51147, #51757, #48745, #48546, #53053.
+- #47463 and #47724, for per-thread MCP servers (`5f6bbfe579b`), which Ciel lacks. #48076, #51499 and the ACP session import fixes, for the ACP registry.
+- `aa8113c37b1` (#38587), Auto for Muse Code.
+- `926a41f7f00` (#49438) and `645ab08c532` (#50037), which keep an idle session open while background work runs. They would remove the 4-hour bound on an unreleased dev server, so they wait for Ash's decision.
+- `2576936451f` (#46363), which replaces the Grok adapter with Grok Build on the Cursor SDK. It rewrites orchestrator files and nobody can test Grok.
+- `c4d445b8c25` (#39361) and `316095659c9` (#41726), which change how provider updates and usage limits refresh.
+- The Effect 4.2.0 upgrade (`42dbf4debc8`), fixes for removed harnesses and the ACP registry, and mobile parts.
+
+## Intended differences
+
+- Ciel has its own machine-wide names in `packages/shared/src/cielIdentity.ts`: `~/.ciel`, port 4773, `ciel`, `CIEL_`, `ciel.service`, `ciel://`. It reads only its own names, with no migration from T3's, so a Ciel install never touches a T3 Code install. The lock folder `$TMPDIR/t3code-provider-updates` is shared on purpose, because both products update the same harness binaries.
+- Every entry point refuses a data folder or derived path that leads into T3 Code's data, through `packages/shared/src/t3CodeHome.ts`. Ciel drops T3 Code's environment variables at startup, and the session importer skips sessions T3 Code or Ciel started (`AgentSessionScanner.ts`).
+- On Windows a task folder links entries with junctions and hard links when symlinks fail, in `apps/server/src/fileLinks.ts`. A Codex shadow home still needs symlinks, and Ash decided to keep it that way.
+- The index refresh beside each Git status read follows the repository's fsmonitor setting and passes `core.hooksPath=/dev/null` and `core.splitIndex=false`, in `apps/server/src/vcs/`. Upstream's `core.fsmonitor=false` breaks Git before 2.36.
+- A moved thread carries the conversation its timeline shows, including a fork's inherited history and without rolled-back runs (`ThreadHandoff.ts`), and works in its project's subfolder of the new checkout (`HandoffGit.ts`). Both are upstream bugs.
+- The thread shell carries `latestRunWorkStartedAt`, so the sidebar timer keeps counting through background waits. Ash wants 1 timer per piece of work. See `ProjectionStore.ts` and `resolveWaitingStartedAt` in `apps/web/src/components/Sidebar.logic.ts`.
+- On Windows the desktop app stops its server through a pipe (`awaitDesktopStop` in `apps/server/src/launcherWatch.ts`), so the server shuts down cleanly and removes `server-runtime.json`. Upstream kills it with `taskkill /T /F`.
+- The SSH launcher waits for a host's server at `/.well-known/t3/environment`, because `/` answers 503.
+- A preview desktop build follows prereleases, so a test build updates to the next one.
+- The `schedule_task` description says this server returns no `webhookUrl`, and thread links always use the thread URL scheme, because Ciel has no T3 Connect or hosted web app.
+- On Windows, adding a repository below a linked folder accepts a link target that differs from the project path only in letter case.
+- When an error stops a task folder's link cleanup, the kept folder's reason is that error.
+- A delegated child's background commands and monitors hold the parent's completion message until they end, marked or not. Ash chose 1 wake. A child releases work it leaves running with `ciel_background_wait` `waiting=false`, and an unreleased dev server holds the message for at most 4 hours. A child settles before its parent only when nothing it started still runs. See `packages/shared/src/orchestrationV2PendingBackgroundWork.ts` and `getSettlementCandidates`.
+- A failed resource history read logs a warning only while the monitor is running or restarting.
+- The Pi adapter retries the rename of its MCP extension file 10 times, 50 ms apart, because Windows refuses it while another process holds the file.
+- On Windows the Claude adapter streams a running Bash command's output from Claude Code's `claude` temp folder.
+- `ciel pair` prints no note about a web URL or dev client, because Ciel has no web client.
+- A CLI read of a thread on a linked machine ends with a CLI hint, not the agents' MCP hint. `linkedThreadHint` in `mcp/threadAccess.ts` holds the wording.
+- `ciel update` leaves a background service on the target version running when only `CIEL_INSTALL_BIN_DIR` differs, reported as `installBinDirChanged`.
+- Text users and agents see names Ciel. T3's name stays in the `@t3tools/*` scope, code names and comments, names other programs match (the Codex originator `T3 Code`, the label prefix `T3 Code · `, `T3.workflow`, `T3-Mode-Limit`, client titles sent to other services), text about T3 itself, test fixtures, and the desktop update messages that say `t3@<version>`.
+- Ciel still reads `t3-thread://` links, because its stored messages hold them (`packages/shared/src/threadLinks.ts`).
+- The Pi extension registers each tool once as `mcp__ciel__<tool>`, so a Pi model loads a deferred tool with `tool_search` before calling it. Upstream's hidden alias has the same name for `ciel`.
+- Ciel never deletes, changes or packs T3 Code's `refs/t3/` refs in a shared repository. Storage cleanup counts T3's checkpoint refs in a submodule as unpushed.
+- Plugins, from Ash's T3 Code fork, change 9 orchestrator files: `Orchestrator.ts`, `ProjectionStore.ts`, `ThreadManagementService.ts`, `ThreadLaunchService.ts`, `ThreadForkService.ts`, `RestartContinuation.ts`, `RunExecutionService.ts`, `Adapters/ClaudeAdapterV2.ts` and `Adapters/CodexAdapterV2.ts`. A plugin slash command's reply is a finished run marked `commandReply` that the other run readers pass over.
+- The UI asks no host for a favicon, because each request tells that host which page the user sees. `packages/shared/src/favicon.ts` holds the check. Ash decided this on 2026-12-09.

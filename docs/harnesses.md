@@ -42,7 +42,7 @@ The method lists were read at commit `dd2678d6e8`, 2,630 commits before the pin.
 
 - Whether Grok Build stops a background shell after a failed turn. A replay built by hand, not recorded from Grok, starts a background shell (a tool call whose `rawOutput` is `BackgroundTaskStarted` with a `task_id`) and then fails the prompt. Stop never clears the shell, so the thread keeps waiting on it and the provider session is never released. From reading the code, the shared ACP adapter has no `stopTask`, and its `interruptTurn` does nothing when no turn is active. Upstream has no test for this on Grok. Check it with a real Grok session.
 
-- Whether Ciel's Grok Build adapter still works with the current `grok` CLI. Upstream replaced it in #46363 with Grok Build on the Cursor SDK, after Cursor became Grok Build. Upstream did not say the CLI stopped working over ACP. `docs/orchestrator.md` lists that commit as not ported.
+- Whether Ciel's Grok Build adapter still works with the current `grok` CLI. Upstream replaced it in #46363 with Grok Build on the Cursor SDK, after Cursor became Grok Build. Upstream did not say the CLI stopped working over ACP. `docs/upstream-sync.md` lists that commit as not ported.
 
 ## Build order
 
