@@ -636,6 +636,7 @@
     <script>
       // Draws the saved chat background in the splash's first frame, from the preview that
       // chatBackgroundBoot.ts keeps in localStorage. A mode without an image shows the other's.
+      // A mode whose image has no preview shows none.
       try {
         const dark = document.documentElement.classList.contains("dark");
         const saved = (key) => JSON.parse(window.localStorage.getItem(`ciel:${key}`) ?? "null");
@@ -644,7 +645,7 @@
           saved(`chat-background-preview:${dark ? "light" : "dark"}`);
         const look = saved("chat-background-look");
         const splash = document.getElementById("boot-shell");
-        if (image && look && splash) {
+        if (image?.preview && look && splash) {
           splash.style.setProperty("--boot-backdrop-image", `url("${image.preview}")`);
           splash.style.setProperty(
             "--boot-backdrop-position",

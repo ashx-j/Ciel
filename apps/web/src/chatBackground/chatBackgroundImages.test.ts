@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  backgroundImageCss,
   CENTERED_CHAT_BACKGROUND,
   chatBackgroundFileProblem,
   draggedChatBackgroundPosition,
@@ -95,5 +96,19 @@ describe("shownSidebarCorner", () => {
     expect(
       shownSidebarCorner({ mode: "artwork", backgroundShown: false, behindSidebar: true }),
     ).toBe("artwork");
+  });
+});
+
+describe("backgroundImageCss", () => {
+  const image = { url: "blob:file", preview: "data:preview" };
+
+  it("draws an opaque image over its preview", () => {
+    expect(backgroundImageCss({ ...image, opaque: true })).toBe(
+      'url("blob:file"), url("data:preview")',
+    );
+  });
+
+  it("draws a see-through image alone, since its preview would show through it", () => {
+    expect(backgroundImageCss({ ...image, opaque: false })).toBe('url("blob:file")');
   });
 });

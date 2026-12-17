@@ -1,7 +1,11 @@
 import { expect, it, vi } from "vite-plus/test";
 
 import indexHtml from "../../index.html?raw";
-import { rememberChatBackground, rememberChatBackgroundLook } from "./chatBackgroundBoot";
+import {
+  rememberChatBackground,
+  rememberChatBackgroundLook,
+  rememberedChatBackground,
+} from "./chatBackgroundBoot";
 
 /** Writes what an earlier session saved, in the layout chatBackgroundImages.ts reads. */
 async function seedSavedFiles(entries: ReadonlyArray<readonly [key: string, value: unknown]>) {
@@ -28,44 +32,48 @@ function runSplashScript() {
   new Function(script[1])();
 }
 
-it("keeps a preview of a saved image, and the splash draws it before the app loads", async () => {
+it("replaces a stale preview, drops one without a file, and hands the splash script what is left", async () => {
   const canvas = new OffscreenCanvas(48, 32);
   canvas.getContext("2d")!.fillRect(0, 0, 48, 32);
   const picture = await canvas.convertToBlob({ type: "image/png" });
-  // Dark was saved before previews existed. Light's file is gone, and its preview is left over.
   await seedSavedFiles([
     ["dark", new File([picture], "storm.png", { type: "image/png" })],
     ["dark-position", { x: 20, y: 80 }],
   ]);
-  rememberChatBackground("light", {
+  // Dark's preview is of a file that another window has since replaced. Light's file is gone.
+  const stale = {
     preview: "data:image/webp;base64,AAAA",
-    name: "sunset.jpg",
+    opaque: true,
+    fileSize: 1,
+    fileModifiedAt: 1,
     width: 10,
     height: 10,
     position: { x: 50, y: 50 },
-  });
+  };
+  rememberChatBackground("dark", { ...stale, name: "old.jpg" });
+  rememberChatBackground("light", { ...stale, name: "sunset.jpg" });
   rememberChatBackgroundLook({ dim: 60, blurPx: 4 });
 
   // Imported after the seeding, as on a page load: the store starts from what localStorage holds.
   const { getChatBackgroundImages, subscribeChatBackgroundImages } =
     await import("./chatBackgroundImages");
-  expect(getChatBackgroundImages().light).toMatchObject({
-    url: "data:image/webp;base64,AAAA",
-    name: "sunset.jpg",
-  });
+  expect(getChatBackgroundImages().light).toMatchObject({ url: stale.preview, name: "sunset.jpg" });
   using _subscription = { [Symbol.dispose]: subscribeChatBackgroundImages(() => {}) };
 
-  await vi.waitFor(() => expect(getChatBackgroundImages().dark?.preview).toBeTruthy());
+  await vi.waitFor(() => expect(rememberedChatBackground("dark")?.name).toBe("storm.png"));
   const { dark, light } = getChatBackgroundImages();
   expect(dark).toMatchObject({
     name: "storm.png",
     width: 48,
     height: 32,
+    opaque: true,
     position: { x: 20, y: 80 },
   });
   expect(dark!.url).toMatch(/^blob:/);
   expect(dark!.preview).toMatch(/^data:image\//);
+  expect(dark!.preview).not.toBe(stale.preview);
   expect(light).toBeNull();
+  expect(rememberedChatBackground("light")).toBeNull();
 
   const splash = document.createElement("div");
   splash.id = "boot-shell";
@@ -86,4 +94,30 @@ it("keeps a preview of a saved image, and the splash draws it before the app loa
   expect(splash.style.getPropertyValue("--boot-backdrop-position")).toBe("20% 80%");
   expect(splash.style.getPropertyValue("--boot-backdrop-blur")).toBe("4px");
   expect(splash.style.getPropertyValue("--boot-backdrop-dim")).toBe("60%");
+});
+
+it("keeps the splash's preview in step when an image is saved, moved and removed", async () => {
+  const { moveChatBackgroundImage, removeChatBackgroundImage, saveChatBackgroundImage } =
+    await import("./chatBackgroundImages");
+  const canvas = new OffscreenCanvas(64, 40);
+  canvas.getContext("2d")!.fillRect(0, 0, 64, 40);
+  const picture = await canvas.convertToBlob({ type: "image/png" });
+
+  const problem = await saveChatBackgroundImage(
+    "light",
+    new File([picture], "dunes.png", { type: "image/png" }),
+  );
+  expect(problem).toBeNull();
+  expect(rememberedChatBackground("light")).toMatchObject({
+    name: "dunes.png",
+    width: 64,
+    height: 40,
+    position: { x: 50, y: 50 },
+  });
+
+  await moveChatBackgroundImage("light", { x: 10, y: 90 }, { persist: true });
+  expect(rememberedChatBackground("light")?.position).toEqual({ x: 10, y: 90 });
+
+  await removeChatBackgroundImage("light");
+  expect(rememberedChatBackground("light")).toBeNull();
 });

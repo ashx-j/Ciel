@@ -206,6 +206,10 @@ async function seedBackground(
         transaction.addEventListener("abort", () => reject(transaction.error));
       });
       database.close();
+      // The app keeps a preview of the last image here, which would stand in for this one.
+      for (const slot of ["dark", "light"]) {
+        localStorage.removeItem(`ciel:chat-background-preview:${slot}`);
+      }
       return file?.size ?? 0;
     }, image);
   } finally {

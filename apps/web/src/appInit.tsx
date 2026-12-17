@@ -44,8 +44,10 @@ import { readLocalStorageValue, subscribeLocalStorageKey } from "./hooks/useLoca
 import { startHostEnvironmentLookup } from "./state/primaryEnvironment";
 import {
   getClientSettings,
+  getClientSettingsHydratedSnapshot,
   startModelPreferencesMigration,
   subscribeClientSettings,
+  subscribeClientSettingsHydration,
 } from "./hooks/useSettings";
 import { syncBrowserChromeTheme } from "./hooks/useTheme";
 import { startThreadVisitedMigration } from "./hooks/useThreadVisitedMigration";
@@ -69,6 +71,24 @@ import { installCommandPaletteCommands } from "./shortcuts/commandPaletteCommand
 import { registerOpenFavoriteEditorCommand } from "./components/chat/OpenInPickerShortcut";
 import { environmentThreadShells, threadEnvironment } from "./state/threads";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "./threadRoutes";
+
+/**
+ * Keeps the chat background's Dimming and Blur for the next launch's splash. It waits for the
+ * saved settings, since the defaults that stand in for them at startup are not the user's.
+ */
+function startChatBackgroundLookMemory(): void {
+  const remember = () => {
+    if (!getClientSettingsHydratedSnapshot()) return;
+    const settings = getClientSettings();
+    rememberChatBackgroundLook({
+      dim: settings.chatBackgroundDim,
+      // Center blur leaves the image itself sharp.
+      blurPx: settings.chatBackgroundCenterBlur ? 0 : settings.chatBackgroundBlurPx,
+    });
+  };
+  subscribeClientSettings(remember);
+  subscribeClientSettingsHydration(remember);
+}
 
 /** Writes appearance settings onto the document, touching only the groups that changed. */
 function startClientAppearance(): void {
@@ -106,21 +126,18 @@ function startClientAppearance(): void {
         root.style.removeProperty("--glass-blur");
       }
     }
+    if (previous?.chatBackgroundDim !== settings.chatBackgroundDim) {
+      root.style.setProperty("--chat-backdrop-dim", `${settings.chatBackgroundDim}%`);
+    }
     if (
-      previous?.chatBackgroundDim !== settings.chatBackgroundDim ||
-      previous.chatBackgroundBlurPx !== settings.chatBackgroundBlurPx ||
+      previous?.chatBackgroundBlurPx !== settings.chatBackgroundBlurPx ||
       previous.chatBackgroundCenterBlur !== settings.chatBackgroundCenterBlur
     ) {
       // Center blur moves the blur from the whole image to the lane behind the message column.
       const blur = `${settings.chatBackgroundBlurPx}px`;
       const center = settings.chatBackgroundCenterBlur;
-      root.style.setProperty("--chat-backdrop-dim", `${settings.chatBackgroundDim}%`);
       root.style.setProperty("--chat-backdrop-blur", center ? "0px" : blur);
       root.style.setProperty("--chat-backdrop-center-blur", center ? blur : "0px");
-      rememberChatBackgroundLook({
-        dim: settings.chatBackgroundDim,
-        blurPx: center ? 0 : settings.chatBackgroundBlurPx,
-      });
     }
     if (
       previous?.fontFamilySans !== settings.fontFamilySans ||
@@ -283,6 +300,7 @@ export function startAppServices(): AppRouter {
   guardDomAgainstPageTranslation();
 
   startClientAppearance();
+  startChatBackgroundLookMemory();
   startI18n();
   startDocumentTitle(router);
   startHostEnvironmentLookup();
