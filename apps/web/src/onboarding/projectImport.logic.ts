@@ -7,7 +7,15 @@ import type { AgentSessionProjectCandidate, EnvironmentId, ProjectId } from "@t3
 const RECENT_PROJECT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const DEFAULT_SELECTION_MIN_THREADS = 3;
 
-/** Treat candidates missing git as repositories for servers predating git scans. */
+/** Archived T3 Code projects are offered but never picked for the user. */
+export function isArchivedT3CodeProject(candidate: Pick<AgentSessionProjectCandidate, "t3Code">) {
+  return candidate.t3Code?.archived === true;
+}
+
+/**
+ * Treat candidates missing git as repositories for servers predating git scans. A project the user
+ * kept in T3 Code is recent whatever its history, unless they archived it there.
+ */
 export function partitionOnboardingProjects<T extends AgentSessionProjectCandidate>(
   candidates: ReadonlyArray<T>,
   now = Date.now(),
@@ -17,6 +25,7 @@ export function partitionOnboardingProjects<T extends AgentSessionProjectCandida
   return {
     available: candidates,
     recent: candidates.filter((candidate) => {
+      if (candidate.t3Code !== undefined) return !candidate.t3Code.archived;
       if (candidate.git === null) return false;
       if (candidate.threadCount < DEFAULT_SELECTION_MIN_THREADS) return false;
       if (candidate.lastActiveAt === null) return false;

@@ -380,6 +380,29 @@ it("rechecks after project creation and can retry its history without recreating
   expect(state.onDone).toHaveBeenCalledOnce();
 });
 
+it("adds T3 Code's projects with their folders and imports no history for them", async () => {
+  using _now = setup();
+  const trackedFolders = [{ path: "/projects/docs", name: "Docs" }];
+  const t3Code = (archived: boolean) => ({
+    sources: [],
+    threadCount: 0,
+    lastActiveAt: null,
+    t3Code: { archived, trackedFolders: archived ? [] : trackedFolders },
+  });
+  appAtomRegistry.set(candidatesAtom(), [
+    candidate("/projects/kept", t3Code(false)),
+    candidate("/projects/archived", t3Code(true)),
+  ]);
+  await using _screen = await mountWelcomeOnProjects();
+  await click("Import 1 project and start");
+  expect(state.createProject).toHaveBeenCalledOnce();
+  expect(state.createProject.mock.calls[0]?.[0]).toMatchObject({
+    input: { workspaceRoot: "/projects/kept", trackedFolders },
+  });
+  expect(state.importThreads).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+});
+
 it("completes accepted imports when permission is revoked after the final server write", async () => {
   using _now = setup();
   appAtomRegistry.set(candidatesAtom(), [candidate("/projects/first")]);

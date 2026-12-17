@@ -46,6 +46,7 @@ import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import {
   groupOnboardingProjects,
+  isArchivedT3CodeProject,
   partitionOnboardingProjects,
   onboardingProjectKey,
   resolveOnboardingLandingProject,
@@ -854,11 +855,15 @@ function ProjectsSection({
   if (candidates.length === 0) return null;
 
   const allKeys = candidates.map((candidate) => candidate.key);
-  // Checking the box picks recent new projects, else any new ones, else everything listed.
-  const fresh = candidates.filter(isNew);
-  const defaultKeys = (recent.length > 0 ? recent : fresh.length > 0 ? fresh : candidates).map(
+  // Checking the box picks recent new projects, else any new ones, else everything listed, never
+  // a project archived in T3 Code.
+  const offered = candidates.filter((candidate) => !isArchivedT3CodeProject(candidate));
+  const fresh = offered.filter(isNew);
+  const defaultKeys = (recent.length > 0 ? recent : fresh.length > 0 ? fresh : offered).map(
     (candidate) => candidate.key,
   );
+  const withHistory = selected.some((candidate) => candidate.sources.length > 0);
+  const fromT3Code = candidates.some((candidate) => candidate.t3Code !== undefined);
   const partial =
     selected.length > 0 &&
     selected.length < candidates.length &&
@@ -880,16 +885,27 @@ function ProjectsSection({
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium text-foreground">
               {canWrite && selected.length > 0
-                ? gt(
-                    "{count, plural, one {Import {count} project and their threads} other {Import {count} projects and their threads}}",
-                    { count: selected.length },
-                  )
+                ? withHistory
+                  ? gt(
+                      "{count, plural, one {Import {count} project and their threads} other {Import {count} projects and their threads}}",
+                      { count: selected.length },
+                    )
+                  : gt(
+                      "{count, plural, one {Import {count} project} other {Import {count} projects}}",
+                      { count: selected.length },
+                    )
                 : gt("Import projects and their threads")}
             </span>
             <span className="block text-xs text-muted-foreground">
-              <T>
-                From your <Var>{importSourcesLabel}</Var> history
-              </T>
+              {fromT3Code ? (
+                <T>
+                  From T3 Code and your <Var>{importSourcesLabel}</Var> history
+                </T>
+              ) : (
+                <T>
+                  From your <Var>{importSourcesLabel}</Var> history
+                </T>
+              )}
             </span>
           </span>
         </label>
@@ -1473,6 +1489,7 @@ function useProjectImport({
         ? selection.filter((candidate) => importedProjects.has(candidate.key)).length
         : 0;
     let skippedThreadCount = 0;
+    let failedProjectCount = 0;
     const refreshEnvironments = new Set<EnvironmentId>();
     // Resolves false when the run stopped early: a newer run, an unmount, or lost access.
     const importEach = async () => {
@@ -1505,16 +1522,26 @@ function useProjectImport({
               workspaceRoot: candidate.path,
               createWorkspaceRootIfMissing: false,
               defaultModelSelection: null,
+              ...(candidate.t3Code === undefined
+                ? {}
+                : { trackedFolders: candidate.t3Code.trackedFolders }),
             },
           });
           if (importGeneration !== importGenerationRef.current) return false;
           if (result._tag !== "Success") {
             if (!isAtomCommandInterrupted(result)) {
+              failedProjectCount += 1;
               projectAttempts.delete(candidate.key);
               refreshEnvironments.add(environmentId);
             }
             continue;
           }
+        }
+        // A project found only in T3 Code has no agent history to import.
+        if (candidate.sources.length === 0) {
+          importedProjectsCount += 1;
+          importedProjects.set(candidate.key, scopeProjectRef(environmentId, projectId));
+          continue;
         }
 
         if (!hasAccess()) {
@@ -1560,6 +1587,13 @@ function useProjectImport({
     setIsImporting(false);
     const importedThreadCount = importedThreadTotal();
     if (importedProjectsCount < selection.length) {
+      const projectWarning =
+        failedProjectCount > 0
+          ? gt(
+              "{count, plural, one {{count} project could not be added.} other {{count} projects could not be added.}}",
+              { count: failedProjectCount },
+            )
+          : "";
       if (importedThreadCount > 0 && skippedThreadCount > 0) {
         importWarningRef.current = `${gt(
           "{count, plural, one {Imported {count} thread.} other {Imported {count} threads.}}",
@@ -1579,8 +1613,11 @@ function useProjectImport({
           { count: importedThreadCount },
         );
       } else {
-        importWarningRef.current = gt("Could not import thread history.");
+        importWarningRef.current = projectWarning ? "" : gt("Could not import thread history.");
       }
+      importWarningRef.current = [projectWarning, importWarningRef.current]
+        .filter(Boolean)
+        .join(" ");
     }
     finishAfterImport();
   };
@@ -1613,7 +1650,10 @@ function ImportCandidateList({
   readonly selectedKeys: ReadonlySet<string>;
   readonly onSelectionChange: (next: ReadonlySet<string>) => void;
 }) {
-  const { repositories, other } = groupOnboardingProjects(candidates);
+  const t3Code = candidates.filter((candidate) => candidate.t3Code !== undefined);
+  const { repositories, other } = groupOnboardingProjects(
+    candidates.filter((candidate) => candidate.t3Code === undefined),
+  );
   const setKeys = (keys: ReadonlyArray<string>, checked: boolean) => {
     const next = new Set(selectedKeys);
     for (const key of keys) {
@@ -1627,6 +1667,9 @@ function ImportCandidateList({
 
   return (
     <>
+      {t3Code.length > 0 ? (
+        <T3CodeProjectGroup candidates={t3Code} selectedKeys={selectedKeys} onToggle={setKeys} />
+      ) : null}
       {repositories.map((group) => (
         <ImportRepositoryGroup
           key={group.key}
@@ -1675,6 +1718,56 @@ function ImportCandidateList({
         </Collapsible>
       ) : null}
     </>
+  );
+}
+
+// T3 Code's projects keep the names the user gave them there, so they are not regrouped by repository.
+function T3CodeProjectGroup({
+  candidates,
+  selectedKeys,
+  onToggle,
+}: {
+  readonly candidates: ReadonlyArray<ImportCandidate>;
+  readonly selectedKeys: ReadonlySet<string>;
+  readonly onToggle: (keys: ReadonlyArray<string>, checked: boolean) => void;
+}) {
+  const gt = useGT();
+  const keys = candidates.map((candidate) => candidate.key);
+  const selectedCount = keys.filter((key) => selectedKeys.has(key)).length;
+  return (
+    <Collapsible defaultOpen>
+      <div className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-muted/40">
+        <Checkbox
+          checked={selectedCount === keys.length}
+          indeterminate={selectedCount > 0 && selectedCount < keys.length}
+          onCheckedChange={(checked) => onToggle(keys, checked === true)}
+        />
+        <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-1.5 text-left">
+          <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-90" />
+          <span className="truncate text-sm font-medium">
+            <T>T3 Code projects</T>
+          </span>
+          <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
+            {gt("{count, plural, one {{count} project} other {{count} projects}}", {
+              count: candidates.length,
+            })}
+          </span>
+        </CollapsibleTrigger>
+      </div>
+      <CollapsiblePanel>
+        {candidates.map((candidate) => (
+          <ImportCandidateRow
+            key={candidate.key}
+            candidate={candidate}
+            label={candidate.title}
+            path={candidate.path}
+            nested
+            checked={selectedKeys.has(candidate.key)}
+            onCheckedChange={(checked) => onToggle([candidate.key], checked)}
+          />
+        ))}
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 
@@ -1780,7 +1873,12 @@ function ImportCandidateRow({
           render={<span className="flex min-w-0 flex-1 items-baseline gap-2 truncate" />}
         >
           {label !== undefined ? (
-            <span className="truncate text-sm font-medium">{label}</span>
+            <span className="max-w-[60%] shrink-0 truncate text-sm font-medium">{label}</span>
+          ) : null}
+          {isArchivedT3CodeProject(candidate) ? (
+            <span className="shrink-0 text-2xs text-muted-foreground">
+              <T>Archived</T>
+            </span>
           ) : null}
           {path !== undefined ? (
             <ProjectPathText

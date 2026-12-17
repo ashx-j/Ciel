@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { IsoDateTime, NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ProjectAddedFolders } from "./project.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
 export const AgentSessionSource = Schema.Literals(["claudeAgent", "codex", "pi"]);
@@ -20,7 +21,10 @@ export const AgentSessionImportSource = Schema.Struct({
 });
 export type AgentSessionImportSource = typeof AgentSessionImportSource.Type;
 
-export const AgentSessionScanInput = Schema.Struct({});
+export const AgentSessionScanInput = Schema.Struct({
+  /** Also offer the projects of a T3 Code on this machine. Needs orchestration operate access. */
+  includeT3CodeProjects: Schema.optional(Schema.Boolean),
+});
 export type AgentSessionScanInput = typeof AgentSessionScanInput.Type;
 
 export const AgentSessionProjectGit = Schema.Struct({
@@ -28,6 +32,12 @@ export const AgentSessionProjectGit = Schema.Struct({
   repository: Schema.NullOr(Schema.String),
 });
 export type AgentSessionProjectGit = typeof AgentSessionProjectGit.Type;
+
+export const AgentSessionT3CodeProject = Schema.Struct({
+  archived: Schema.Boolean,
+  trackedFolders: ProjectAddedFolders,
+});
+export type AgentSessionT3CodeProject = typeof AgentSessionT3CodeProject.Type;
 
 export const AgentSessionProjectCandidate = Schema.Struct({
   path: TrimmedNonEmptyString,
@@ -38,6 +48,8 @@ export const AgentSessionProjectCandidate = Schema.Struct({
   lastActiveAt: Schema.NullOr(IsoDateTime),
   alreadyImported: Schema.Boolean,
   git: Schema.optionalKey(Schema.NullOr(AgentSessionProjectGit)),
+  /** Set when T3 Code on this machine has the folder as a project. */
+  t3Code: Schema.optional(AgentSessionT3CodeProject),
 });
 export type AgentSessionProjectCandidate = typeof AgentSessionProjectCandidate.Type;
 

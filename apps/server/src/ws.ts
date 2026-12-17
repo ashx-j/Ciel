@@ -280,6 +280,7 @@ import {
   withUsageLimitsCommands,
 } from "@t3tools/shared/usageLimits";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
+import { readT3CodeProjects, withT3CodeProjects } from "./ciel/t3CodeProjects.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
@@ -2746,7 +2747,23 @@ export const layerWsRpc = (
           ).pipe(Effect.andThen(taskFolders.layoutCommands(input.projectId))),
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
-        [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
+        // T3 Code's project paths go only to a session that could add them as projects.
+        [WS_METHODS.agentSessionsScan]: (input) =>
+          input.includeT3CodeProjects === true &&
+          currentSession.scopes.includes(AuthOrchestrationOperateScope)
+            ? Effect.all(
+                [
+                  agentSessionScanner.scan,
+                  readT3CodeProjects(),
+                  projectStore.listShells().pipe(Effect.orElseSucceed(() => [])),
+                ],
+                { concurrency: "unbounded" },
+              ).pipe(
+                Effect.flatMap(([scan, t3CodeProjects, cielProjects]) =>
+                  withT3CodeProjects(scan, t3CodeProjects, cielProjects),
+                ),
+              )
+            : agentSessionScanner.scan,
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
         [WS_METHODS.assetsCreateUrl]:

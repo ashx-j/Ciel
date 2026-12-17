@@ -44,6 +44,20 @@ describe("partitionOnboardingProjects", () => {
     });
   });
 
+  it("picks every project kept in T3 Code, and none archived there, whatever their history", () => {
+    const t3Code = (archived: boolean) => ({ archived, trackedFolders: [] });
+    const kept = candidate("/projects/kept", {
+      sources: [],
+      threadCount: 0,
+      lastActiveAt: null,
+      git: null,
+      t3Code: t3Code(false),
+    });
+    const archived = candidate("/projects/archived", { t3Code: t3Code(true) });
+
+    expect(partitionOnboardingProjects([kept, archived], now).recent).toEqual([kept]);
+  });
+
   it("keeps projects older than 30 days out of the default selection", () => {
     const recent = candidate("/projects/recent");
     const older = candidate("/projects/older", {
