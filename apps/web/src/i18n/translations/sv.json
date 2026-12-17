@@ -5685,14 +5685,15 @@
   "1cdf16e5edb6bd99": "den här datorn",
   "8893cd596459e03f": "Slutför konfigurationen",
   "761c68c5ba05cd29": "Ett ögonblick.",
-  "bfce9883d7ef1bf7": "En del historik importerades inte",
+  "5e0e380e1154b19b": "Allt importerades inte",
+  "538f609b70627234": "{count, plural, one {{count} projekt kunde inte läggas till.} other {{count} projekt kunde inte läggas till.}}",
+  "ed2f3077617c32f8": "En del av trådhistoriken kunde inte importeras.",
   "7f1520773b596b7a": "{count, plural, one {Importerade {count} tråd} other {Importerade {count} trådar}}",
   "b923ddc935ea2555": "Kunde inte slutföra konfigurationen",
   "152184c4aefef5d1": "Dina inställningar kunde inte sparas. Försök igen.",
   "23ec0110d2170502": "Välkommen",
   "fd8f75f97a5c0e6d": "Importerar…",
   "cd609620fafff02b": "{count, plural, one {Importera {count} projekt och starta} other {Importera {count} projekt och starta}}",
-  "99decfb4ea686b61": "Importera trådar och starta",
   "88ddebac4d96eb62": "Starta",
   "9877b52c6722fe99": "Kunde inte aktivera {agent}",
   "15903f7ea6a43f95": "{action}: {agent}",
@@ -5708,12 +5709,7 @@
   "598d1d38b945c279": "Lägg till fler agenter",
   "615a8310fb4afa0b": "Konfigurera en agent",
   "878c6bcda7eb5adc": "Kunde inte kontrollera projekt. {error}",
-  "e6bcf138d25188d7": "{count, plural, one {Importera {count} projekt och dess trådar} other {Importera {count} projekt och deras trådar}}",
-  "d72f296745294c3a": "Importera projekt och deras trådar",
   "18d144bcd97f0371": "Dölj",
-  "54fc1526df1c0cce": "{count, plural, one {Granska alla {count}} other {Granska alla {count}}}",
-  "bd2304f25f6f999e": "{selected, plural, one {{selected} av {total} markerad} other {{selected} av {total} markerade}}",
-  "228cd9fd55a55070": "Kunde inte kontrollera projekten igen. {error}",
   "a8c7bd8349214c14": "Kunde inte spara Codex-konfigurationen",
   "5d973795984549fc": "Installera",
   "4c180d45134b7da4": "Granska kommandot och tryck sedan på Enter för att köra det.",
@@ -5722,9 +5718,7 @@
   "f3889aa139ecefa7": "Installera {agent}",
   "b79e42281b0acc9e": "{count, plural, one {Importerade {count} tråd.} other {Importerade {count} trådar.}}",
   "686dd0744640be73": "{count, plural, one {{count} tråd kunde inte importeras.} other {{count} trådar kunde inte importeras.}}",
-  "ce247a620407cec4": "{count, plural, one {Importerade {count} tråd. En del trådhistorik kunde inte importeras.} other {Importerade {count} trådar. En del trådhistorik kunde inte importeras.}}",
   "a0fd24f965eb070b": "Kunde inte importera trådhistorik.",
-  "a506c135c2183ac3": "{count, plural, one {{count} mapp} other {{count} mappar}}",
   "efc48b9736a534bc": "nu",
   "c13271db140ebbbb": "Välkommen till Ciel",
   "3cc77f9daa7eeafd": [
@@ -5743,8 +5737,10 @@
   ],
   "a6d3661c2829473e": "Konfigurera en agent för att fortsätta.",
   "213af6e148b238ba": "Fortsätt utan agent",
+  "d77b6dd21b7edc01": "Redan tillagda",
+  "7403c723c0ec360d": "Inga projekt hittades",
+  "76e446f5c28bd758": "Importera från {source}",
   "e02767564e6fc0ae": "Lägg till ditt första projekt",
-  "2a838df74c15e6a8": "Ett projekt är en mapp som dina agenter arbetar i.",
   "fcb059c4dd992d04": "Lägg till ett projekt",
   "5316e49de93aa61f": "Välj en mapp, klona ett repository eller starta ett nytt",
   "f77d000c0710f066": "Aktivera",
@@ -5757,24 +5753,6 @@
       "v": "v"
     },
     "…"
-  ],
-  "479c0cfec556167f": [
-    "Letar efter projekt i din ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "-historik…"
-  ],
-  "45194b35dc6d858a": [
-    "Från din ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "-historik"
   ],
   "2eb756ce7da7d95d": "Redo",
   "cade8b9f59f4b690": [
@@ -5792,7 +5770,6 @@
     " ",
     "i den här terminalen."
   ],
-  "9d9b9624c7bd95df": "Andra mappar",
   "d812fd8729a382df": [
     "Tillagd i ",
     {

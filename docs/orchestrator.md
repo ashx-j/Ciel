@@ -38,6 +38,6 @@ Read `docs/upstream-sync.md` before porting an upstream fix, syncing with upstre
 
 MIT requires T3's copyright notice and permission text to stay with every copy. `THIRD_PARTY_NOTICES.md` holds them and names the pin. Update the pin there when it moves.
 
-T3's MIT license covers source code only. Its trademark policy requires a fork to remove the names T3 Code, T3 Connect, and T3 Tools, the T3 wordmark, logos, and icons, and to say plainly that it is unofficial. Ciel copies no brand assets, and anything a user sees carries Ciel's name.
+T3's MIT license covers source code only. Its trademark policy requires a fork to remove the names T3 Code, T3 Connect, and T3 Tools, the T3 wordmark, logos, and icons, and to say plainly that it is unofficial. Ciel copies no brand assets, and anything a user sees carries Ciel's name. The one exception, Ash's choice, is T3 Code's app icon beside the T3 Code import on the welcome page (`T3CodeIcon` in `apps/web/src/components/Icons.tsx`).
 
 `CIEL_UNOFFICIAL_NOTICE` in `packages/shared/src/cielIdentity.ts` is the sentence that says Ciel is unofficial. The desktop About panel and Settings → About show it, and the Linux metainfo repeats it.

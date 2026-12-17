@@ -5688,14 +5688,15 @@
   "1cdf16e5edb6bd99": "this computer",
   "8893cd596459e03f": "Finishing setup",
   "761c68c5ba05cd29": "One moment.",
-  "bfce9883d7ef1bf7": "Some history was not imported",
+  "5e0e380e1154b19b": "Not everything was imported",
+  "538f609b70627234": "{count, plural, one {{count} project could not be added.} other {{count} projects could not be added.}}",
+  "ed2f3077617c32f8": "Some thread history could not be imported.",
   "7f1520773b596b7a": "{count, plural, one {Imported {count} thread} other {Imported {count} threads}}",
   "b923ddc935ea2555": "Could not finish setup",
   "152184c4aefef5d1": "Your settings could not be saved. Try again.",
   "23ec0110d2170502": "Welcome",
   "fd8f75f97a5c0e6d": "Importing…",
   "cd609620fafff02b": "{count, plural, one {Import {count} project and start} other {Import {count} projects and start}}",
-  "99decfb4ea686b61": "Import threads and start",
   "88ddebac4d96eb62": "Start",
   "9877b52c6722fe99": "Could not turn on {agent}",
   "15903f7ea6a43f95": "{action}: {agent}",
@@ -5711,12 +5712,7 @@
   "598d1d38b945c279": "Add more agents",
   "615a8310fb4afa0b": "Set up an agent",
   "878c6bcda7eb5adc": "Could not check projects. {error}",
-  "e6bcf138d25188d7": "{count, plural, one {Import {count} project and their threads} other {Import {count} projects and their threads}}",
-  "d72f296745294c3a": "Import projects and their threads",
   "18d144bcd97f0371": "Hide",
-  "54fc1526df1c0cce": "{count, plural, one {Review all {count}} other {Review all {count}}}",
-  "bd2304f25f6f999e": "{selected, plural, one {{selected} of {total} selected} other {{selected} of {total} selected}}",
-  "228cd9fd55a55070": "Could not check projects again. {error}",
   "a8c7bd8349214c14": "Could not save Codex setup",
   "5d973795984549fc": "Install",
   "4c180d45134b7da4": "Review the command, then press Enter to run it.",
@@ -5725,9 +5721,7 @@
   "f3889aa139ecefa7": "Install {agent}",
   "b79e42281b0acc9e": "{count, plural, one {Imported {count} thread.} other {Imported {count} threads.}}",
   "686dd0744640be73": "{count, plural, one {{count} thread could not be imported.} other {{count} threads could not be imported.}}",
-  "ce247a620407cec4": "{count, plural, one {Imported {count} thread. Some thread history could not be imported.} other {Imported {count} threads. Some thread history could not be imported.}}",
   "a0fd24f965eb070b": "Could not import thread history.",
-  "a506c135c2183ac3": "{count, plural, one {{count} folder} other {{count} folders}}",
   "efc48b9736a534bc": "now",
   "c13271db140ebbbb": "Welcome to Ciel",
   "3cc77f9daa7eeafd": [
@@ -5746,8 +5740,10 @@
   ],
   "a6d3661c2829473e": "Set up one agent to continue.",
   "213af6e148b238ba": "Continue without an agent",
+  "d77b6dd21b7edc01": "Already added",
+  "7403c723c0ec360d": "No projects found",
+  "76e446f5c28bd758": "Import from {source}",
   "e02767564e6fc0ae": "Add your first project",
-  "2a838df74c15e6a8": "A project is a folder your agents work in.",
   "fcb059c4dd992d04": "Add a project",
   "5316e49de93aa61f": "Pick a folder, clone a repository, or start a new one",
   "f77d000c0710f066": "Turn on",
@@ -5760,24 +5756,6 @@
       "v": "v"
     },
     "…"
-  ],
-  "479c0cfec556167f": [
-    "Looking for projects in your ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " history…"
-  ],
-  "45194b35dc6d858a": [
-    "From your ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " history"
   ],
   "2eb756ce7da7d95d": "Ready",
   "cade8b9f59f4b690": [
@@ -5795,7 +5773,6 @@
     " ",
     "in this terminal."
   ],
-  "9d9b9624c7bd95df": "Other folders",
   "d812fd8729a382df": [
     "Added to ",
     {

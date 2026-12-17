@@ -5684,14 +5684,15 @@
   "1cdf16e5edb6bd99": "este equipo",
   "8893cd596459e03f": "Terminando la configuración",
   "761c68c5ba05cd29": "Un momento.",
-  "bfce9883d7ef1bf7": "Parte del historial no se importó",
+  "5e0e380e1154b19b": "No se importó todo",
+  "538f609b70627234": "{count, plural, one {No se pudo añadir {count} proyecto.} other {No se pudieron añadir {count} proyectos.}}",
+  "ed2f3077617c32f8": "No se pudo importar parte del historial de hilos.",
   "7f1520773b596b7a": "{count, plural, one {Se importó {count} hilo} other {Se importaron {count} hilos}}",
   "b923ddc935ea2555": "No se pudo terminar la configuración",
   "152184c4aefef5d1": "No se pudieron guardar tus ajustes. Vuelve a intentarlo.",
   "23ec0110d2170502": "Te damos la bienvenida",
   "fd8f75f97a5c0e6d": "Importando…",
   "cd609620fafff02b": "{count, plural, one {Importar {count} proyecto y empezar} other {Importar {count} proyectos y empezar}}",
-  "99decfb4ea686b61": "Importar hilos y empezar",
   "88ddebac4d96eb62": "Empezar",
   "9877b52c6722fe99": "No se pudo activar {agent}",
   "15903f7ea6a43f95": "{action}: {agent}",
@@ -5707,12 +5708,7 @@
   "598d1d38b945c279": "Añadir más agentes",
   "615a8310fb4afa0b": "Configurar un agente",
   "878c6bcda7eb5adc": "No se pudieron comprobar los proyectos. {error}",
-  "e6bcf138d25188d7": "{count, plural, one {Importar {count} proyecto y sus hilos} other {Importar {count} proyectos y sus hilos}}",
-  "d72f296745294c3a": "Importar proyectos y sus hilos",
   "18d144bcd97f0371": "Ocultar",
-  "54fc1526df1c0cce": "{count, plural, one {Revisar {count}} other {Revisar los {count}}}",
-  "bd2304f25f6f999e": "{selected, plural, one {{selected} de {total} seleccionado} other {{selected} de {total} seleccionados}}",
-  "228cd9fd55a55070": "No se pudieron volver a comprobar los proyectos. {error}",
   "a8c7bd8349214c14": "No se pudo guardar la configuración de Codex",
   "5d973795984549fc": "Instalar",
   "4c180d45134b7da4": "Revisa el comando y pulsa Enter para ejecutarlo.",
@@ -5721,9 +5717,7 @@
   "f3889aa139ecefa7": "Instalar {agent}",
   "b79e42281b0acc9e": "{count, plural, one {Se importó {count} hilo.} other {Se importaron {count} hilos.}}",
   "686dd0744640be73": "{count, plural, one {No se pudo importar {count} hilo.} other {No se pudieron importar {count} hilos.}}",
-  "ce247a620407cec4": "{count, plural, one {Se importó {count} hilo. Parte del historial de hilos no se pudo importar.} other {Se importaron {count} hilos. Parte del historial de hilos no se pudo importar.}}",
   "a0fd24f965eb070b": "No se pudo importar el historial de hilos.",
-  "a506c135c2183ac3": "{count, plural, one {{count} carpeta} other {{count} carpetas}}",
   "efc48b9736a534bc": "ahora",
   "c13271db140ebbbb": "Te damos la bienvenida a Ciel",
   "3cc77f9daa7eeafd": [
@@ -5742,8 +5736,10 @@
   ],
   "a6d3661c2829473e": "Configura un agente para continuar.",
   "213af6e148b238ba": "Continuar sin agente",
+  "d77b6dd21b7edc01": "Ya añadidos",
+  "7403c723c0ec360d": "No se encontraron proyectos",
+  "76e446f5c28bd758": "Importar desde {source}",
   "e02767564e6fc0ae": "Añade tu primer proyecto",
-  "2a838df74c15e6a8": "Un proyecto es una carpeta en la que trabajan tus agentes.",
   "fcb059c4dd992d04": "Añadir un proyecto",
   "5316e49de93aa61f": "Elige una carpeta, clona un repositorio o empieza uno nuevo",
   "f77d000c0710f066": "Activar",
@@ -5756,23 +5752,6 @@
       "v": "v"
     },
     "…"
-  ],
-  "479c0cfec556167f": [
-    "Buscando proyectos en tu historial de ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "…"
-  ],
-  "45194b35dc6d858a": [
-    "De tu historial de ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
   ],
   "2eb756ce7da7d95d": "Listo",
   "cade8b9f59f4b690": [
@@ -5790,7 +5769,6 @@
     " ",
     "en esta terminal."
   ],
-  "9d9b9624c7bd95df": "Otras carpetas",
   "d812fd8729a382df": [
     "Añadido a ",
     {
