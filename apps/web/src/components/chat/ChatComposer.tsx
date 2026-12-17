@@ -3097,9 +3097,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         readonly targetKey: string;
       },
     ) => {
+      if (!composerMountedRef.current) return;
       // A question that opened behind the dialog, or another draft, must not receive the key.
       if (
         result === null ||
+        projectSelectionRequired ||
         pendingUserInputs.length > 0 ||
         attachmentTargetKey !== paste.targetKey
       ) {
@@ -3124,6 +3126,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       activeThreadId === null ||
       isLiteralPendingAnswer ||
       pendingUserInputs.length > 0 ||
+      projectSelectionRequired ||
       !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
     ) {
       return false;

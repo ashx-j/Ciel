@@ -35,5 +35,6 @@ export function maskKey(value: string): string {
 
 /** What the message carries in place of the key. Agents read it, so it stays English. */
 export function pastedKeyReference(name: string, file: string): string {
-  return `${name} (saved in ${file}; use "$(cat ${file})" in a command and never print it)`;
+  const quoted = `'${file.replaceAll("'", `'\\''`)}'`;
+  return `${name} (saved in ${file}; use "$(cat ${quoted})" in a command and never print it)`;
 }

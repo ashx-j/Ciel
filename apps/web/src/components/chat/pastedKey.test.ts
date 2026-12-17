@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { detectPastedKey, maskKey } from "./pastedKey";
+import { detectPastedKey, maskKey, pastedKeyReference } from "./pastedKey";
 
 describe("detectPastedKey", () => {
   it("names a key by its provider prefix", () => {
@@ -28,5 +28,13 @@ describe("maskKey", () => {
     expect(maskKey("sk-or-v1-0123456789abcdef35cc")).toBe("sk-or-••••••••35cc");
     expect(maskKey("AKIA0123456789ABCDEF")).toBe("AKIA••••••••CDEF");
     expect(maskKey("sk-abcdefghijklmnopqrst-1234")).toBe("sk-••••••••1234");
+  });
+});
+
+describe("pastedKeyReference", () => {
+  it("quotes the path for the shell", () => {
+    expect(pastedKeyReference("GITHUB_TOKEN", "/home/Ash's PC/key")).toBe(
+      `GITHUB_TOKEN (saved in /home/Ash's PC/key; use "$(cat '/home/Ash'\\''s PC/key')" in a command and never print it)`,
+    );
   });
 });

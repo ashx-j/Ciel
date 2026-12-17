@@ -19,7 +19,7 @@ import {
 } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Label } from "../ui/label";
-import { maskKey, pastedKeyReference, type PastedKey } from "./pastedKey";
+import { detectPastedKey, maskKey, pastedKeyReference, type PastedKey } from "./pastedKey";
 
 /** Null when the user dismissed the dialog. */
 export type PastedKeyResult =
@@ -131,6 +131,12 @@ function PastedKeyDialog(props: PastedKeyRequest) {
                 aria-invalid={error !== null}
                 aria-describedby={error !== null ? errorId : undefined}
                 onChange={(event) => setName(event.target.value)}
+                // The name goes into the message, so it must never hold a key.
+                onPaste={(event) => {
+                  if (detectPastedKey(event.clipboardData.getData("text/plain"))) {
+                    event.preventDefault();
+                  }
+                }}
               />
               {error !== null ? (
                 <p id={errorId} role="alert" className="text-destructive text-xs">
