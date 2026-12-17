@@ -6,18 +6,13 @@ import {
   setLocalStorageItem,
 } from "../hooks/useLocalStorage";
 
-// What the splash needs to draw the chat background in its first frame. It lives in localStorage,
-// the only storage a page can read before it paints. The script at the end of index.html reads
-// the same keys.
-const LOOK_STORAGE_KEY = "ciel:chat-background-look";
+// What the app needs to draw the chat background in its first frame. It lives in localStorage,
+// which the app reads synchronously, unlike IndexedDB.
 const previewStorageKey = (slot: "dark" | "light") => `ciel:chat-background-preview:${slot}`;
 // The first size whose data URL fits the budget is kept. localStorage holds about 5 million
 // characters for everything the app keeps there, composer drafts included.
 const PREVIEW_LONG_SIDES_PX = [1600, 1200, 800];
 const PREVIEW_MAX_CHARACTERS = 400_000;
-
-/** How the chat draws its background: the veil's strength in percent and the image's blur. */
-const ChatBackgroundLook = Schema.Struct({ dim: Schema.Number, blurPx: Schema.Number });
 
 const SavedChatBackground = Schema.Struct({
   /** A data URL of the image, scaled down. Null when none fits in storage. */
@@ -34,14 +29,6 @@ const SavedChatBackground = Schema.Struct({
 });
 type SavedChatBackground = typeof SavedChatBackground.Type;
 
-export function rememberChatBackgroundLook(look: typeof ChatBackgroundLook.Type): void {
-  try {
-    setLocalStorageItem(LOOK_STORAGE_KEY, look, ChatBackgroundLook);
-  } catch {
-    // Without it the splash stays plain.
-  }
-}
-
 export function rememberedChatBackground(slot: "dark" | "light"): SavedChatBackground | null {
   try {
     return getLocalStorageItem(previewStorageKey(slot), SavedChatBackground);
@@ -51,8 +38,8 @@ export function rememberedChatBackground(slot: "dark" | "light"): SavedChatBackg
 }
 
 /**
- * Keeps what the splash draws for a mode on the next launch, or forgets it. When storage has no
- * room for the preview, the rest is kept without it, so the splash still knows the mode has an
+ * Keeps what the app first draws for a mode on the next launch, or forgets it. When storage has
+ * no room for the preview, the rest is kept without it, so the app still knows the mode has an
  * image of its own.
  */
 export function rememberChatBackground(

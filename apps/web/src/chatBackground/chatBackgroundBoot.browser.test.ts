@@ -1,10 +1,8 @@
 import { expect, it, vi } from "vite-plus/test";
 
-import indexHtml from "../../index.html?raw";
 import {
   chatBackgroundPreview,
   rememberChatBackground,
-  rememberChatBackgroundLook,
   rememberedChatBackground,
 } from "./chatBackgroundBoot";
 
@@ -49,15 +47,7 @@ async function pngFile(name: string, width: number, height: number) {
   });
 }
 
-function runSplashScript() {
-  const script = indexHtml.match(
-    /<script>(\s*\/\/ Draws the saved chat background[\s\S]*?)<\/script>/,
-  );
-  if (!script?.[1]) throw new Error("Could not find the splash's chat background script.");
-  new Function(script[1])();
-}
-
-it("replaces a stale preview, drops one without a file, and hands the splash script what is left", async () => {
+it("replaces a stale preview and drops one without a file", async () => {
   const canvas = new OffscreenCanvas(48, 32);
   canvas.getContext("2d")!.fillRect(0, 0, 48, 32);
   const picture = await canvas.convertToBlob({ type: "image/png" });
@@ -77,7 +67,6 @@ it("replaces a stale preview, drops one without a file, and hands the splash scr
   };
   rememberChatBackground("dark", { ...stale, name: "old.jpg" });
   rememberChatBackground("light", { ...stale, name: "sunset.jpg" });
-  rememberChatBackgroundLook({ dim: 60, blurPx: 4 });
 
   // Imported after the seeding, as on a page load: the store starts from what localStorage holds.
   const { getChatBackgroundImages, subscribeChatBackgroundImages } =
@@ -99,29 +88,9 @@ it("replaces a stale preview, drops one without a file, and hands the splash scr
   expect(dark!.preview).not.toBe(stale.preview);
   expect(light).toBeNull();
   expect(rememberedChatBackground("light")).toBeNull();
-
-  const splash = document.createElement("div");
-  splash.id = "boot-shell";
-  document.body.append(splash);
-  const wasDark = document.documentElement.classList.contains("dark");
-  using _page = {
-    [Symbol.dispose]: () => {
-      splash.remove();
-      document.documentElement.classList.toggle("dark", wasDark);
-    },
-  };
-  // Light mode has no image left, so the splash shows dark's.
-  document.documentElement.classList.remove("dark");
-  runSplashScript();
-
-  expect(splash.dataset.backdrop).toBe("");
-  expect(splash.style.getPropertyValue("--boot-backdrop-image")).toBe(`url("${dark!.preview}")`);
-  expect(splash.style.getPropertyValue("--boot-backdrop-position")).toBe("20% 80%");
-  expect(splash.style.getPropertyValue("--boot-backdrop-blur")).toBe("4px");
-  expect(splash.style.getPropertyValue("--boot-backdrop-dim")).toBe("60%");
 });
 
-it("keeps the splash's preview in step when an image is saved, moved and removed", async () => {
+it("keeps the preview in step when an image is saved, moved and removed", async () => {
   const { moveChatBackgroundImage, removeChatBackgroundImage, saveChatBackgroundImage } =
     await import("./chatBackgroundImages");
   expect(await saveChatBackgroundImage("light", await pngFile("dunes.png", 64, 40))).toBeNull();

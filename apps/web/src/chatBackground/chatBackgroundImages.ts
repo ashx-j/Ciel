@@ -136,7 +136,7 @@ function replaceImage(slot: ChatBackgroundSlot, image: ChatBackgroundImage | nul
   for (const listener of listeners) listener();
 }
 
-/** Keeps the mode's preview and position for the next launch's splash. */
+/** Keeps the mode's preview and position for the next launch. */
 function rememberImage(slot: ChatBackgroundSlot) {
   const image = images[slot];
   rememberChatBackground(
