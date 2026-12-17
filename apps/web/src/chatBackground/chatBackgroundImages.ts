@@ -218,16 +218,95 @@ async function openSavedFile(file: File) {
   };
 }
 
+/**
+ * Whether the file has more than one frame. Only the first frame's pixels are checked for
+ * transparency, so a later one could show the preview through it. A browser without ImageDecoder
+ * counts every type but JPEG.
+ */
+async function isAnimated(file: File): Promise<boolean> {
+  if (typeof ImageDecoder === "undefined") return file.type !== "image/jpeg";
+  let decoder: ImageDecoder | null = null;
+  try {
+    decoder = new ImageDecoder({ data: file.stream(), type: file.type });
+    await decoder.tracks.ready;
+    return decoder.tracks.selectedTrack?.animated ?? false;
+  } catch {
+    return file.type !== "image/jpeg";
+  } finally {
+    decoder?.close();
+  }
+}
+
 /** Decodes a file whole, which finds a damaged one, and makes its preview. */
 async function decode(file: File) {
   try {
-    const bitmap = await createImageBitmap(file);
+    const [bitmap, animated] = await Promise.all([createImageBitmap(file), isAnimated(file)]);
     const { width, height } = bitmap;
-    const preview = await chatBackgroundPreview(bitmap);
+    const { preview, opaque } = await chatBackgroundPreview(bitmap);
     bitmap.close();
-    return { width, height, ...preview };
+    return { width, height, preview, opaque: opaque && !animated };
   } catch {
     return null;
+  }
+}
+
+const isOfFile = (
+  file: File | undefined,
+  image: Pick<ChatBackgroundImage, "fileSize" | "fileModifiedAt">,
+) => file?.size === image.fileSize && file.lastModified === image.fileModifiedAt;
+
+/** Shows what another window saved for the mode, with its preview when that is of the same file. */
+async function showSaved(
+  slot: ChatBackgroundSlot,
+  shownUrl: string | undefined,
+  file: File | undefined,
+  position: ChatBackgroundPosition | undefined,
+) {
+  const opened = file ? await openSavedFile(file) : null;
+  if (images[slot]?.url !== shownUrl) {
+    if (opened) URL.revokeObjectURL(opened.url);
+    return;
+  }
+  const kept = rememberedChatBackground(slot);
+  const preview = kept && isOfFile(file, kept) ? kept : null;
+  replaceImage(
+    slot,
+    opened && {
+      ...opened,
+      preview: preview?.preview ?? null,
+      opaque: preview?.opaque ?? false,
+      position: position ?? CENTERED_CHAT_BACKGROUND,
+    },
+  );
+}
+
+/**
+ * Keeps the mode's preview and position for the next launch, and runs `write` in the same
+ * transaction, while the mode's image is of its saved file. When another window has replaced or
+ * removed that file, this writes nothing and shows what the other window saved.
+ */
+async function rememberIfSaved(
+  slot: ChatBackgroundSlot,
+  write?: (store: IDBObjectStore, image: ChatBackgroundImage) => Promise<unknown>,
+): Promise<void> {
+  try {
+    const stale = await withStore(write ? "readwrite" : "readonly", async (store) => {
+      const [file, position] = await Promise.all([
+        settled<File | undefined>(store.get(slot)),
+        settled<ChatBackgroundPosition | undefined>(store.get(positionKey(slot))),
+      ]);
+      const image = images[slot];
+      if (image ? !isOfFile(file, image) : file) return { url: image?.url, file, position };
+      // IndexedDB runs one transaction on the store at a time, across windows too, and a window
+      // that saves or removes a file writes localStorage after its transaction. Writing inside
+      // this one keeps a stale preview from landing after theirs.
+      rememberImage(slot);
+      if (image && write) await write(store, image);
+      return null;
+    });
+    if (stale) await showSaved(slot, stale.url, stale.file, stale.position);
+  } catch (error) {
+    console.error("Could not save the chat background.", error);
   }
 }
 
@@ -238,7 +317,7 @@ async function addPreview(slot: ChatBackgroundSlot, file: File) {
   const image = images[slot];
   if (!decoded || !image || image.url !== url) return;
   replaceImage(slot, { ...image, preview: decoded.preview, opaque: decoded.opaque });
-  rememberImage(slot);
+  await rememberIfSaved(slot);
 }
 
 function loadChatBackgroundImages(): Promise<void> {
@@ -265,10 +344,7 @@ function loadChatBackgroundImages(): Promise<void> {
           if (image) URL.revokeObjectURL(image.url);
         } else if (image && file) {
           // A file other than the one last session previewed was saved in another window.
-          const kept =
-            shown?.fileSize === image.fileSize && shown.fileModifiedAt === image.fileModifiedAt
-              ? shown
-              : null;
+          const kept = shown && isOfFile(file, shown) ? shown : null;
           // A move made while this read ran is newer than the position it returned.
           const current =
             kept && moved.has(slot) ? kept.position : (position ?? CENTERED_CHAT_BACKGROUND);
@@ -280,12 +356,12 @@ function loadChatBackgroundImages(): Promise<void> {
           });
           if (!kept?.preview) void addPreview(slot, file);
           else if (backgroundPositionCss(kept.position) !== backgroundPositionCss(current)) {
-            rememberImage(slot);
+            void rememberIfSaved(slot);
           }
         } else {
           // No file is left, so whatever the last session kept is stale.
           if (shown) replaceImage(slot, null);
-          rememberChatBackground(slot, null);
+          void rememberIfSaved(slot);
         }
       }
     },
@@ -338,7 +414,6 @@ export function removeChatBackgroundImage(slot: ChatBackgroundSlot): Promise<voi
   return inOrder(async () => {
     await loadChatBackgroundImages();
     replaceImage(slot, null);
-    rememberImage(slot);
     try {
       await withStore("readwrite", (store) =>
         Promise.all([settled(store.delete(slot)), settled(store.delete(positionKey(slot)))]),
@@ -346,10 +421,15 @@ export function removeChatBackgroundImage(slot: ChatBackgroundSlot): Promise<voi
     } catch (error) {
       console.error("Could not remove the saved chat background.", error);
     }
+    // After the removal commits, so a window that moves the image meanwhile cannot write it back.
+    rememberImage(slot);
   });
 }
 
-/** Moves a mode's image on screen. `persist` also saves the position, which a drag does once it ends. */
+/**
+ * Moves a mode's image on screen. `persist` also saves the position, which a drag does once it
+ * ends, unless another window has replaced or removed the image since.
+ */
 export async function moveChatBackgroundImage(
   slot: ChatBackgroundSlot,
   position: ChatBackgroundPosition,
@@ -360,10 +440,9 @@ export async function moveChatBackgroundImage(
   moved.add(slot);
   replaceImage(slot, { ...image, position });
   if (!persist) return;
-  rememberImage(slot);
-  try {
-    await withStore("readwrite", (store) => settled(store.put(position, positionKey(slot))));
-  } catch (error) {
-    console.error("Could not save the chat background's position.", error);
-  }
+  await inOrder(() =>
+    rememberIfSaved(slot, (store, current) =>
+      settled(store.put(current.position, positionKey(slot))),
+    ),
+  );
 }

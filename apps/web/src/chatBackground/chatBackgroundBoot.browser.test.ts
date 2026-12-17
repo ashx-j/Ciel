@@ -8,21 +8,45 @@ import {
   rememberedChatBackground,
 } from "./chatBackgroundBoot";
 
-/** Writes what an earlier session saved, in the layout chatBackgroundImages.ts reads. */
-async function seedSavedFiles(entries: ReadonlyArray<readonly [key: string, value: unknown]>) {
+/** Runs `use` in a transaction on the saved files, in the layout chatBackgroundImages.ts reads. */
+async function inSavedFiles<Value>(
+  mode: IDBTransactionMode,
+  use: (store: IDBObjectStore) => Value,
+): Promise<Value> {
   const open = indexedDB.open("ciel-chat-backgrounds", 1);
   open.onupgradeneeded = () => open.result.createObjectStore("images");
   await new Promise((resolve, reject) => {
     open.onsuccess = resolve;
     open.onerror = reject;
   });
-  const transaction = open.result.transaction("images", "readwrite");
-  for (const [key, value] of entries) transaction.objectStore("images").put(value, key);
+  const transaction = open.result.transaction("images", mode);
+  const value = use(transaction.objectStore("images"));
   await new Promise((resolve, reject) => {
     transaction.oncomplete = resolve;
     transaction.onabort = reject;
   });
   open.result.close();
+  return value;
+}
+
+/** Saves files as an earlier session or another window would. An undefined value removes the key. */
+const changeSavedFiles = (entries: ReadonlyArray<readonly [key: string, value: unknown]>) =>
+  inSavedFiles("readwrite", (store) => {
+    for (const [key, value] of entries) {
+      if (value === undefined) store.delete(key);
+      else store.put(value, key);
+    }
+  });
+
+const readSavedFile = async (key: string): Promise<unknown> =>
+  (await inSavedFiles("readonly", (store) => store.get(key))).result;
+
+async function pngFile(name: string, width: number, height: number) {
+  const canvas = new OffscreenCanvas(width, height);
+  canvas.getContext("2d")!.fillRect(0, 0, width, height);
+  return new File([await canvas.convertToBlob({ type: "image/png" })], name, {
+    type: "image/png",
+  });
 }
 
 function runSplashScript() {
@@ -37,7 +61,7 @@ it("replaces a stale preview, drops one without a file, and hands the splash scr
   const canvas = new OffscreenCanvas(48, 32);
   canvas.getContext("2d")!.fillRect(0, 0, 48, 32);
   const picture = await canvas.convertToBlob({ type: "image/png" });
-  await seedSavedFiles([
+  await changeSavedFiles([
     ["dark", new File([picture], "storm.png", { type: "image/png" })],
     ["dark-position", { x: 20, y: 80 }],
   ]);
@@ -100,15 +124,7 @@ it("replaces a stale preview, drops one without a file, and hands the splash scr
 it("keeps the splash's preview in step when an image is saved, moved and removed", async () => {
   const { moveChatBackgroundImage, removeChatBackgroundImage, saveChatBackgroundImage } =
     await import("./chatBackgroundImages");
-  const canvas = new OffscreenCanvas(64, 40);
-  canvas.getContext("2d")!.fillRect(0, 0, 64, 40);
-  const picture = await canvas.convertToBlob({ type: "image/png" });
-
-  const problem = await saveChatBackgroundImage(
-    "light",
-    new File([picture], "dunes.png", { type: "image/png" }),
-  );
-  expect(problem).toBeNull();
+  expect(await saveChatBackgroundImage("light", await pngFile("dunes.png", 64, 40))).toBeNull();
   const saved = rememberedChatBackground("light");
   expect(saved).toMatchObject({
     preview: expect.stringMatching(/^data:image\//),
@@ -133,4 +149,136 @@ it("tells an opaque picture from one with a see-through pixel", async () => {
   context.fillRect(0, 0, 48, 32);
   context.clearRect(47, 31, 1, 1);
   expect((await chatBackgroundPreview(canvas.transferToImageBitmap())).opaque).toBe(false);
+});
+
+it("draws an animated image without its preview under it, since a later frame can be see-through", async () => {
+  const {
+    backgroundImageCss,
+    getChatBackgroundImages,
+    removeChatBackgroundImage,
+    saveChatBackgroundImage,
+  } = await import("./chatBackgroundImages");
+  // 2 frames of 1 pixel: opaque red, then see-through.
+  const gif = new File(
+    [
+      new Uint8Array([
+        ...new TextEncoder().encode("GIF89a"),
+        1,
+        0,
+        1,
+        0,
+        128,
+        0,
+        0,
+        255,
+        0,
+        0,
+        0,
+        0,
+        0,
+        33,
+        249,
+        4,
+        9,
+        10,
+        0,
+        1,
+        0,
+        44,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        2,
+        2,
+        68,
+        1,
+        0,
+        33,
+        249,
+        4,
+        1,
+        10,
+        0,
+        1,
+        0,
+        44,
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        1,
+        0,
+        0,
+        2,
+        2,
+        76,
+        1,
+        0,
+        59,
+      ]),
+    ],
+    "blink.gif",
+    { type: "image/gif" },
+  );
+  expect(await saveChatBackgroundImage("light", gif)).toBeNull();
+  const light = getChatBackgroundImages().light!;
+  expect(light.opaque).toBe(false);
+  expect(backgroundImageCss(light)).toBe(`url("${light.url}")`);
+  await removeChatBackgroundImage("light");
+});
+
+it("writes nothing back when moving an image that another window removed or replaced", async () => {
+  const {
+    getChatBackgroundImages,
+    moveChatBackgroundImage,
+    removeChatBackgroundImage,
+    saveChatBackgroundImage,
+  } = await import("./chatBackgroundImages");
+  expect(await saveChatBackgroundImage("light", await pngFile("dunes.png", 64, 40))).toBeNull();
+
+  // Another window removes the image, from IndexedDB and then from localStorage.
+  await changeSavedFiles([
+    ["light", undefined],
+    ["light-position", undefined],
+  ]);
+  rememberChatBackground("light", null);
+  await moveChatBackgroundImage("light", { x: 10, y: 90 }, { persist: true });
+  expect(rememberedChatBackground("light")).toBeNull();
+  expect(await readSavedFile("light-position")).toBeUndefined();
+  expect(getChatBackgroundImages().light).toBeNull();
+
+  // Another window replaces the image and moves the new one.
+  expect(await saveChatBackgroundImage("light", await pngFile("dunes.png", 64, 40))).toBeNull();
+  const tide = await pngFile("tide.png", 30, 20);
+  const tideRecord = {
+    ...rememberedChatBackground("light")!,
+    name: tide.name,
+    fileSize: tide.size,
+    fileModifiedAt: tide.lastModified,
+    width: 30,
+    height: 20,
+    position: { x: 30, y: 70 },
+  };
+  await changeSavedFiles([
+    ["light", tide],
+    ["light-position", tideRecord.position],
+  ]);
+  rememberChatBackground("light", tideRecord);
+  await moveChatBackgroundImage("light", { x: 10, y: 90 }, { persist: true });
+  expect(rememberedChatBackground("light")).toEqual(tideRecord);
+  expect(await readSavedFile("light-position")).toEqual(tideRecord.position);
+  expect(getChatBackgroundImages().light).toMatchObject({
+    name: "tide.png",
+    preview: tideRecord.preview,
+    position: tideRecord.position,
+  });
+  await removeChatBackgroundImage("light");
 });
