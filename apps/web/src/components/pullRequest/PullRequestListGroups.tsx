@@ -4,6 +4,7 @@ import { useMessages } from "gt-react";
 import { useDeferredValue, type RefCallback } from "react";
 
 import { cn } from "~/lib/utils";
+import { SettingsGroup } from "../settings/SettingsGroup";
 import {
   pullRequestEntryKey,
   scorePullRequestMatch,
@@ -50,7 +51,7 @@ function PullRequestGroupHeader({
   return (
     <div
       className={cn(
-        "flex items-center gap-2 px-3 pb-1.5 text-xs font-medium",
+        "flex items-center gap-2 px-4 pb-2 text-xs font-medium",
         waitsOnViewer ? "text-foreground" : "text-muted-foreground",
       )}
     >
@@ -113,47 +114,50 @@ export function PullRequestListGroups({
     <PullRequestSpeedModeProvider>
       <div className={cn("space-y-6", sweepingKeys.size > 0 && "**:pointer-events-none")}>
         {shownGroups.map((group) => (
-          <div key={group.key} className="space-y-1">
+          <section key={group.key}>
             {group.label ? (
               <PullRequestGroupHeader
                 group={group}
                 count={counts.get(group.key) ?? group.entries.length}
               />
             ) : null}
-            {group.entries.map((entry) => {
-              const entryKey = pullRequestEntryKey(entry);
-              const environmentLabel = environmentLabels?.get(entry.environmentId);
-              return (
-                <PullRequestRow
-                  key={entryKey}
-                  statsKey={entryKey}
-                  statsRef={statsRef}
-                  entry={entry}
-                  showAuthor={group.key !== "authored"}
-                  showRepository={showRepository}
-                  showProvider={showProvider}
-                  {...(environmentLabel !== undefined ? { environmentLabel } : {})}
-                  matchedElsewhere={
-                    query.length > 0 &&
-                    scorePullRequestMatch(entry, query) <= MATCHED_ELSEWHERE_SCORE
-                  }
-                  selected={
-                    selected?.environmentId === entry.environmentId &&
-                    selected.repository === entry.repository &&
-                    selected.host?.toLowerCase() === entry.host.toLowerCase() &&
-                    selected.number === entry.number
-                  }
-                  onSelect={onSelect}
-                  onIntent={onIntent}
-                  hostActions={hostActionsOf(entry)}
-                  onActed={onActed}
-                  closing={closingKeys.has(entryKey)}
-                  sweeping={sweepingKeys.has(entryKey)}
-                  onCloseSweepStart={onCloseSweepStart}
-                />
-              );
-            })}
-          </div>
+            {/* The same card as a Settings group, so the list carries Ciel's section shadow. */}
+            <SettingsGroup divided={false} className="space-y-0.5 p-1">
+              {group.entries.map((entry) => {
+                const entryKey = pullRequestEntryKey(entry);
+                const environmentLabel = environmentLabels?.get(entry.environmentId);
+                return (
+                  <PullRequestRow
+                    key={entryKey}
+                    statsKey={entryKey}
+                    statsRef={statsRef}
+                    entry={entry}
+                    showAuthor={group.key !== "authored"}
+                    showRepository={showRepository}
+                    showProvider={showProvider}
+                    {...(environmentLabel !== undefined ? { environmentLabel } : {})}
+                    matchedElsewhere={
+                      query.length > 0 &&
+                      scorePullRequestMatch(entry, query) <= MATCHED_ELSEWHERE_SCORE
+                    }
+                    selected={
+                      selected?.environmentId === entry.environmentId &&
+                      selected.repository === entry.repository &&
+                      selected.host?.toLowerCase() === entry.host.toLowerCase() &&
+                      selected.number === entry.number
+                    }
+                    onSelect={onSelect}
+                    onIntent={onIntent}
+                    hostActions={hostActionsOf(entry)}
+                    onActed={onActed}
+                    closing={closingKeys.has(entryKey)}
+                    sweeping={sweepingKeys.has(entryKey)}
+                    onCloseSweepStart={onCloseSweepStart}
+                  />
+                );
+              })}
+            </SettingsGroup>
+          </section>
         ))}
       </div>
     </PullRequestSpeedModeProvider>

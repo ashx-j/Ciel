@@ -155,9 +155,6 @@ function PullRequestRowStatus({ entry }: { entry: EnvironmentPullRequestEntry })
 
 const PAGE_ROW_CLASS = "gap-3 px-3 py-2.5";
 
-// The same lift as a menu popup, so the open pull request reads as raised.
-const SELECTED_ROW_CLASS = "bg-popover shadow-menu dark:shadow-menu-dark";
-
 export type PullRequestRowTarget = Pick<
   EnvironmentPullRequestEntry,
   "environmentId" | "projectId" | "host" | "repository" | "number"
@@ -209,8 +206,8 @@ function PullRequestRowImpl({
       data-pull-request-stats-key={statsKey}
       data-pull-request-key={statsKey}
       className={cn(
-        "flex items-center rounded-lg transition-[background-color,box-shadow] duration-150 ease-out [content-visibility:auto] [contain-intrinsic-block-size:60px]",
-        selected ? SELECTED_ROW_CLASS : "hover:bg-accent/35",
+        "flex items-center rounded-lg transition-colors duration-150 ease-out [content-visibility:auto] [contain-intrinsic-block-size:60px]",
+        selected ? "bg-accent" : "hover:bg-accent/50",
       )}
     >
       <button
