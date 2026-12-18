@@ -309,6 +309,8 @@ import { PLUGIN_CONTEXT_KIND } from "../../plugins/pluginRegistry";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
+import { PastedKeyDialog, type PastedKeyRequest, type PastedKeyResult } from "./PastedKeyDialog";
+import { detectPastedKey } from "./pastedKey";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
   const armed = Date.now() <= deadline.current;
@@ -1138,6 +1140,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const isMobileViewport = useMediaQuery("max-sm");
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const [isComposerFocused, setIsComposerFocused] = useState(false);
+  const [keyRequest, setKeyRequest] = useState<PastedKeyRequest | null>(null);
   const [composerSubmissionError, setComposerSubmissionError] = useState<string | null>(null);
   const [composerMenuAnchor, setComposerMenuAnchor] = useState<HTMLDivElement | null>(null);
   const [hasWrappedPrompt, observeWrappedPrompt] = useComposerMultilinePrompt();
@@ -1651,6 +1654,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const [shownComposerSessionKey, setShownComposerSessionKey] = useState(composerSessionKey);
   if (shownComposerSessionKey !== composerSessionKey) {
     setShownComposerSessionKey(composerSessionKey);
+    setKeyRequest(null);
     setComposerHighlightedItemId(null);
     setComposerHighlightedSearchKey(null);
     setComposerSubmissionError(null);
@@ -3084,6 +3088,69 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
   const addComposerFoldersStable = useStableCallback(addComposerFolders);
 
+  // Reads the composer as it is when the dialog closes, not as it was at the paste.
+  const finishPastedKey = useStableCallback(
+    (
+      result: PastedKeyResult,
+      paste: {
+        readonly key: PastedKeyRequest["pastedKey"];
+        readonly text: string;
+        readonly selection: { readonly start: number; readonly end: number };
+        readonly prompt: string;
+        readonly targetKey: string;
+      },
+    ) => {
+      if (!composerMountedRef.current || keyRequest?.pastedKey !== paste.key) return;
+      setKeyRequest(null);
+      // A question that opened behind the dialog, or another draft, must not receive the key.
+      if (
+        result === null ||
+        projectSelectionRequired ||
+        pendingUserInputs.length > 0 ||
+        attachmentTargetKey !== paste.targetKey
+      ) {
+        scheduleComposerFocus();
+        return;
+      }
+      const text = result.kind === "as-is" ? paste.text : result.reference;
+      const inserted =
+        promptRef.current === paste.prompt
+          ? applyPromptReplacement(paste.selection.start, paste.selection.end, text)
+          : insertComposerText(text, "cursor");
+      if (!inserted) scheduleComposerFocus();
+    },
+  );
+  const openPastedKeyDialogFor = (
+    text: string,
+    selection: { readonly start: number; readonly end: number },
+  ): boolean => {
+    const pastedKey = detectPastedKey(text);
+    if (
+      pastedKey === null ||
+      activeThreadId === null ||
+      isLiteralPendingAnswer ||
+      pendingUserInputs.length > 0 ||
+      projectSelectionRequired ||
+      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+    ) {
+      return false;
+    }
+    const paste = {
+      key: pastedKey,
+      text,
+      selection,
+      prompt: promptRef.current,
+      targetKey: attachmentTargetKey,
+    };
+    setKeyRequest({
+      environmentId,
+      threadId: activeThreadId,
+      pastedKey,
+      onResolve: (result) => finishPastedKey(result, paste),
+    });
+    return true;
+  };
+
   const onComposerPaste = (event: React.ClipboardEvent<HTMLElement>) => {
     const { files, folders } = splitTransferredFiles(event.clipboardData);
     const plainText = event.clipboardData.getData("text/plain");
@@ -3116,6 +3183,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
 
     if (pastedContext) return;
+    const keySelection = composerEditorRef.current?.readSelectionRange();
+    if (files.length === 0 && keySelection && openPastedKeyDialogFor(plainText, keySelection)) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     const imagesBesideText = imagesToAttachBesidePastedText({
       files,
       plainText,
@@ -3394,6 +3467,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const shortcutArmed = consumePasteAsTextShortcut(pasteAsTextShortcutUntilRef);
         const bypassAutoAttachment = options?.bypassAutoAttachment === true || shortcutArmed;
         const promptLength = promptRef.current.length;
+        if (openPastedKeyDialogFor(text, { start: promptLength, end: promptLength })) return true;
         if (
           !foldPastedText(text, bypassAutoAttachment, {
             start: promptLength,
@@ -3796,9 +3870,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       />
     </ComposerFooterPrimaryActions>
   );
-  return (
+  const composer = (
     <form
       ref={composerFormRef}
+      inert={keyRequest !== null}
       onSubmit={submitComposerStable}
       onKeyDown={(event) => {
         if (
@@ -3860,7 +3935,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       data-chat-composer-form="true"
       {...threadContextDropTargetProps()}
     >
-      <ComposerBanner.Dock>
+      <ComposerBanner.Dock className={keyRequest ? "hidden" : undefined}>
         <ComposerBanner.Column>
           <ComposerBannerStack items={shelfItems} />
           {showComposerTopDrawer ? (
@@ -4306,5 +4381,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         </div>
       </div>
     </form>
+  );
+  return (
+    <>
+      {keyRequest && <PastedKeyDialog {...keyRequest} />}
+      {composer}
+    </>
   );
 });
