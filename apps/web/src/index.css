@@ -1495,17 +1495,19 @@ html[data-theme-id] [data-app-sidebar] {
 html[data-theme-id="ciel"] {
   --surface-grain: none;
   --ciel-section-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 20px -10px rgb(0 0 0 / 14%);
+  --ciel-composer-shadow: 0 1px 3px rgb(0 0 0 / 9%), 0 10px 24px -10px rgb(0 0 0 / 22%);
 
   @variant dark {
     --ciel-section-shadow: 0 1px 2px rgb(0 0 0 / 45%), 0 12px 28px -10px rgb(0 0 0 / 75%);
+    --ciel-composer-shadow: 0 1px 3px rgb(0 0 0 / 60%), 0 14px 32px -10px rgb(0 0 0 / 95%);
   }
 
   /* The card's scroll area clips, so its bubbles use a shadow that fades out within the list's padding. */
   & [data-slot="thread-details-card"] {
-    --ciel-section-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 14px -7px rgb(0 0 0 / 16%);
+    --ciel-section-shadow: 0 1px 3px rgb(0 0 0 / 9%), 0 8px 14px -7px rgb(0 0 0 / 24%);
 
     @variant dark {
-      --ciel-section-shadow: 0 1px 2px rgb(0 0 0 / 55%), 0 8px 14px -7px rgb(0 0 0 / 90%);
+      --ciel-section-shadow: 0 1px 3px rgb(0 0 0 / 70%), 0 8px 14px -7px rgb(0 0 0 / 100%);
     }
   }
 
@@ -1532,7 +1534,7 @@ html[data-theme-id="ciel"] {
   &
     [data-slot="composer-shell"]:not(:has([data-composer-banner-surface="attached"]))
     > [data-slot="composer-host"] {
-    box-shadow: var(--ciel-section-shadow);
+    box-shadow: var(--ciel-composer-shadow);
   }
 
   & [data-app-sidebar] {
