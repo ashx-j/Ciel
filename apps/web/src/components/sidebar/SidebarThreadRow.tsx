@@ -562,6 +562,18 @@ function WaitingDotIcon(props: ComponentProps<"svg">) {
   );
 }
 
+// A filled disc with the check cut out, so the check shows the row behind it and reads at 12px.
+function DoneIcon(props: ComponentProps<"svg">) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" {...props}>
+      <path
+        fillRule="evenodd"
+        d="M12 1a11 11 0 1 0 0 22a11 11 0 1 0 0-22ZM7.616 12.884l2.5 2.5a1.25 1.25 0 0 0 1.768 0l4.5-4.5a1.25 1.25 0 0 0-1.768-1.768L11 12.732l-1.616-1.616a1.25 1.25 0 0 0-1.768 1.768Z"
+      />
+    </svg>
+  );
+}
+
 const TOP_STATUS_ICONS = {
   working: WorkingDotIcon,
   waiting: WaitingDotIcon,
@@ -569,7 +581,7 @@ const TOP_STATUS_ICONS = {
   request: UserRoundIcon,
   approval: ShieldQuestionIcon,
   failed: CircleAlertIcon,
-  done: CircleCheckIcon,
+  done: DoneIcon,
   woke: AlarmClockIcon,
 } as const;
 
