@@ -1298,8 +1298,25 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
   const cardMachineKind =
     props.environmentMachine === "linux" ? "desktop" : props.environmentMachine;
   const cardMachineIcon = CARD_MACHINE_ICONS[cardMachineKind];
+  const cardProviderIcon =
+    providerEntry === null ? null : (
+      // A 16px column centers the icon under the title line's status icon.
+      <span className="flex w-4 shrink-0 justify-center">
+        <ProviderInstanceIcon
+          driverKind={providerEntry.driverKind}
+          displayName={providerEntry.displayName}
+          accentColor={providerEntry.accentColor}
+          showBadge={showInstanceBadge}
+          size="compact"
+          iconClassName="opacity-60"
+        />
+      </span>
+    );
   const cardMetaLine =
-    metaLineEmpty && props.project === null && props.projectDisplayName === null ? null : (
+    metaLineEmpty &&
+    props.project === null &&
+    props.projectDisplayName === null &&
+    cardProviderIcon === null ? null : (
       <div className="mt-1 flex h-4 min-w-0 items-center gap-1.5 text-secondary-label text-xs">
         {/* The hover tooltip names the machine; the card shows only its kind. */}
         {props.environmentLabel !== null ? (
@@ -1329,6 +1346,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
           {prBadge}
           {issueBadge}
           {diffCounts}
+          {cardProviderIcon}
         </span>
       </div>
     );
