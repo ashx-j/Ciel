@@ -1,15 +1,15 @@
 import type { EnvironmentId, PullRequestAction } from "@t3tools/contracts";
-import { EyeIcon, LayersIcon, PenLineIcon, UsersIcon, type LucideIcon } from "lucide-react";
+import { EyeIcon, PenLineIcon, UsersIcon, type LucideIcon } from "lucide-react";
 import { useMessages } from "gt-react";
 import { useDeferredValue, type RefCallback } from "react";
 
 import { cn } from "~/lib/utils";
-import { Separator } from "../ui/separator";
 import {
   pullRequestEntryKey,
   scorePullRequestMatch,
   type EnvironmentPullRequestEntry,
   type PullRequestGroup,
+  type PullRequestGroupKey,
 } from "./pullRequestList.logic";
 import { PullRequestRow, type PullRequestRowTarget } from "./PullRequestRow";
 import {
@@ -17,7 +17,7 @@ import {
   type PullRequestSpeedActionResult,
 } from "./PullRequestSpeedActions";
 
-const GROUP_ICONS: Record<string, LucideIcon> = {
+const GROUP_ICONS: Record<PullRequestGroupKey, LucideIcon> = {
   authored: PenLineIcon,
   reviewRequested: EyeIcon,
   others: UsersIcon,
@@ -41,17 +41,28 @@ function PullRequestGroupHeader({
   group,
   count,
 }: {
-  group: { key: string; label: string };
+  group: { key: PullRequestGroupKey; label: string };
   count: number;
 }) {
   const resolve = useMessages();
-  const Icon = GROUP_ICONS[group.key] ?? LayersIcon;
+  const Icon = GROUP_ICONS[group.key];
+  const waitsOnViewer = group.key === "reviewRequested";
   return (
-    <div className="flex items-center gap-2 px-3 pb-1 text-xs font-medium text-muted-foreground/70">
-      <Icon aria-hidden className="size-3.5 shrink-0" />
+    <div
+      className={cn(
+        "flex items-center gap-2 px-3 pb-1.5 text-xs font-medium",
+        waitsOnViewer ? "text-foreground" : "text-muted-foreground",
+      )}
+    >
+      <Icon
+        aria-hidden
+        className={cn(
+          "size-3.5 shrink-0",
+          waitsOnViewer ? "text-warning" : "text-muted-foreground/70",
+        )}
+      />
       <h2 className="shrink-0">{resolve(group.label)}</h2>
-      <span className="shrink-0 tabular-nums text-muted-foreground/50">{count}</span>
-      <Separator className="min-w-2 flex-1" />
+      <span className="shrink-0 font-normal tabular-nums text-muted-foreground/60">{count}</span>
     </div>
   );
 }
@@ -95,11 +106,14 @@ export function PullRequestListGroups({
   // opening the page from blocking on the whole list.
   const shownGroups = useDeferredValue(groups, firstPaintGroups(groups));
   const counts = new Map(groups.map((group) => [group.key, group.entries.length]));
+  const showRepository =
+    new Set(groups.flatMap((group) => group.entries.map((entry) => entry.repository.toLowerCase())))
+      .size > 1;
   return (
     <PullRequestSpeedModeProvider>
-      <div className={cn("space-y-3", sweepingKeys.size > 0 && "**:pointer-events-none")}>
+      <div className={cn("space-y-6", sweepingKeys.size > 0 && "**:pointer-events-none")}>
         {shownGroups.map((group) => (
-          <div key={group.key} className="space-y-0.5">
+          <div key={group.key} className="space-y-1">
             {group.label ? (
               <PullRequestGroupHeader
                 group={group}
@@ -115,7 +129,8 @@ export function PullRequestListGroups({
                   statsKey={entryKey}
                   statsRef={statsRef}
                   entry={entry}
-                  showProjectTitle
+                  showAuthor={group.key !== "authored"}
+                  showRepository={showRepository}
                   showProvider={showProvider}
                   {...(environmentLabel !== undefined ? { environmentLabel } : {})}
                   matchedElsewhere={
