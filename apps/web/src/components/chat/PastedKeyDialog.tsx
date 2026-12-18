@@ -31,7 +31,8 @@ export function PastedKeyDialog(props: PastedKeyRequest) {
   const input = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const [name, setName] = useState(pastedKey.suggestedName);
-  const [saving, setSaving] = useState(false);
+  const [pendingSave, setPendingSave] = useState<AbortController | null>(null);
+  const saving = pendingSave !== null;
   const [error, setError] = useState<string | null>(null);
   const savePasted = useAtomCommand(serverEnvironment.savePastedSecret, {
     label: "save pasted key",
@@ -41,15 +42,25 @@ export function PastedKeyDialog(props: PastedKeyRequest) {
   });
   const trimmedName = name.trim();
 
+  const dismiss = () => {
+    pendingSave?.abort();
+    onResolve(null);
+  };
+
   const save = async () => {
     if (saving || trimmedName === "") return;
-    setSaving(true);
+    const controller = new AbortController();
+    setPendingSave(controller);
     setError(null);
-    const result = await savePasted({
-      environmentId: props.environmentId,
-      input: { threadId: props.threadId, secret: pastedKey.value },
-    });
-    setSaving(false);
+    const result = await savePasted(
+      {
+        environmentId: props.environmentId,
+        input: { threadId: props.threadId, secret: pastedKey.value },
+      },
+      { signal: controller.signal },
+    );
+    if (controller.signal.aborted) return;
+    setPendingSave(null);
     if (result._tag === "Success") {
       onResolve({ kind: "saved", reference: pastedKeyReference(trimmedName, result.value.file) });
       return;
@@ -59,11 +70,11 @@ export function PastedKeyDialog(props: PastedKeyRequest) {
   };
 
   return (
-    <ComposerBanner.Dock ref={setDock}>
+    <ComposerBanner.Dock ref={setDock} data-pasted-key-dialog>
       <Dialog.Root
         open
         onOpenChange={(open) => {
-          if (!open && !saving) onResolve(null);
+          if (!open) dismiss();
         }}
       >
         <Dialog.Portal container={dock} className="min-w-0 flex-1">
@@ -85,8 +96,7 @@ export function PastedKeyDialog(props: PastedKeyRequest) {
                 </div>
                 <ComposerBanner.Dismiss
                   aria-label={gt("Close", { $context: "button, closes the dialog" })}
-                  disabled={saving}
-                  onClick={() => onResolve(null)}
+                  onClick={dismiss}
                 />
               </div>
               <Dialog.Description className="mt-0.5 text-sm/4.5 text-muted-foreground">
