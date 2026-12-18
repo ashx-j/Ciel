@@ -1,59 +1,34 @@
+import { Dialog } from "@base-ui/react/dialog";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
-import { KeyRoundIcon } from "lucide-react";
-import { useId, useState } from "react";
-import { create } from "zustand";
+import { KeyRoundIcon, LockKeyholeIcon } from "lucide-react";
+import { useId, useRef, useState } from "react";
 
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
-import {
-  Dialog,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogPanel,
-  DialogPopup,
-  DialogTitle,
-} from "../ui/dialog";
 import { Input } from "../ui/input";
-import { Label } from "../ui/label";
+import { ComposerBanner } from "./ComposerBanner";
 import { detectPastedKey, maskKey, pastedKeyReference, type PastedKey } from "./pastedKey";
 
-/** Null when the user dismissed the dialog. */
 export type PastedKeyResult =
   | { readonly kind: "as-is" }
   | { readonly kind: "saved"; readonly reference: string }
   | null;
 
-interface PastedKeyRequest {
+export interface PastedKeyRequest {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly pastedKey: PastedKey;
   readonly onResolve: (result: PastedKeyResult) => void;
 }
 
-const useRequest = create<{ request: PastedKeyRequest | null }>(() => ({ request: null }));
-
-export function openPastedKeyDialog(request: PastedKeyRequest) {
-  useRequest.setState({ request });
-}
-
-export function PastedKeyDialogHost() {
-  const request = useRequest((state) => state.request);
-  return request ? <PastedKeyDialog {...request} /> : null;
-}
-
-function PastedKeyDialog(props: PastedKeyRequest) {
-  const { pastedKey } = props;
-  const onResolve = (result: PastedKeyResult) => {
-    useRequest.setState({ request: null });
-    props.onResolve(result);
-  };
+export function PastedKeyDialog(props: PastedKeyRequest) {
+  const { pastedKey, onResolve } = props;
   const gt = useGT();
-  const formId = useId();
-  const nameId = useId();
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
+  const input = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const [name, setName] = useState(pastedKey.suggestedName);
   const [saving, setSaving] = useState(false);
@@ -84,77 +59,97 @@ function PastedKeyDialog(props: PastedKeyRequest) {
   };
 
   return (
-    <Dialog
-      open
-      onOpenChange={(open) => {
-        if (!open && !saving) onResolve(null);
-      }}
-    >
-      <DialogPopup className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>
-            <span className="flex items-center gap-2">
-              <KeyRoundIcon className="size-4" aria-hidden />
-              <T>That looks like a key</T>
-            </span>
-          </DialogTitle>
-          <DialogDescription>
-            <T>
-              Save it to a private file instead of sending it in chat. Your message gets the file's
-              path, and the agent's commands can read the key for 24 hours.
-            </T>
-          </DialogDescription>
-        </DialogHeader>
-        <DialogPanel>
-          <form
-            id={formId}
-            className="grid gap-4"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void save();
-            }}
+    <ComposerBanner.Dock ref={setDock}>
+      <Dialog.Root
+        open
+        onOpenChange={(open) => {
+          if (!open && !saving) onResolve(null);
+        }}
+      >
+        <Dialog.Portal container={dock} className="min-w-0 flex-1">
+          <Dialog.Popup
+            data-slot="dialog-popup"
+            initialFocus={input}
+            className="relative outline-none"
           >
-            <div className="flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2 font-mono text-muted-foreground text-xs">
-              <KeyRoundIcon className="size-3.5 shrink-0" aria-hidden />
-              <span className="truncate">{maskKey(pastedKey.value)}</span>
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor={nameId}>
-                <T>Name</T>
-              </Label>
-              <Input
-                id={nameId}
-                value={name}
-                maxLength={64}
-                spellCheck={false}
-                autoFocus
-                aria-invalid={error !== null}
-                aria-describedby={error !== null ? errorId : undefined}
-                onChange={(event) => setName(event.target.value)}
-                // The name goes into the message, so it must never hold a key.
-                onPaste={(event) => {
-                  if (detectPastedKey(event.clipboardData.getData("text/plain"))) {
-                    event.preventDefault();
-                  }
+            <ComposerBanner.Root density="spacious" className="px-4 pb-4">
+              <div className="flex items-start gap-2">
+                <KeyRoundIcon className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3">
+                  <Dialog.Title className="text-sm font-semibold tracking-tight">
+                    <T>API key detected</T>
+                  </Dialog.Title>
+                  <span className="truncate font-mono text-xs text-muted-foreground">
+                    {maskKey(pastedKey.value)}
+                  </span>
+                </div>
+                <ComposerBanner.Dismiss
+                  aria-label={gt("Close", { $context: "button, closes the dialog" })}
+                  disabled={saving}
+                  onClick={() => onResolve(null)}
+                />
+              </div>
+              <Dialog.Description className="mt-0.5 text-sm/4.5 text-muted-foreground">
+                <T>
+                  Save the key in a private file for 24 hours. Ciel pastes the file path into chat.
+                </T>
+              </Dialog.Description>
+              <form
+                className="mt-3 flex flex-wrap items-center gap-2"
+                autoComplete="off"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void save();
                 }}
-              />
-              {error !== null ? (
-                <p id={errorId} role="alert" className="text-destructive text-xs">
+              >
+                <label className="flex min-w-0 flex-[1_1_15rem] items-center rounded-lg border border-input bg-card ps-3 text-sm has-focus-visible:border-ring has-focus-visible:ring-2 has-focus-visible:ring-inset has-focus-visible:ring-ring/12 has-aria-invalid:border-destructive dark:bg-background/65">
+                  <span className="shrink-0 border-e border-input pe-3 text-xs font-medium text-muted-foreground">
+                    <T>Name</T>
+                  </span>
+                  <Input
+                    ref={input}
+                    unstyled
+                    font="mono"
+                    className="min-w-0 flex-1"
+                    value={name}
+                    maxLength={64}
+                    spellCheck={false}
+                    readOnly={saving}
+                    aria-invalid={error !== null}
+                    aria-describedby={error !== null ? errorId : undefined}
+                    onChange={(event) => setName(event.target.value)}
+                    // The name goes into the message, so it must never hold a key.
+                    onPaste={(event) => {
+                      if (detectPastedKey(event.clipboardData.getData("text/plain"))) {
+                        event.preventDefault();
+                      }
+                    }}
+                  />
+                </label>
+                <div className="ms-auto flex flex-wrap justify-end gap-1">
+                  <Button
+                    data-section-card
+                    variant="ghost-muted"
+                    disabled={saving}
+                    onClick={() => onResolve({ kind: "as-is" })}
+                  >
+                    <T>Paste as text</T>
+                  </Button>
+                  <Button data-section-card type="submit" disabled={saving || trimmedName === ""}>
+                    <LockKeyholeIcon aria-hidden />
+                    <T>Save privately</T>
+                  </Button>
+                </div>
+              </form>
+              {error !== null && (
+                <p id={errorId} role="alert" className="mt-2 text-xs text-destructive">
                   {error}
                 </p>
-              ) : null}
-            </div>
-          </form>
-        </DialogPanel>
-        <DialogFooter variant="bare">
-          <Button variant="outline" disabled={saving} onClick={() => onResolve({ kind: "as-is" })}>
-            <T>Paste as is</T>
-          </Button>
-          <Button type="submit" form={formId} disabled={saving || trimmedName === ""}>
-            <T>Save securely</T>
-          </Button>
-        </DialogFooter>
-      </DialogPopup>
-    </Dialog>
+              )}
+            </ComposerBanner.Root>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>
+    </ComposerBanner.Dock>
   );
 }

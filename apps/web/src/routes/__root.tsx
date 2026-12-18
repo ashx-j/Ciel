@@ -21,7 +21,6 @@ import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
 import { ThreadHandoffDialogHost } from "../components/chat/ThreadHandoffDialog";
 import { AddProjectToMachineDialogHost } from "../components/AddProjectToMachineDialog";
 import { ThreadGroupDialogHost } from "../components/ThreadGroupDialog";
-import { PastedKeyDialogHost } from "../components/chat/PastedKeyDialog";
 import { ConfirmDialogHost } from "../components/ConfirmDialogHost";
 import { WorktreeLayoutApprovalDialogHost } from "../components/WorktreeLayoutApprovalDialogHost";
 import { DevReplayHost } from "../components/DevReplayHost";
@@ -174,7 +173,6 @@ function RootRouteBranch() {
       <WorktreeLayoutApprovalDialogHost />
       <CustomSnoozeDialogHost />
       <ThreadGroupDialogHost />
-      <PastedKeyDialogHost />
       <ThreadHandoffDialogHost />
       <ProjectCloneToastCoordinator />
       <AddProjectToMachineDialogHost />
