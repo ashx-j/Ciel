@@ -16,10 +16,6 @@ The server, agent tools, Labs setting, sidebar headings and group menus came fro
 
 macOS uses the id as the name of the background service and of the settings domain. After the first install, a change means migrating both on every Mac that has Ciel. Ciel has no domain yet. Pick one Ash controls before the first macOS install.
 
-## Turn the plugin agent tools on and off without a client
-
-Settings → Plugins turns the `ciel_plugins_*` agent tools (`agentTools` in `plugins.json`) on and off. A server without a client, such as a headless one, has no way to do it yet.
-
 ## Find Ciel servers on the local network for machines without SSH
 
 Adding a machine over SSH needs an SSH server on that machine. Most Windows PCs have none, so there the user installs the server by hand and pastes a pairing link into Add environment.

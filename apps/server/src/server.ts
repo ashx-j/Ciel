@@ -113,6 +113,7 @@ import * as GitManager from "./git/GitManager.ts";
 import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as PluginHooks from "./plugins/PluginHooks.ts";
 import * as PluginHost from "./plugins/PluginHost.ts";
+import * as PluginHttp from "./plugins/http.ts";
 import * as PluginHttpRoutes from "./plugins/PluginHttpRoutes.ts";
 import * as PluginUploadRoute from "./plugins/PluginUploadRoute.ts";
 import * as PluginMcpTools from "./plugins/PluginMcpTools.ts";
@@ -770,6 +771,7 @@ const layerMakeRoutes = Layer.mergeAll(
       Layer.provide(OrchestrationHttp.layer),
       Layer.provide(PullRequestHttp.layer),
       Layer.provide(ProjectHttp.layer),
+      Layer.provide(PluginHttp.layer),
       Layer.provide(speechHttpApiLayer),
       Layer.provide(ServerHttp.layerServerEnvironmentHttpApi),
       Layer.provide(WebhookRoute.layer),
