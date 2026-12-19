@@ -43,8 +43,9 @@ export function LiveRoll<Data>({
   const { roll, data, settle } = state;
   const wrapperRef = useRef<HTMLDivElement>(null);
   const mountedAtRef = useRef(0);
+  // The step the user last saw the slab rest on. Several turns can commit before one frame.
+  const restingStepRef = useRef(roll.step);
   const turning = roll.faces.length > 1;
-  const from = roll.faces.at(-2)?.step ?? roll.step;
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records when the slab's DOM mounted, read by the turn effect below
   useLayoutEffect(() => {
@@ -56,41 +57,60 @@ export function LiveRoll<Data>({
     const wrapper = wrapperRef.current;
     if (!wrapper) return;
     if (!turning) {
+      restingStepRef.current = roll.step;
       delete wrapper.dataset.rolling;
       return;
     }
+    // A hidden tab runs no frame and ends no transition.
     if (
+      document.visibilityState === "hidden" ||
       performance.now() - mountedAtRef.current < SETTLING_MS ||
       window.matchMedia("(prefers-reduced-motion: reduce)").matches
     ) {
       settle();
       return;
     }
-    if (wrapper.dataset.rolling === undefined) {
-      // The slab takes its 3D pose on the outgoing face first, so the turn has a pose to leave.
-      wrapper.style.setProperty("--live-roll-step", String(from));
-      wrapper.dataset.rolling = "armed";
-      wrapper.style.setProperty("--live-roll-depth", `${wrapper.offsetHeight / 2}px`);
-      wrapper.getBoundingClientRect();
-    }
-    wrapper.dataset.rolling = "turning";
-    if (wrapper.style.getPropertyValue("--live-roll-step") !== String(roll.step)) {
-      wrapper.style.setProperty("--live-roll-step", String(roll.step));
-      wrapper
-        .querySelector(":scope > .live-roll-slab > .live-roll-face[data-current]")
-        ?.animate(FADE_IN, { duration: ROLL_MS, easing: ROLL_EASE });
-    }
-    // A hidden tab ends no transition.
-    const fallback = window.setTimeout(settle, ROLL_MS + 150);
-    return () => window.clearTimeout(fallback);
-  }, [turning, from, roll.step, settle]);
+    // Starting the turn in the next frame lets every commit before it share one style pass,
+    // instead of each forcing its own.
+    let fallback = 0;
+    const frame = requestAnimationFrame(() => {
+      if (wrapper.dataset.rolling === undefined) {
+        const depth = wrapper.offsetHeight / 2;
+        // The slab takes its 3D pose on the outgoing face first, so the turn has a pose to leave.
+        wrapper.style.setProperty("--live-roll-step", String(restingStepRef.current));
+        wrapper.style.setProperty("--live-roll-depth", `${depth}px`);
+        wrapper.dataset.rolling = "armed";
+        wrapper.getBoundingClientRect();
+      }
+      wrapper.dataset.rolling = "turning";
+      if (wrapper.style.getPropertyValue("--live-roll-step") !== String(roll.step)) {
+        wrapper.style.setProperty("--live-roll-step", String(roll.step));
+        wrapper
+          .querySelector(":scope > .live-roll-slab > .live-roll-face[data-current]")
+          ?.animate(FADE_IN, { duration: ROLL_MS, easing: ROLL_EASE });
+      }
+      // The turn starts now, and a tab hidden mid-turn ends no transition.
+      fallback = window.setTimeout(settle, ROLL_MS + 150);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(fallback);
+    };
+  }, [turning, roll.step, settle]);
 
   return (
     <div ref={wrapperRef} className="live-roll w-full min-w-0">
       <div
         className="live-roll-slab"
         onTransitionEnd={(event) => {
-          if (event.target === event.currentTarget && event.propertyName === "transform") settle();
+          if (event.target !== event.currentTarget || event.propertyName !== "transform") return;
+          // A turn waiting for its frame has not started, so the transition that ended is older.
+          if (
+            wrapperRef.current?.style.getPropertyValue("--live-roll-step") !== String(roll.step)
+          ) {
+            return;
+          }
+          settle();
         }}
       >
         {roll.faces.map((face, index) => {
