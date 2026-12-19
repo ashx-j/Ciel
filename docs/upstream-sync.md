@@ -56,7 +56,7 @@ These upstream commits are in Ciel on top of `v0.1.12`. Nobody could test Antigr
 - Git status: `9865bccaa4`, `92b5cd9e248` (see "Intended differences").
 - Server stalls: `f3e5eaed8c8`, `de4328bfb54`, `aaad3eb474f`, `3d45d1d1ea9`, `8f3d067d13d`, `b7e85befe35`.
 - Performance: `ab091dfeddf`, `02fe7262e01`, `e1b810e48f8`, `93f85f48fb4`, `17a92a4adf4` (host pressure, render metrics and settings preview parts left out), `2f3d2946f5e` (mobile parts and steer skill handling left out).
-- Thread groups, from `v0.1.16`: `60e30d5237`, `f2d77d5507`, `238be88a4f`, `106a59ce7d`, and the web commits `076b92f616`, `9449e1443b`, `e974ff50ba`, `0684d4f470`, `63be812bd6`, `54bf99c63c`, adapted to Ciel's sidebar. The rest is in `docs/todo.md`. The snooze check keeps Ciel's rule for queued scheduled-task runs.
+- Thread groups, from `v0.1.16`: `60e30d5237`, `f2d77d5507`, `238be88a4f`, `106a59ce7d`, and the web commits `076b92f616`, `9449e1443b`, `e974ff50ba`, `0684d4f470`, `63be812bd6`, `54bf99c63c`, and the drag fixes `08573b2f7b`, `8e85b3e2ad`, `95685cb268`, `29abc8e4bd`, `2434b2bd39`, adapted to Ciel's sidebar. Ciel lacks `40a363ad7c`, so with the Working shelf on Active keeps time order: a drop there changes only the thread's group, and a group heading moves only in Pinned. The sidebar motion part of `29abc8e4bd` and the sort part of `8e85b3e2ad` are left out, because Ciel lacks the code they change. The rest is in `docs/todo.md`. The snooze check keeps Ciel's rule for queued scheduled-task runs.
 - Web parts that came with the desktop app: `147028a2659`, `4f431b96d86`, `96423cb5e26`, `9c67c7da9b7`, `c89933c0f53`, `d5d5c17ecb1`, `f9ed85a8971`.
 
 ## Not ported

@@ -20,7 +20,7 @@ import {
   Undo2Icon,
   UngroupIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
@@ -38,7 +38,11 @@ import {
   snoozeWakeLabel,
   type SnoozePreset,
 } from "../Sidebar.snooze";
-import { SIDEBAR_SORTABLE_DRAG_DISABLED } from "./SidebarThreadRow";
+import {
+  SIDEBAR_GROUP_DRAG_OFFSET,
+  SIDEBAR_SORTABLE_DRAG_DISABLED,
+  SIDEBAR_SORTABLE_DRAG_ENABLED,
+} from "./SidebarThreadRow";
 import {
   Menu,
   MenuItem,
@@ -88,7 +92,12 @@ const CollapsedGroupIds = Schema.Array(Schema.String);
 const MAX_COLLAPSED_GROUPS = 200;
 const NO_COLLAPSED_GROUPS: ReadonlyArray<string> = [];
 
-/** One outline for each group in each section, by thread key, and the collapse state behind them. */
+/**
+ * One outline for each group in each section, by thread key and by heading row id, and the
+ * collapse state behind them. This is a hook so that its maps are frozen for the sidebar: a map
+ * built in the sidebar's render and read on both sides of a hook call stops the compiler from
+ * caching the drag callbacks.
+ */
 export function useSidebarOutlines(input: {
   readonly sections: ReadonlyArray<readonly [SidebarSection, readonly Thread[]]>;
   readonly routeKey: string | null;
@@ -103,6 +112,8 @@ export function useSidebarOutlines(input: {
   const toggled = new Set(stored);
   const settledGroups = threadGroups(input.settledThreads);
   const outlines = new Map<string, SidebarGroupOutline>();
+  const groupOutlines = new Map<string, SidebarGroupOutline>();
+  const groupOutlinesByGroup = new Map<string, SidebarGroupOutline>();
   for (const [section, threads] of input.sections) {
     for (const [groupId, members] of threadGroups(threads)) {
       const keys = members.map((t) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id)));
@@ -121,10 +132,14 @@ export function useSidebarOutlines(input: {
             : null,
       };
       for (const key of keys) outlines.set(key, outline);
+      groupOutlines.set(outline.id, outline);
+      if (!groupOutlinesByGroup.has(groupId)) groupOutlinesByGroup.set(groupId, outline);
     }
   }
   return {
     outlines,
+    groupOutlines,
+    groupOutlinesByGroup,
     toggleGroup: (section: SidebarSection, groupId: string) => {
       const key = collapseKey(section, groupId);
       // The list can hide a group's threads, so ids it does not show stay saved. The cap bounds storage.
@@ -144,6 +159,10 @@ export function SidebarThreadGroup(props: {
   canPin: boolean;
   /** Pins the threads under the heading, or in Pinned unpins every pinned thread of the group. */
   onPin: () => void;
+  /** Dragging the heading moves the group. */
+  draggable: boolean;
+  /** The drag left the list, so the heading stays in place. */
+  contextDrag: boolean;
   onToggle: () => void;
   onSettle: () => void;
   timestampFormat: TimestampFormat;
@@ -173,17 +192,43 @@ export function SidebarThreadGroup(props: {
   const dot = collapsed ? resolveSidebarFolderDot(members) : null;
   const pullRequestCount = members.filter(hasVisiblePullRequest).length;
   const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
-  // Registered so a thread drag measures the heading and moves it with the rows around it.
-  const { setNodeRef, transform, transition } = useSortable({
+  const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
-    disabled: SIDEBAR_SORTABLE_DRAG_DISABLED,
+    disabled: props.draggable ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
     animateLayoutChanges: animateSidebarLayoutChanges,
   });
+  const dragging = isDragging && !props.contextDrag;
+  const offset = dragging ? (transform?.y ?? 0) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the lifted heading's offset to its member rows, so they move in the same frame
+  useLayoutEffect(() => {
+    const keys = new Set(
+      members.map((t) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id))),
+    );
+    for (
+      let row = node.current?.nextElementSibling;
+      row instanceof HTMLElement && keys.has(row.dataset.threadItem ?? "");
+      row = row.nextElementSibling
+    ) {
+      if (offset === null) row.style.removeProperty(SIDEBAR_GROUP_DRAG_OFFSET);
+      else row.style.setProperty(SIDEBAR_GROUP_DRAG_OFFSET, `${offset}px`);
+    }
+  }, [members, node, offset]);
   return (
     <li
       ref={setNodeRef}
-      className="relative flex h-9 shrink-0 list-none items-center pt-1"
-      style={{ transform: CSS.Translate.toString(transform), transition }}
+      className={cn(
+        "relative flex h-9 shrink-0 list-none items-center pt-1",
+        dragging && "z-20 rounded-md bg-sidebar shadow-lg",
+      )}
+      style={{
+        transform: props.contextDrag ? undefined : CSS.Translate.toString(transform),
+        transition,
+        visibility: !dragging && transform?.scaleY === 0 ? "hidden" : undefined,
+      }}
+      // React bubbles events from the portaled menu here; only the heading's own DOM counts.
+      onPointerDown={(event) => {
+        if (event.currentTarget.contains(event.target as Node)) listeners?.onPointerDown?.(event);
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
         // React bubbles events from the portaled menu here; only the heading's own DOM counts.
