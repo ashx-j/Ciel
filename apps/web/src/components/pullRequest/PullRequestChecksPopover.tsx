@@ -15,6 +15,7 @@ import { cn } from "~/lib/utils";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
 
+import { Badge } from "../ui/badge";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Button } from "../ui/button";
 import { ScrollArea } from "../ui/scroll-area";
@@ -28,6 +29,12 @@ import {
   pullRequestChecksStatePresentation,
   summarizePullRequestChecks,
 } from "./pullRequestPresentation";
+
+const BADGE_VARIANTS = {
+  passing: "success",
+  failing: "error",
+  pending: "warning",
+} as const satisfies Record<PullRequestChecksState, "success" | "error" | "warning">;
 
 // Fetch only on open to avoid per-row requests.
 function LazyChecksBody({
@@ -149,6 +156,7 @@ export function PullRequestChecksPopover({
   reference,
   threadRef = null,
   variant = "icon",
+  label,
   className,
   render,
 }: {
@@ -158,7 +166,10 @@ export function PullRequestChecksPopover({
   environmentId?: EnvironmentId;
   reference?: PullRequestRef;
   threadRef?: ScopedThreadRef | null;
-  variant?: "icon" | "count";
+  /** `badge` is a tinted chip in the state's tone, for a state that should read without a hover. */
+  variant?: "icon" | "count" | "badge";
+  /** Text after the icon. */
+  label?: string;
   className?: string;
   render?: React.ReactElement;
 }) {
@@ -180,6 +191,12 @@ export function PullRequestChecksPopover({
         render={
           variant === "count" ? (
             (render ?? <Button variant="ghost" size="sm" className={className} />)
+          ) : variant === "badge" ? (
+            <Badge
+              variant={BADGE_VARIANTS[checksState]}
+              render={<span role="button" tabIndex={0} />}
+              className={className}
+            />
           ) : (
             <span
               role="button"
@@ -191,6 +208,7 @@ export function PullRequestChecksPopover({
         onClick={(event) => event.stopPropagation()}
       >
         <presentation.Icon aria-hidden className={cn("size-3.5", presentation.toneClassName)} />
+        {label === undefined ? null : <span>{label}</span>}
         {variant === "count" && countLabel !== null ? (
           <span className="min-w-0 truncate tabular-nums">{countLabel}</span>
         ) : null}
