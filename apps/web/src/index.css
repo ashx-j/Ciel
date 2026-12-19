@@ -638,17 +638,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   .live-tool-output {
     animation: live-tool-output-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
   }
-
-  /* The live reasoning line opens from nothing, so the tool row under it moves down smoothly. */
-  .live-thought {
-    interpolate-size: allow-keywords;
-    overflow: clip;
-    transition: height 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
-
-    @starting-style {
-      height: 0;
-    }
-  }
 }
 
 /* typedReveal.ts paints the text it has not typed yet with this highlight. */

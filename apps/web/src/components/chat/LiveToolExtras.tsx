@@ -14,6 +14,9 @@ import { TimelineRowCtx, type TimelineWorkEntry } from "./timelineRowContext";
 
 const SHOW_AFTER_MS = 1_000;
 const OUTPUT_SWAP_MS = 250;
+// A command's last line lands a frame or two before it reports that it ended, as the row turns to
+// the next tool. Holding each line this long lets the end freeze the line shown before it.
+const OUTPUT_HOLD_MS = 150;
 
 function elapsedMs(startedAtMs: number, environmentId: EnvironmentId): number {
   return toServerClock(environmentId, Date.now()) - startedAtMs;
@@ -35,19 +38,19 @@ function useRanLong(startedAtMs: number, environmentId: EnvironmentId, running: 
   return ranLong;
 }
 
-/** `value`, changing at most once per `intervalMs`. The newest value wins. */
-function useSteadyValue<A>(value: A, intervalMs: number): A {
+/**
+ * `value`, changing at most once per `intervalMs`, at least `holdMs` after it changed, and not at
+ * all while `frozen`.
+ */
+function useSteadyValue<A>(value: A, intervalMs: number, holdMs: number, frozen: boolean): A {
   const [shown, setShown] = useState({ value, at: 0 });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a throttle timer that publishes the newest value once the interval has passed
   useEffect(() => {
-    if (Object.is(shown.value, value)) return;
-    const wait = shown.at + intervalMs - performance.now();
-    const timer = window.setTimeout(
-      () => setShown({ value, at: performance.now() }),
-      Math.max(0, wait),
-    );
+    if (frozen || Object.is(shown.value, value)) return;
+    const wait = Math.max(holdMs, shown.at + intervalMs - performance.now());
+    const timer = window.setTimeout(() => setShown({ value, at: performance.now() }), wait);
     return () => window.clearTimeout(timer);
-  }, [value, shown, intervalMs]);
+  }, [value, shown, intervalMs, holdMs, frozen]);
   return shown.value;
 }
 
@@ -81,6 +84,7 @@ function LiveCommandOutputLine(props: {
   environmentId: EnvironmentId;
   threadId: ThreadId;
   itemId: TurnItemId;
+  frozen: boolean;
 }) {
   const { data } = useEnvironmentQuery<CommandOutputView, unknown>(
     orchestrationEnvironment.v2.commandOutput({
@@ -88,34 +92,42 @@ function LiveCommandOutputLine(props: {
       input: { threadId: props.threadId, itemId: props.itemId },
     }),
   );
-  const line = useSteadyValue(lastOutputLine(data?.output.text ?? ""), OUTPUT_SWAP_MS);
+  const line = useSteadyValue(
+    lastOutputLine(data?.output.text ?? ""),
+    OUTPUT_SWAP_MS,
+    OUTPUT_HOLD_MS,
+    props.frozen,
+  );
   if (line === "") return null;
   return (
-    <>
-      <span aria-hidden>·</span>
-      <span key={line} className="live-tool-output min-w-0 flex-1 truncate">
-        {line}
+    <span key={line} className="live-tool-output min-w-0 flex-1 truncate">
+      <span aria-hidden className="me-2">
+        ·
       </span>
-    </>
+      {line}
+    </span>
   );
 }
 
 /**
  * What trails the live tool's label: an edit's line counts, and once a tool has run for a second,
  * how long it ran and, with `showsOutput`, a command's newest output line. Both stay, frozen, after
- * the tool finishes, for as long as the row shows it.
+ * the tool finishes, for as long as the row shows it. A `frozen` face is turning away, so it keeps
+ * what it showed.
  */
 export function LiveToolExtras({
   entry,
   showsOutput,
+  frozen,
 }: {
   entry: TimelineWorkEntry;
   showsOutput: boolean;
+  frozen: boolean;
 }) {
   const { activeThreadEnvironmentId: environmentId } = use(TimelineRowCtx);
   const streamsOutput = useCommandOutputStreaming(environmentId);
   const startedAtMs = Date.parse(entry.createdAt);
-  const running = entry.toolLifecycleStatus === "inProgress";
+  const running = entry.toolLifecycleStatus === "inProgress" && !frozen;
   const ranLong = useRanLong(startedAtMs, environmentId, running);
   const projected = entry.projectedItem;
   const item = projected?.item;
@@ -135,13 +147,16 @@ export function LiveToolExtras({
         <span className="live-tool-extras flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden text-xs text-secondary-label/80">
           <span
             ref={tickElapsed(startedAtMs, environmentId, running)}
-            className="shrink-0 tabular-nums"
+            // Below 10s every time fits 4ch, so the output beside it holds still as it ticks.
+            className="min-w-[4ch] shrink-0 tabular-nums"
           />
           {showsOutput && streamsOutput && projected && item?.type === "command_execution" ? (
             <LiveCommandOutputLine
               environmentId={environmentId}
               threadId={projected.sourceThreadId}
               itemId={projected.sourceItemId}
+              // A command's last lines land as it ends, just as the row turns to the next tool.
+              frozen={!running}
             />
           ) : null}
         </span>

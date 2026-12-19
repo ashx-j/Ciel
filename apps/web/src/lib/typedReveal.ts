@@ -50,6 +50,11 @@ function locate(container: Node, index: number): { node: Text; offset: number } 
   return last ? { node: last, offset: last.length } : null;
 }
 
+/** Whether `key` has been typed before, so showing it again would not type it. */
+export function wasTyped(key: string): boolean {
+  return progress.has(key);
+}
+
 function remember(key: string, text: string, shown: number) {
   progress.delete(key);
   progress.set(key, { text, shown });

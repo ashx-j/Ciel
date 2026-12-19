@@ -13,7 +13,7 @@ import { observeResize } from "~/lib/observeResize";
 import { tickRollingText } from "~/lib/tickRollingText";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { T, useGT, useMessages } from "gt-react";
-import { memo, use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, use, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
@@ -43,6 +43,7 @@ import {
   type TimelineRow,
 } from "./timelineRowContext";
 import { LiveRoll, useLiveRoll } from "./LiveRoll";
+import { LiveThoughtBox, useThoughtOpen } from "./LiveThoughtBox";
 import { LiveToolExtras } from "./LiveToolExtras";
 import { ProviderStartingIcon } from "./ProviderStartingIcon";
 import { TypedReveal } from "./TypedReveal";
@@ -449,11 +450,17 @@ function liveThoughtPreview(row: LiveActivityTimelineRowData): string {
     : "";
 }
 
-function LiveStatus({ row }: { row: LiveActivityTimelineRowData }) {
-  return row.kind === "thinking" ? <ThinkingStatus row={row} /> : <WorkLiveStatus row={row} />;
+function LiveStatus({ row, frozen }: { row: LiveActivityTimelineRowData; frozen: boolean }) {
+  return row.kind === "thinking" ? (
+    <ThinkingStatus row={row} />
+  ) : (
+    <WorkLiveStatus row={row} frozen={frozen} />
+  );
 }
 
-const renderLiveStatus = (row: LiveActivityTimelineRowData) => <LiveStatus row={row} />;
+const renderLiveStatus = (row: LiveActivityTimelineRowData, current: boolean) => (
+  <LiveStatus row={row} frozen={!current} />
+);
 
 /**
  * The live row of a turn. Both row kinds render one tree, so the thought line and the slab stay
@@ -470,6 +477,9 @@ export function LiveActivityTimelineRow({ row }: { row: LiveActivityTimelineRowD
   const roll = useLiveRoll(face.key, row, face.backward);
   const failedEntry = liveFailedEntry(row);
   const threadTarget = useThreadReadTarget(failedEntry, ctx.activeThreadEnvironmentId);
+  const thoughtLine = liveThoughtPreview(row);
+  const thought = useThoughtOpen(thoughtLine ? row.thought?.id : undefined);
+  const contentId = useId();
 
   if (row.kind === "thinking" && (isPreparingWorktree || isCompacting)) {
     return <WorkLogRow label="" />;
@@ -479,7 +489,6 @@ export function LiveActivityTimelineRow({ row }: { row: LiveActivityTimelineRowD
     item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined;
   if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
 
-  const thoughtLine = liveThoughtPreview(row);
   const failureLabel = (() => {
     if (!failedEntry) return undefined;
     const active = row.kind === "work-live" && row.active;
@@ -491,12 +500,12 @@ export function LiveActivityTimelineRow({ row }: { row: LiveActivityTimelineRowD
   })();
   const layout = cn(
     "flex w-full max-w-full",
-    thoughtLine ? "flex-col items-start" : "min-h-6 items-center",
+    thoughtLine && thought.open ? "flex-col items-start" : "min-h-6 items-center",
   );
   const content = (
     <>
-      {thoughtLine && row.thought ? (
-        <div className="live-thought w-full min-w-0">
+      {thoughtLine && thought.open && row.thought ? (
+        <LiveThoughtBox opensInstantly={thought.instant}>
           <WorkLogRow
             icon={
               <span className="flex size-4 items-center justify-center text-icon-muted">
@@ -521,26 +530,30 @@ export function LiveActivityTimelineRow({ row }: { row: LiveActivityTimelineRowD
             }
             wrapLabel
           />
-        </div>
+        </LiveThoughtBox>
       ) : null}
       <LiveRoll state={roll} renderFace={renderLiveStatus} />
     </>
   );
   const { groupId } = row;
-  if (groupId === undefined) return <div className={layout}>{content}</div>;
+  // The toggle lies over the content instead of wrapping it, so a row that gains or loses its
+  // group keeps the slab's DOM and its turn.
   return (
-    <button
-      type="button"
-      className={cn(
-        "group/live-work cursor-pointer rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-        layout,
+    <div className="relative w-full max-w-full">
+      <div id={contentId} className={layout}>
+        {content}
+      </div>
+      {groupId === undefined ? null : (
+        <button
+          type="button"
+          className="absolute inset-0 cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+          aria-labelledby={failureLabel === undefined ? contentId : undefined}
+          aria-label={failureLabel}
+          aria-expanded={row.expanded === true}
+          onClick={() => ctx.onToggleWorkGroup(groupId, row.id)}
+        />
       )}
-      aria-label={failureLabel}
-      aria-expanded={row.expanded === true}
-      onClick={() => ctx.onToggleWorkGroup(groupId, row.id)}
-    >
-      {content}
-    </button>
+    </div>
   );
 }
 
@@ -701,7 +714,7 @@ function LiveActivityContent({
   );
 }
 
-function WorkLiveStatus({ row }: { row: WorkLiveRow }) {
+function WorkLiveStatus({ row, frozen }: { row: WorkLiveRow; frozen: boolean }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const m = useMessages();
@@ -754,6 +767,7 @@ function WorkLiveStatus({ row }: { row: WorkLiveRow }) {
           key={row.entry.id}
           entry={row.entry}
           showsOutput={row.id === LIVE_ACTIVITY_ROW_ID}
+          frozen={frozen}
         />
       ) : null}
     </div>

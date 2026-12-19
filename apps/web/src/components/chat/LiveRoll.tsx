@@ -6,6 +6,8 @@ import { initialRoll, rollTo, settleRoll } from "./LiveRoll.logic";
 const ROLL_MS = 320;
 const ROLL_EASE = "cubic-bezier(0.2, 0.9, 0.25, 1)";
 const FADE_IN = [{ opacity: 0 }, { opacity: 1 }];
+// A row that just mounted is catching up with the thread, as after switching back to it.
+const SETTLING_MS = 500;
 
 /**
  * Tracks the faces a `LiveRoll` shows. Each face keeps the data it showed when it stopped being
@@ -35,12 +37,19 @@ export function LiveRoll<Data>({
   renderFace,
 }: {
   state: ReturnType<typeof useLiveRoll<Data>>;
-  renderFace: (data: Data) => ReactNode;
+  /** `current` is false for a face turning away; it should keep what it showed. */
+  renderFace: (data: Data, current: boolean) => ReactNode;
 }) {
   const { roll, data, settle } = state;
   const wrapperRef = useRef<HTMLDivElement>(null);
+  const mountedAtRef = useRef(0);
   const turning = roll.faces.length > 1;
   const from = roll.faces.at(-2)?.step ?? roll.step;
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records when the slab's DOM mounted, read by the turn effect below
+  useLayoutEffect(() => {
+    mountedAtRef.current = performance.now();
+  }, []);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the slab's CSS transition after the new face commits, and settles it when no transition will end
   useLayoutEffect(() => {
@@ -50,7 +59,10 @@ export function LiveRoll<Data>({
       delete wrapper.dataset.rolling;
       return;
     }
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (
+      performance.now() - mountedAtRef.current < SETTLING_MS ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
       settle();
       return;
     }
@@ -92,7 +104,11 @@ export function LiveRoll<Data>({
               inert={!current}
               style={{ "--live-roll-face": face.step } as CSSProperties}
             >
-              {current ? renderFace(data) : face.node === null ? null : renderFace(face.node)}
+              {current
+                ? renderFace(data, true)
+                : face.node === null
+                  ? null
+                  : renderFace(face.node, false)}
             </div>
           );
         })}
