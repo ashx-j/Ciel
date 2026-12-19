@@ -280,6 +280,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-card-foreground: var(--contrast-card-foreground);
   --color-card: var(--card);
   --color-code: var(--code-background);
+  --color-code-muted-foreground: var(--code-muted-foreground);
   --color-foreground: var(--contrast-foreground);
   --color-background: var(--background);
   --color-message: var(--message-surface);
@@ -1701,7 +1702,8 @@ html[data-theme-id="ciel"] {
 
 /* Recompute contrast wherever a subtree owns its own semantic color palette. */
 :root,
-[data-app-sidebar] {
+[data-app-sidebar],
+:root[data-theme-background-tone] [data-workspace-area="conversation"] .messages-timeline-scroll {
   --contrast-toolbar-foreground: color-mix(
     in oklab,
     color-mix(
@@ -1814,26 +1816,80 @@ html[data-theme-id="ciel"] {
   );
 }
 
-/* Chat text over the theme's background image follows the image's brightness, not the theme's
-   appearance. Surfaces stay translucent so the image shows through them. */
-:root[data-theme-background-tone="dark"] .messages-timeline-scroll {
-  --contrast-foreground: #fff;
-  --contrast-message-foreground: #fff;
-  --contrast-secondary-label: rgb(255 255 255 / 80%);
-  --contrast-muted-foreground: rgb(255 255 255 / 72%);
-  --contrast-icon-muted: rgb(255 255 255 / 80%);
-  --message-surface: rgb(255 255 255 / 16%);
-  --tool-error-icon: #fca5a5;
+/* Code surfaces keep the app appearance's colors inside the toned chat, because syntax
+   highlighting follows the appearance, not the image. */
+:root {
+  --code-muted-foreground: var(--contrast-muted-foreground);
 }
 
-:root[data-theme-background-tone="bright"] .messages-timeline-scroll {
-  --contrast-foreground: #0a0a0a;
-  --contrast-message-foreground: #0a0a0a;
-  --contrast-secondary-label: rgb(0 0 0 / 74%);
-  --contrast-muted-foreground: rgb(0 0 0 / 66%);
-  --contrast-icon-muted: rgb(0 0 0 / 74%);
+:root[data-theme-background-tone] {
+  --code-background-opaque: var(--code-background);
+}
+
+/* The chat over the theme's background image follows the image's brightness, not the theme's
+   appearance. Surfaces stay translucent so the image shows through them. */
+:root[data-theme-background-tone] [data-workspace-area="conversation"] .messages-timeline-scroll {
+  --placeholder: var(--muted-foreground);
+  --message-foreground: var(--foreground);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --secondary-foreground: var(--foreground);
+  --guest-surface: color-mix(in srgb, var(--guest) 14%, var(--message-surface));
+  --destructive-foreground: var(--error-foreground);
+  --code-background: color-mix(in srgb, var(--code-background-opaque) 85%, transparent);
+}
+
+:root[data-theme-background-tone="dark"]
+  [data-workspace-area="conversation"]
+  .messages-timeline-scroll {
+  --appearance-contrast-target: white;
+  --foreground: #fff;
+  --secondary-label: rgb(255 255 255 / 80%);
+  --muted-foreground: rgb(255 255 255 / 72%);
+  --icon-muted: rgb(255 255 255 / 80%);
+  --background: rgb(255 255 255 / 8%);
+  --card: rgb(255 255 255 / 10%);
+  --popover: rgb(255 255 255 / 10%);
+  --secondary: rgb(255 255 255 / 8%);
+  --muted: rgb(255 255 255 / 10%);
+  --accent: rgb(255 255 255 / 14%);
+  --border: rgb(255 255 255 / 16%);
+  --input: rgb(255 255 255 / 22%);
+  --message-surface: rgb(255 255 255 / 16%);
+  --tool-error-icon: #fca5a5;
+  --error-foreground: var(--color-red-400);
+  --info-foreground: var(--color-blue-400);
+  --success-foreground: var(--color-emerald-400);
+  --warning-foreground: var(--color-amber-400);
+  --diff-addition-foreground: var(--color-emerald-400);
+  --diff-deletion-foreground: var(--color-red-400);
+}
+
+:root[data-theme-background-tone="bright"]
+  [data-workspace-area="conversation"]
+  .messages-timeline-scroll {
+  --appearance-contrast-target: black;
+  --foreground: #0a0a0a;
+  --secondary-label: rgb(0 0 0 / 74%);
+  --muted-foreground: rgb(0 0 0 / 66%);
+  --icon-muted: rgb(0 0 0 / 74%);
+  --background: rgb(0 0 0 / 5%);
+  --card: rgb(0 0 0 / 6%);
+  --popover: rgb(0 0 0 / 6%);
+  --secondary: rgb(0 0 0 / 5%);
+  --muted: rgb(0 0 0 / 6%);
+  --accent: rgb(0 0 0 / 10%);
+  --border: rgb(0 0 0 / 14%);
+  --input: rgb(0 0 0 / 20%);
   --message-surface: rgb(0 0 0 / 9%);
   --tool-error-icon: #8f0d0d;
+  --error-foreground: var(--color-red-700);
+  --info-foreground: var(--color-blue-700);
+  --success-foreground: var(--color-emerald-700);
+  --warning-foreground: var(--color-amber-700);
+  --diff-addition-foreground: var(--color-emerald-700);
+  --diff-deletion-foreground: var(--color-red-700);
 }
 
 body {
