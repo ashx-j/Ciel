@@ -93,17 +93,11 @@ export function offersWorkspaceModes(input: {
 
 export function shouldShowComposerContextStrip(input: {
   isDraftHeroState: boolean;
-  persistInActiveThreads: boolean;
   hasActiveProject: boolean;
-  isGitRepo: boolean;
-  showEnvironmentIndicator: boolean;
 }): boolean {
-  // A new thread always shows the strip, since it names the permissions the first send uses.
-  return (
-    input.hasActiveProject &&
-    (input.isDraftHeroState ||
-      (input.persistInActiveThreads && (input.isGitRepo || input.showEnvironmentIndicator)))
-  );
+  // Only a new thread shows the strip: it names the workspace and the permissions the first
+  // send uses. A thread with messages shows its model control there instead.
+  return input.hasActiveProject && input.isDraftHeroState;
 }
 
 // Hysteresis prevents labels and icons from flapping at the width boundary.
