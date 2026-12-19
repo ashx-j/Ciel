@@ -705,6 +705,7 @@ function makeCodexReplayTurn(input: {
 }
 
 function codexReplayPreamble(input: {
+  readonly backgroundCompaction?: boolean | Record<string, unknown>;
   readonly nativeThreadId: string;
   readonly nativeTurnId: string;
   readonly prompt: string;
@@ -754,7 +755,15 @@ function codexReplayPreamble(input: {
       frame: {
         id: 2,
         method: "thread/start",
-        params: { config: CodexAdapterV2.CODEX_THREAD_CONFIG },
+        params: {
+          config: input.backgroundCompaction
+            ? {
+                ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+                "features.async_compaction": input.backgroundCompaction,
+                suppress_unstable_features_warning: true,
+              }
+            : CodexAdapterV2.CODEX_THREAD_CONFIG,
+        },
       },
     },
     {
@@ -1806,6 +1815,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     promptSuggestions: Effect.Effect<boolean> = Effect.succeed(false),
     onNotification: (method: string) => Effect.Effect<void> = () => Effect.void,
     models?: CodexAdapterV2.CodexAdapterV2Options["models"],
+    backgroundCompaction: Effect.Effect<boolean> = Effect.succeed(false),
   ) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1892,6 +1902,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         modelSelection: CODEX_TEST_MODEL_SELECTION,
         runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
         promptSuggestions,
+        backgroundCompaction,
       });
       const providerThread = yield* runtime.ensureThread({
         threadId,
@@ -2979,6 +2990,111 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           },
         },
       ]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("starts threads with Codex async compaction while background compaction is on", () =>
+    Effect.gen(function* () {
+      const threadStartConfig = (
+        scenario: string,
+        userAgent: string,
+        config: Record<string, unknown> | undefined,
+        asyncCompaction: boolean | Record<string, unknown> = true,
+      ) =>
+        Effect.gen(function* () {
+          const preamble = codexReplayPreamble({
+            nativeThreadId: `native-${scenario}`,
+            nativeTurnId: `turn-${scenario}`,
+            prompt: "work",
+            backgroundCompaction: asyncCompaction,
+          });
+          const requests = new Map<string, unknown>();
+          yield* makeCodexReplayHarness(
+            makeCodexReplayTranscript({
+              scenario,
+              entries: [
+                preamble[0]!,
+                {
+                  type: "emit_inbound",
+                  label: "initialize",
+                  frame: {
+                    id: 1,
+                    result: {
+                      userAgent,
+                      codexHome: "/tmp/codex-home",
+                      platformFamily: "unix",
+                      platformOs: "macos",
+                    },
+                  },
+                },
+                preamble[2]!,
+                ...(config === undefined
+                  ? []
+                  : ([
+                      {
+                        type: "expect_outbound",
+                        label: "config/read",
+                        frame: { id: 2, method: "config/read", params: { includeLayers: false } },
+                      },
+                      {
+                        type: "emit_inbound",
+                        label: "config/read",
+                        frame: { id: 2, result: { config, origins: {} } },
+                      },
+                    ] as const)),
+                ...preamble
+                  .slice(3)
+                  .map((entry) => (config === undefined ? entry : withReplayRequestId(entry, 3))),
+              ],
+            }),
+            undefined,
+            (method, params) => Effect.sync(() => requests.set(method, params)),
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            Effect.succeed(true),
+          );
+          return (requests.get("thread/start") as { readonly config?: Record<string, unknown> })
+            .config;
+        });
+
+      const older = yield* threadStartConfig("background-compaction-older", "T3 Code/0.156.1", {});
+      assert.equal(older?.["features.async_compaction"], true);
+      assert.equal(older?.["suppress_unstable_features_warning"], true);
+      // Codex 0.163.0 and later start at 85% of the window instead of its 65% default.
+      const lateStart = { enabled: true, model_async_compact_threshold_percent: 85 };
+      const current = yield* threadStartConfig(
+        "background-compaction-current",
+        "T3 Code/0.163.0",
+        {},
+        lateStart,
+      );
+      assert.deepEqual(current?.["features.async_compaction"], lateStart);
+      // The first 0.163 prereleases take only the flag.
+      const prerelease = yield* threadStartConfig(
+        "background-compaction-prerelease",
+        "T3 Code/0.163.0-alpha.1",
+        {},
+      );
+      assert.equal(prerelease?.["features.async_compaction"], true);
+      // A user's own compact limit can sit below 85%, where Codex would never start in the background.
+      const limited = yield* threadStartConfig("background-compaction-limited", "T3 Code/0.163.0", {
+        model_auto_compact_token_limit: 200_000,
+      });
+      assert.equal(limited?.["features.async_compaction"], true);
     }).pipe(
       Effect.scoped,
       Effect.provide(
