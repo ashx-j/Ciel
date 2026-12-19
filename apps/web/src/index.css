@@ -1703,7 +1703,11 @@ html[data-theme-id="ciel"] {
 /* Recompute contrast wherever a subtree owns its own semantic color palette. */
 :root,
 [data-app-sidebar],
-:root[data-theme-background-tone] [data-workspace-area="conversation"] .messages-timeline-scroll {
+:root[data-theme-background-tone] [data-workspace-area="conversation"] .messages-timeline-scroll,
+:root[data-theme-background-tone]
+  [data-workspace-area="conversation"]
+  .messages-timeline-scroll
+  :is(.chat-markdown-codeblock, .shell-command-block) {
   --contrast-toolbar-foreground: color-mix(
     in oklab,
     color-mix(
@@ -1824,6 +1828,17 @@ html[data-theme-id="ciel"] {
 
 :root[data-theme-background-tone] {
   --code-background-opaque: var(--code-background);
+  --appearance-foreground: var(--foreground);
+  --appearance-muted-foreground: var(--muted-foreground);
+  --appearance-icon-muted: var(--icon-muted);
+  --appearance-accent: var(--accent);
+  --appearance-background: var(--background);
+  --appearance-root-contrast-target: var(--appearance-contrast-target);
+  --appearance-secondary: var(--secondary);
+  --appearance-secondary-foreground: var(--secondary-foreground);
+  --appearance-muted: var(--muted);
+  --appearance-border: var(--border);
+  --appearance-input: var(--input);
 }
 
 /* The chat over the theme's background image follows the image's brightness, not the theme's
@@ -1838,6 +1853,50 @@ html[data-theme-id="ciel"] {
   --guest-surface: color-mix(in srgb, var(--guest) 14%, var(--message-surface));
   --destructive-foreground: var(--error-foreground);
   --code-background: color-mix(in srgb, var(--code-background-opaque) 85%, transparent);
+  /* Links read as text over the photo; no single hue holds contrast on every image. */
+  --info-foreground: var(--foreground);
+  --context-chip-mention: var(--foreground);
+}
+
+/* Code keeps the appearance's syntax colors, so it keeps the appearance's palette on its surface. */
+:root[data-theme-background-tone]
+  [data-workspace-area="conversation"]
+  .messages-timeline-scroll
+  :is(.chat-markdown-codeblock, .shell-command-block) {
+  --foreground: var(--appearance-foreground);
+  --muted-foreground: var(--appearance-muted-foreground);
+  --secondary-label: var(--appearance-muted-foreground);
+  --icon-muted: var(--appearance-icon-muted);
+  --accent: var(--appearance-accent);
+  --accent-foreground: var(--appearance-foreground);
+  --background: var(--appearance-background);
+  --secondary: var(--appearance-secondary);
+  --secondary-foreground: var(--appearance-secondary-foreground);
+  --muted: var(--appearance-muted);
+  --border: var(--appearance-border);
+  --input: var(--appearance-input);
+  --card-foreground: var(--appearance-foreground);
+  --popover-foreground: var(--appearance-foreground);
+  --message-foreground: var(--appearance-foreground);
+  --appearance-contrast-target: var(--appearance-root-contrast-target);
+}
+
+:root[data-theme-background-tone]
+  [data-workspace-area="conversation"]
+  .messages-timeline-scroll
+  .shell-command-block {
+  background-color: var(--code-background);
+  border-radius: var(--radius-md);
+  padding: 0.25rem 0.5rem;
+}
+
+:root[data-theme-background-tone]
+  [data-workspace-area="conversation"]
+  .messages-timeline-scroll
+  .chat-markdown
+  a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
+  text-decoration-line: underline;
+  text-underline-offset: 0.2em;
 }
 
 :root[data-theme-background-tone="dark"]
@@ -1859,7 +1918,6 @@ html[data-theme-id="ciel"] {
   --message-surface: rgb(255 255 255 / 16%);
   --tool-error-icon: #fca5a5;
   --error-foreground: var(--color-red-400);
-  --info-foreground: var(--color-blue-400);
   --success-foreground: var(--color-emerald-400);
   --warning-foreground: var(--color-amber-400);
   --diff-addition-foreground: var(--color-emerald-400);
@@ -1885,7 +1943,6 @@ html[data-theme-id="ciel"] {
   --message-surface: rgb(0 0 0 / 9%);
   --tool-error-icon: #8f0d0d;
   --error-foreground: var(--color-red-700);
-  --info-foreground: var(--color-blue-700);
   --success-foreground: var(--color-emerald-700);
   --warning-foreground: var(--color-amber-700);
   --diff-addition-foreground: var(--color-emerald-700);
