@@ -1681,6 +1681,28 @@ html[data-theme-id="ciel"] {
   );
 }
 
+/* Chat text over the theme's background image follows the image's brightness, not the theme's
+   appearance. Surfaces stay translucent so the image shows through them. */
+:root[data-theme-background-tone="dark"] .messages-timeline-scroll {
+  --contrast-foreground: #fff;
+  --contrast-message-foreground: #fff;
+  --contrast-secondary-label: rgb(255 255 255 / 80%);
+  --contrast-muted-foreground: rgb(255 255 255 / 72%);
+  --contrast-icon-muted: rgb(255 255 255 / 80%);
+  --message-surface: rgb(255 255 255 / 16%);
+  --tool-error-icon: #fca5a5;
+}
+
+:root[data-theme-background-tone="bright"] .messages-timeline-scroll {
+  --contrast-foreground: #0a0a0a;
+  --contrast-message-foreground: #0a0a0a;
+  --contrast-secondary-label: rgb(0 0 0 / 74%);
+  --contrast-muted-foreground: rgb(0 0 0 / 66%);
+  --contrast-icon-muted: rgb(0 0 0 / 74%);
+  --message-surface: rgb(0 0 0 / 9%);
+  --tool-error-icon: #8f0d0d;
+}
+
 body {
   /* Reference the theme token (not a literal stack) so the Settings ->
      Appearance runtime override of --font-sans reaches all interface text. */

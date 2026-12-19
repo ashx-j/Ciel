@@ -36,6 +36,9 @@ vi.mock(
       assetEnvironment: { createUrl: vi.fn() },
     }) as never,
 );
+vi.mock(import("./themeBackgroundTone"), () => ({
+  measureBackgroundTone: vi.fn(async () => "bright" as const),
+}));
 
 import { applyThemeBackground, startThemeBackground } from "./themeBackground";
 import {
@@ -142,6 +145,18 @@ describe("theme backgrounds", () => {
     t.browser.dispatchEvent(new Event("online"));
     await vi.advanceTimersByTimeAsync(0);
     expect(t.properties.get(BACKGROUND)).toBe(shown);
+  });
+
+  it("marks the root with the shown image's tone until the image goes away", async () => {
+    using t = setup();
+    t.fetchBackground.mockImplementation(loaded);
+    applyThemeBackground("nightfall");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(document.documentElement.dataset.themeBackgroundTone).toBe("bright");
+
+    applyThemeBackground(undefined);
+    expect(t.properties.has(BACKGROUND)).toBe(false);
+    expect(document.documentElement.dataset.themeBackgroundTone).toBeUndefined();
   });
 
   it.each(["theme change", "disposal"])("stops retrying after %s", async (reason) => {

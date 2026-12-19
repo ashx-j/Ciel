@@ -7,6 +7,7 @@ import { assetEnvironment } from "./state/assets";
 import { localEnvironmentIdAtom } from "./state/primaryEnvironment";
 import { themeServerEnvironmentThemesAtom } from "./state/server";
 import { environmentSession } from "./state/session";
+import { measureBackgroundTone, type ThemeBackgroundTone } from "./themeBackgroundTone";
 import { getCustomThemes } from "./themePalette";
 
 const THEME_BACKGROUND_VARIABLE = "--theme-background-image";
@@ -18,10 +19,18 @@ let shownKey: string | null = null;
 let loading: AbortController | null = null;
 let objectUrl: string | null = null;
 
-function show(nextUrl: string | null): void {
+interface LoadedBackground {
+  readonly url: string;
+  readonly tone: ThemeBackgroundTone | undefined;
+}
+
+function show(next: LoadedBackground | null): void {
   const root = document.documentElement;
-  if (nextUrl === null) root.style.removeProperty(THEME_BACKGROUND_VARIABLE);
-  else root.style.setProperty(THEME_BACKGROUND_VARIABLE, `url("${nextUrl}")`);
+  if (next === null) root.style.removeProperty(THEME_BACKGROUND_VARIABLE);
+  else root.style.setProperty(THEME_BACKGROUND_VARIABLE, `url("${next.url}")`);
+  if (next?.tone === undefined) delete root.dataset.themeBackgroundTone;
+  else root.dataset.themeBackgroundTone = next.tone;
+  const nextUrl = next?.url ?? null;
   if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
   objectUrl = nextUrl;
 }
@@ -30,7 +39,7 @@ async function loadBackground(
   environmentId: EnvironmentId,
   themeId: string,
   signal: AbortSignal,
-): Promise<string | null> {
+): Promise<LoadedBackground | null> {
   const minted = await executeAtomQuery(
     appAtomRegistry,
     assetEnvironment.createUrl({
@@ -48,11 +57,13 @@ async function loadBackground(
   const response = await fetch(url, { signal });
   if (!response.ok) return null;
   const image = await response.blob();
-  return image.type.startsWith("image/") ? URL.createObjectURL(image) : null;
+  if (!image.type.startsWith("image/")) return null;
+  return { url: URL.createObjectURL(image), tone: await measureBackgroundTone(image) };
 }
 
 /**
- * Sets `--theme-background-image` to the image published beside `themeId`, or clears it.
+ * Sets `--theme-background-image` to the image published beside `themeId`, or clears it, and
+ * `data-theme-background-tone` on the root to how bright the image is.
  * The image is copied into a blob URL once per revision, so the signed URL may expire.
  */
 export function applyThemeBackground(themeId: string | undefined): void {
@@ -93,15 +104,15 @@ export function applyThemeBackground(themeId: string | undefined): void {
     shownKey = null;
   };
   const load = () => {
-    loadBackground(environmentId, themeId, controller.signal).then((url) => {
+    loadBackground(environmentId, themeId, controller.signal).then((background) => {
       if (controller.signal.aborted) {
-        if (url !== null) URL.revokeObjectURL(url);
+        if (background !== null) URL.revokeObjectURL(background.url);
         return;
       }
-      if (url === null) failed();
+      if (background === null) failed();
       else {
         loading = null;
-        show(url);
+        show(background);
       }
     }, failed);
   };
