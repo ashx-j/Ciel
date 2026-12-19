@@ -50,6 +50,8 @@ export interface PairingConnectionInput {
   readonly pairingUrl?: string;
   readonly host?: string;
   readonly pairingCode?: string;
+  // Discovery can pin an identity but cannot authorize a new route to a saved environment.
+  readonly discoveredEnvironmentId?: EnvironmentId;
   readonly expectedEnvironmentId?: EnvironmentId;
 }
 
@@ -131,10 +133,8 @@ export const preparePairingRegistration = Effect.fn(
     httpBaseUrl: target.httpBaseUrl,
   }).pipe(Effect.mapError(mapRemoteEnvironmentError));
   // Checked before redeeming the one-time code, so a wrong link is not spent.
-  if (
-    input.expectedEnvironmentId !== undefined &&
-    descriptor.environmentId !== input.expectedEnvironmentId
-  ) {
+  const expectedId = input.expectedEnvironmentId ?? input.discoveredEnvironmentId;
+  if (expectedId !== undefined && descriptor.environmentId !== expectedId) {
     return yield* differentMachineError(descriptor.label);
   }
   const connectionId = bearerConnectionId(descriptor.environmentId, target.httpBaseUrl);

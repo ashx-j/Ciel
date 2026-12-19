@@ -6880,6 +6880,15 @@
   "9b24ef052b321e57": "Informe o host do backend e um código de pareamento.",
   "3e20f17f71edf0ad": "Usa a configuração SSH local, o agent e túneis para o backend.",
   "e147ee6a5a38e6cd": "Host",
+  "38a6d9ba4e5d3c3f": [
+    "Confira o endereço no servidor e digite o token de ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    "."
+  ],
   "5e11277c0af743da": "Cole uma URL de pareamento completa aqui para preencher os dois campos automaticamente.",
   "5cb52026e1ff75f1": "Host ou alias SSH",
   "41f365a84e96f8ec": "Carregando hosts…",
@@ -8312,6 +8321,9 @@
     },
     ". Recurso alfa que pode mudar ou quebrar. O Ciel nunca instala o Simlock."
   ],
+  "ceb5bdabc39fa4ea": "Buscar servidores na rede local",
+  "dc713a1062d3b9b2": "Não foi possível pesquisar na rede local. Tente novamente ou informe o host abaixo.",
+  "89ee4e1ddb9db990": "Nenhum servidor novo encontrado. Verifique se o acesso à rede está ativado e se os dois dispositivos estão na mesma rede.",
   "3836976622328d61": "O que os agentes daqui podem fazer lá",
   "b20c269e7ad96f42": "Um agente nunca recebe lá mais acesso do que o próprio modo dele aqui. Abaixo do acesso total, ele só pode alterar threads iniciadas por este vínculo, não as threads, projetos ou configurações daquela máquina.",
   "4474db19bf5700c9": "Outro endereço…",

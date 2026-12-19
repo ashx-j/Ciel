@@ -497,6 +497,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     serverTracePath,
     host,
     ...(privateNetworkOnly ? { privateNetworkOnly } : {}),
+    ...(privateNetworkOnly || bootstrap?.advertiseOnLan ? { advertiseOnLan: true } : {}),
     staticDir: undefined,
     devUrl,
     ...(devAuthToken === undefined ? {} : { devAuthToken }),

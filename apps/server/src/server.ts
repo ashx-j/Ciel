@@ -897,6 +897,8 @@ const layerMakeServer = Layer.unwrap(
           return;
         }
 
+        const endpoints = yield* DirectEndpoints.DirectEndpoints;
+        yield* endpoints.advertise(address.port).pipe(Effect.forkScoped);
         const launcher = yield* ServiceLauncherClient.ServiceLauncherClient;
         const state = yield* makePersistedServerRuntimeState({
           config,

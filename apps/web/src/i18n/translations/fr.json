@@ -6881,6 +6881,15 @@
   "9b24ef052b321e57": "Saisissez un hôte de backend et un code d’appairage.",
   "3e20f17f71edf0ad": "Utiliser la configuration SSH locale, l’agent et les tunnels pour le backend.",
   "e147ee6a5a38e6cd": "Hôte",
+  "38a6d9ba4e5d3c3f": [
+    "Vérifiez l’adresse sur le serveur, puis saisissez le jeton fourni par ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    "."
+  ],
   "5e11277c0af743da": "Collez ici une URL d’appairage complète pour remplir automatiquement les deux champs.",
   "5cb52026e1ff75f1": "Hôte ou alias SSH",
   "41f365a84e96f8ec": "Chargement des hôtes…",
@@ -8313,6 +8322,9 @@
     },
     ". Une version alpha susceptible de changer ou de casser. Ciel n’installe jamais Simlock."
   ],
+  "ceb5bdabc39fa4ea": "Rechercher des serveurs sur le réseau local",
+  "dc713a1062d3b9b2": "Impossible de rechercher des serveurs sur le réseau local. Réessayez ou saisissez l’hôte ci-dessous.",
+  "89ee4e1ddb9db990": "Aucun nouveau serveur trouvé. Vérifiez que l’accès au réseau est activé et que les deux appareils sont sur le même réseau.",
   "3836976622328d61": "Ce que les agents d’ici peuvent faire là-bas",
   "b20c269e7ad96f42": "Un agent n’a jamais plus d’accès là-bas que son propre mode ici. Sans accès complet, il ne peut modifier que les fils lancés par cette association, pas les fils, projets ou paramètres propres à cette machine.",
   "4474db19bf5700c9": "Autre adresse…",

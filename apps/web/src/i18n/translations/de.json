@@ -6878,6 +6878,15 @@
   "9b24ef052b321e57": "Gib einen Backend-Host und einen Kopplungscode ein.",
   "3e20f17f71edf0ad": "Lokale SSH-Konfiguration, Agent und Tunnel für das Backend verwenden.",
   "e147ee6a5a38e6cd": "Host",
+  "38a6d9ba4e5d3c3f": [
+    "Prüfe die Adresse auf dem Server und gib dann das Token aus ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    " ein."
+  ],
   "5e11277c0af743da": "Füge hier eine vollständige Kopplungs-URL ein, um beide Felder automatisch auszufüllen.",
   "5cb52026e1ff75f1": "SSH-Host oder Alias",
   "41f365a84e96f8ec": "Hosts werden geladen…",
@@ -8312,6 +8321,9 @@
     },
     ". Eine Alpha-Version, die sich ändern oder kaputtgehen kann. Ciel installiert Simlock nie."
   ],
+  "ceb5bdabc39fa4ea": "Server im lokalen Netzwerk suchen",
+  "dc713a1062d3b9b2": "Das lokale Netzwerk konnte nicht durchsucht werden. Versuche es erneut oder gib unten den Host ein.",
+  "89ee4e1ddb9db990": "Keine neuen Server gefunden. Prüfe, ob der Netzwerkzugriff aktiviert ist und beide Geräte im selben Netzwerk sind.",
   "3836976622328d61": "Was Agenten von hier dort tun dürfen",
   "b20c269e7ad96f42": "Ein Agent bekommt dort nie mehr Zugriff als sein eigener Modus hier. Unterhalb von Vollzugriff kann er nur Threads ändern, die diese Verknüpfung gestartet hat, nicht die eigenen Threads, Projekte oder Einstellungen dieses Rechners.",
   "4474db19bf5700c9": "Andere Adresse…",

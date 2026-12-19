@@ -6890,6 +6890,15 @@
   "9b24ef052b321e57": "Enter a backend host and pairing code.",
   "3e20f17f71edf0ad": "Use local SSH config, agent, and tunnels for the backend.",
   "e147ee6a5a38e6cd": "Host",
+  "38a6d9ba4e5d3c3f": [
+    "Check the address on the server, then enter the token from ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    "."
+  ],
   "5e11277c0af743da": "Paste a full pairing URL here to fill both fields automatically.",
   "5cb52026e1ff75f1": "SSH host or alias",
   "41f365a84e96f8ec": "Loading hosts…",
@@ -8322,6 +8331,9 @@
     },
     ". An alpha that may change or break. Ciel never installs Simlock."
   ],
+  "ceb5bdabc39fa4ea": "Find servers on the local network",
+  "dc713a1062d3b9b2": "Could not search the local network. Try again or enter the host below.",
+  "89ee4e1ddb9db990": "No new servers found. Check that network access is on and both devices are on the same network.",
   "3836976622328d61": "What agents here may do there",
   "b20c269e7ad96f42": "An agent never gets more access there than its own mode here. Below full access, it can change only threads this link started, not that machine's own threads, projects or settings.",
   "4474db19bf5700c9": "Another address…",

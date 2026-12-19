@@ -7,6 +7,7 @@ import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
   type DesktopDiscoveredSshHost,
+  type DesktopLanServer,
   type DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts";
 import {
@@ -16,6 +17,7 @@ import {
 import * as Option from "effect/Option";
 
 import { cn } from "../../lib/utils";
+import { LanServerPicker } from "./LanServerPicker";
 import { formatDesktopSshTarget } from "./EnvironmentRow";
 import { Input } from "../ui/input";
 import { CommandShortcut } from "../ui/command";
@@ -118,6 +120,8 @@ export function AddEnvironmentDialog({
   })();
   const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh">("remote");
   const [savedBackendHost, setSavedBackendHost] = useState(prefill?.host ?? initialHost);
+  const [discoveredServer, setDiscoveredServer] = useState<DesktopLanServer | null>(null);
+  const pairingCodeRef = useRef<HTMLInputElement>(null);
   const [savedBackendPairingCode, setSavedBackendPairingCode] = useState("");
   const [savedBackendSshHost, setSavedBackendSshHost] = useState("");
   const [savedBackendSshUsername, setSavedBackendSshUsername] = useState("");
@@ -160,6 +164,7 @@ export function AddEnvironmentDialog({
       savedBackendSessionRef.current += 1;
       setSavedBackendMode("remote");
       setSavedBackendHost(initialHost);
+      setDiscoveredServer(null);
       setSavedBackendPairingCode("");
       setSavedBackendSshHost("");
       setSavedBackendSshUsername("");
@@ -244,6 +249,7 @@ export function AddEnvironmentDialog({
     const expected = routeTarget ?? prefill;
     const result = await connectPairing({
       ...remotePairingInput,
+      ...(discoveredServer ? { discoveredEnvironmentId: discoveredServer.environmentId } : {}),
       ...(expected ? { expectedEnvironmentId: expected.environmentId } : {}),
     });
     if (result._tag === "Failure") {
@@ -359,17 +365,21 @@ export function AddEnvironmentDialog({
     }
   };
 
-  const handleSavedBackendRemoteFieldChange = (
-    value: string,
-    setField: (value: string) => void,
-  ) => {
+  const handleSavedBackendRemoteFieldChange = (value: string, field: "host" | "code") => {
     const parsedPairingUrl = parsePairingUrlFields(value);
     if (parsedPairingUrl) {
+      if (parsedPairingUrl.host !== discoveredServer?.origin) setDiscoveredServer(null);
       setSavedBackendHost(parsedPairingUrl.host);
       setSavedBackendPairingCode(parsedPairingUrl.pairingCode);
       return;
     }
-    setField(value);
+    if (field === "host") {
+      if (discoveredServer) setSavedBackendPairingCode("");
+      setDiscoveredServer(null);
+      setSavedBackendHost(value);
+    } else {
+      setSavedBackendPairingCode(value);
+    }
   };
   const renderConnectionModeCard = (input: {
     readonly mode: "remote" | "ssh";
@@ -423,9 +433,7 @@ export function AddEnvironmentDialog({
           </span>
           <Input
             value={savedBackendHost}
-            onChange={(event) =>
-              handleSavedBackendRemoteFieldChange(event.target.value, setSavedBackendHost)
-            }
+            onChange={(event) => handleSavedBackendRemoteFieldChange(event.target.value, "host")}
             placeholder="backend.example.com"
             disabled={isAddingSavedBackend}
             spellCheck={false}
@@ -436,10 +444,9 @@ export function AddEnvironmentDialog({
             <T>Pairing code</T>
           </span>
           <Input
+            ref={pairingCodeRef}
             value={savedBackendPairingCode}
-            onChange={(event) =>
-              handleSavedBackendRemoteFieldChange(event.target.value, setSavedBackendPairingCode)
-            }
+            onChange={(event) => handleSavedBackendRemoteFieldChange(event.target.value, "code")}
             placeholder={gt("PAIRCODE")}
             disabled={isAddingSavedBackend}
             spellCheck={false}
@@ -448,13 +455,33 @@ export function AddEnvironmentDialog({
       </div>
       <div>
         <span className="mt-1 block text-2xs text-muted-foreground">
-          <T>Paste a full pairing URL here to fill both fields automatically.</T>
+          {discoveredServer ? (
+            <T>
+              Check the address on the server, then enter the token from <code>ciel pair</code>.
+            </T>
+          ) : (
+            <T>Paste a full pairing URL here to fill both fields automatically.</T>
+          )}
         </span>
       </div>
     </div>
   );
   const renderRemoteModeBody = () => (
     <div className="space-y-4">
+      {open && desktopBridge?.discoverLanServers && !routeTarget && !prefill && !initialHost ? (
+        <LanServerPicker
+          discover={desktopBridge.discoverLanServers}
+          disabled={isAddingSavedBackend}
+          environments={savedEnvironments}
+          onSelect={(server) => {
+            setDiscoveredServer(server);
+            setSavedBackendHost(server.origin);
+            setSavedBackendPairingCode("");
+            onErrorChange(null);
+            pairingCodeRef.current?.focus();
+          }}
+        />
+      ) : null}
       {renderRemoteFields()}
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       <Button

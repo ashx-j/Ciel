@@ -9,6 +9,9 @@ import { render, stubGlobal } from "../../../test/render";
 import { AppAtomRegistryProvider } from "../../rpc/atomRegistry";
 
 const mocks = vi.hoisted(() => ({
+  connectPairing: vi.fn<() => Promise<AtomCommandResult<void, Error>>>(async () =>
+    AsyncResult.success(undefined),
+  ),
   connectSshEnvironment: vi.fn<() => Promise<AtomCommandResult<void, Error>>>(async () =>
     AsyncResult.success(undefined),
   ),
@@ -21,6 +24,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 }));
 vi.mock(import("~/connection/onboarding"), async (original) => ({
   ...(await original()),
+  connectPairing: mocks.connectPairing as never,
   connectSshEnvironment: mocks.connectSshEnvironment as never,
 }));
 vi.mock(import("~/state/query"), async (original) => ({
@@ -79,6 +83,35 @@ async function expectDefaultModeAfterReopen() {
 }
 
 describe("AddEnvironmentDialog", () => {
+  it("selects a LAN server without reusing a code or pairing until submitted", async () => {
+    mocks.connectPairing.mockClear();
+    const origin = "http://192.168.1.5:4888";
+    const discoverLanServers = vi.fn(async () => [
+      { environmentId: "lan-server", origin, label: "Office" },
+    ]);
+    using _bridge = stubGlobal("desktopBridge", { discoverLanServers });
+    await using _screen = await render(<Owner />);
+    await userEvent.click(page.getByRole("button", { name: "Add environment" }));
+    const code = page.getByPlaceholder("PAIRCODE");
+    await userEvent.fill(code, "old-code");
+    expect(discoverLanServers).not.toHaveBeenCalled();
+    await userEvent.click(page.getByRole("button", { name: /Find servers/ }));
+    await userEvent.click(page.getByRole("button", { name: /Office/ }));
+    await expect.element(page.getByPlaceholder("backend.example.com")).toHaveValue(origin);
+    await expect.element(code).toHaveValue("");
+    await expect.element(code).toHaveFocus();
+    expect(mocks.connectPairing).not.toHaveBeenCalled();
+    await userEvent.fill(code, "new-code");
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("button", { name: "Add environment" }),
+    );
+    expect(mocks.connectPairing).toHaveBeenCalledWith({
+      host: origin,
+      pairingCode: "new-code",
+      discoveredEnvironmentId: "lan-server",
+    });
+  });
+
   it("reopens on Remote link after adding an SSH environment", async () => {
     using _bridge = setup();
     await using _screen = await render(<Owner />);
