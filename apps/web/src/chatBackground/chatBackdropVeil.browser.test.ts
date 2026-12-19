@@ -9,8 +9,8 @@ it("dims the Windows resize strip at the right edge like the rest of the chat", 
   document.documentElement.style.setProperty("--chat-backdrop-dim", "40%");
   const wrapper = document.createElement("div");
   wrapper.dataset.slot = "sidebar-wrapper";
-  wrapper.innerHTML =
-    '<div data-chat-backdrop="chat"></div><main data-chat-backdrop-surface="veil"></main>';
+  wrapper.dataset.chatBackdrop = "chat";
+  wrapper.innerHTML = '<main data-chat-backdrop-surface="veil"></main>';
   document.body.append(wrapper);
   using _cleanup = {
     [Symbol.dispose]: () => {
