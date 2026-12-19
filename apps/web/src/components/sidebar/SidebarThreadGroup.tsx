@@ -20,7 +20,7 @@ import {
   Undo2Icon,
   UngroupIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useLayoutEffect, useState } from "react";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { cn } from "../../lib/utils";
@@ -38,7 +38,11 @@ import {
   snoozeWakeLabel,
   type SnoozePreset,
 } from "../Sidebar.snooze";
-import { SIDEBAR_SORTABLE_DRAG_DISABLED } from "./SidebarThreadRow";
+import {
+  SIDEBAR_SORTABLE_DRAG_DISABLED,
+  SIDEBAR_SORTABLE_DRAG_ENABLED,
+  SIDEBAR_GROUP_DRAG_OFFSET,
+} from "./SidebarThreadRow";
 import {
   Menu,
   MenuItem,
@@ -139,6 +143,8 @@ export function useSidebarOutlines(input: {
 
 export function SidebarThreadGroup(props: {
   outline: SidebarGroupOutline;
+  draggable: boolean;
+  contextDrag: boolean;
   canEdit: boolean;
   canSettle: boolean;
   canPin: boolean;
@@ -173,20 +179,46 @@ export function SidebarThreadGroup(props: {
   const dot = collapsed ? resolveSidebarFolderDot(members) : null;
   const pullRequestCount = members.filter(hasVisiblePullRequest).length;
   const pullRequestLabel = `${pullRequestCount}${props.outline.partial ? "+" : ""}`;
-  // Registered so a thread drag measures the heading and moves it with the rows around it.
-  const { setNodeRef, transform, transition } = useSortable({
+  const { listeners, node, setNodeRef, transform, transition, isDragging } = useSortable({
     id,
-    disabled: SIDEBAR_SORTABLE_DRAG_DISABLED,
+    disabled: props.draggable ? SIDEBAR_SORTABLE_DRAG_ENABLED : SIDEBAR_SORTABLE_DRAG_DISABLED,
     animateLayoutChanges: animateSidebarLayoutChanges,
   });
+  const dragging = isDragging && !props.contextDrag;
+  const offset = dragging ? (transform?.y ?? 0) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- publishes the lifted heading's offset to its member rows, so they move in the same frame
+  useLayoutEffect(() => {
+    const keys = new Set(
+      members.map((t) => scopedThreadKey(scopeThreadRef(t.environmentId, t.id))),
+    );
+    for (
+      let row = node.current?.nextElementSibling;
+      row instanceof HTMLElement && keys.has(row.dataset.threadItem ?? "");
+      row = row.nextElementSibling
+    ) {
+      if (offset === null) row.style.removeProperty(SIDEBAR_GROUP_DRAG_OFFSET);
+      else row.style.setProperty(SIDEBAR_GROUP_DRAG_OFFSET, `${offset}px`);
+    }
+  }, [members, node, offset]);
   return (
     <li
       ref={setNodeRef}
-      className="relative flex h-9 shrink-0 list-none items-center pt-1"
-      style={{ transform: CSS.Translate.toString(transform), transition }}
+      // The gap above is padding: the drag preview sums row heights and ignores margins.
+      className={cn(
+        "relative flex h-9 shrink-0 list-none items-center pt-1",
+        dragging && "z-20 rounded-md bg-sidebar shadow-lg",
+      )}
+      style={{
+        transform: props.contextDrag ? undefined : CSS.Translate.toString(transform),
+        transition,
+        visibility: !dragging && transform?.scaleY === 0 ? "hidden" : undefined,
+      }}
+      // React bubbles events from the portaled menu here; only the heading's own DOM counts.
+      onPointerDown={(event) => {
+        if (event.currentTarget.contains(event.target as Node)) listeners?.onPointerDown?.(event);
+      }}
       onContextMenu={(event) => {
         event.preventDefault();
-        // React bubbles events from the portaled menu here; only the heading's own DOM counts.
         if (!event.currentTarget.contains(event.target as Node)) return;
         const bounds = event.currentTarget.getBoundingClientRect();
         // The keyboard menu key reports no pointer position.

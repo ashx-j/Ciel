@@ -56,7 +56,7 @@ These upstream commits are in Ciel on top of `v0.1.12`. Nobody could test Antigr
 - Git status: `9865bccaa4`, `92b5cd9e248` (see "Intended differences").
 - Server stalls: `f3e5eaed8c8`, `de4328bfb54`, `aaad3eb474f`, `3d45d1d1ea9`, `8f3d067d13d`, `b7e85befe35`.
 - Performance: `ab091dfeddf`, `02fe7262e01`, `e1b810e48f8`, `93f85f48fb4`, `17a92a4adf4` (host pressure, render metrics and settings preview parts left out), `2f3d2946f5e` (mobile parts and steer skill handling left out).
-- Thread groups, from `v0.1.16`: `60e30d5237`, `f2d77d5507`, `238be88a4f`, `106a59ce7d`, and the web commits `076b92f616`, `9449e1443b`, `e974ff50ba`, `0684d4f470`, `63be812bd6`, `54bf99c63c`, adapted to Ciel's sidebar. The rest is in `docs/todo.md`. The snooze check keeps Ciel's rule for queued scheduled-task runs.
+- Thread groups, from `v0.1.16`: `60e30d5237`, `f2d77d5507`, `238be88a4f`, `106a59ce7d`, and the web commits `076b92f616`, `9449e1443b`, `e974ff50ba`, `0684d4f470`, `63be812bd6`, `54bf99c63c`, adapted to Ciel's sidebar. Group drag and drop includes `08573b2f7b`, `8e85b3e2ad`, `95685cb268`, `29abc8e4bd` and `2434b2bd39`. The rest is in `docs/todo.md`. The snooze check keeps Ciel's rule for queued scheduled-task runs.
 - Web parts that came with the desktop app: `147028a2659`, `4f431b96d86`, `96423cb5e26`, `9c67c7da9b7`, `c89933c0f53`, `d5d5c17ecb1`, `f9ed85a8971`.
 
 ## Not ported
@@ -76,6 +76,7 @@ These upstream commits are in Ciel on top of `v0.1.12`. Nobody could test Antigr
 - On Windows a task folder links entries with junctions and hard links when symlinks fail, in `apps/server/src/fileLinks.ts`. A Codex shadow home still needs symlinks, and Ash decided to keep it that way.
 - The index refresh beside each Git status read follows the repository's fsmonitor setting and passes `core.hooksPath=/dev/null` and `core.splitIndex=false`, in `apps/server/src/vcs/`. Upstream's `core.fsmonitor=false` breaks Git before 2.36.
 - A moved thread carries the conversation its timeline shows, including a fork's inherited history and without rolled-back runs (`ThreadHandoff.ts`), and works in its project's subfolder of the new checkout (`HandoffGit.ts`). Both are upstream bugs.
+- In `apps/web/src/components/Sidebar.logic.ts`, dropping a thread on another group's expanded heading from below joins the group too. This makes the heading a drop target in both directions.
 - The thread shell carries `latestRunWorkStartedAt`, so the sidebar timer keeps counting through background waits. Ash wants 1 timer per piece of work. See `ProjectionStore.ts` and `resolveWaitingStartedAt` in `apps/web/src/components/Sidebar.logic.ts`.
 - On Windows the desktop app stops its server through a pipe (`awaitDesktopStop` in `apps/server/src/launcherWatch.ts`), so the server shuts down cleanly and removes `server-runtime.json`. Upstream kills it with `taskkill /T /F`.
 - The SSH launcher waits for a host's server at `/.well-known/t3/environment`, because `/` answers 503.
