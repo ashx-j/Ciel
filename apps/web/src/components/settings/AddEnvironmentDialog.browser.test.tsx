@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
   connectSshEnvironment: vi.fn<() => Promise<AtomCommandResult<void, Error>>>(async () =>
     AsyncResult.success(undefined),
   ),
+  connectPairing: vi.fn<(input: unknown) => Promise<AtomCommandResult<void, Error>>>(async () =>
+    AsyncResult.success(undefined),
+  ),
   refresh: () => {},
 }));
 
@@ -22,6 +25,7 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
 vi.mock(import("~/connection/onboarding"), async (original) => ({
   ...(await original()),
   connectSshEnvironment: mocks.connectSshEnvironment as never,
+  connectPairing: mocks.connectPairing as never,
 }));
 vi.mock(import("~/state/query"), async (original) => ({
   ...(await original()),
@@ -125,6 +129,35 @@ describe("AddEnvironmentDialog", () => {
       .element(page.getByPlaceholder("backend.example.com"))
       .toHaveValue("http://127.0.0.1:4960");
     await expect.element(page.getByPlaceholder("PAIRCODE")).toHaveValue("PAIRTOKEN");
+  });
+
+  it("pairs with a server found on the network by its code", async () => {
+    using _bridge = stubGlobal("desktopBridge", {
+      discoverLanServers: async () => [
+        {
+          httpBaseUrl: "http://192.0.2.7:4773",
+          environmentId: "environment-on-lan",
+          label: "studio-pc",
+        },
+      ],
+    });
+    await using _screen = await render(<Owner />);
+
+    await userEvent.click(page.getByRole("button", { name: "Add environment" }));
+    await userEvent.click(page.getByRole("button", { name: "Find servers on this network" }));
+    await userEvent.click(page.getByRole("button", { name: /studio-pc/ }));
+    await expect
+      .element(page.getByPlaceholder("backend.example.com"))
+      .toHaveValue("http://192.0.2.7:4773");
+    await expect.element(page.getByPlaceholder("PAIRCODE")).toHaveFocus();
+
+    await userEvent.keyboard("PAIRCODE");
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("button", { name: "Add environment" }),
+    );
+    expect(mocks.connectPairing).toHaveBeenCalledWith(
+      expect.objectContaining({ expectedEnvironmentId: "environment-on-lan" }),
+    );
   });
 
   it("clears the form after dismissing it on SSH", async () => {

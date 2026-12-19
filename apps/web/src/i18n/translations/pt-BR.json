@@ -6879,7 +6879,25 @@
   "1bea4864d46d70d0": "Parear outro ambiente com este cliente.",
   "9b24ef052b321e57": "Informe o host do backend e um código de pareamento.",
   "3e20f17f71edf0ad": "Usa a configuração SSH local, o agent e túneis para o backend.",
+  "5dd4217613a7de29": "Procurar servidores nesta rede",
+  "10793ccd4f1ffaaf": "Não foi possível pesquisar nesta rede.",
+  "63865f3950af4d92": "Nenhum servidor Ciel novo respondeu. Um servidor responde enquanto o acesso à rede dele está ativado.",
   "e147ee6a5a38e6cd": "Host",
+  "800ce66306fb1500": [
+    "Execute ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    " em ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " e digite o código exibido."
+  ],
   "5e11277c0af743da": "Cole uma URL de pareamento completa aqui para preencher os dois campos automaticamente.",
   "5cb52026e1ff75f1": "Host ou alias SSH",
   "41f365a84e96f8ec": "Carregando hosts…",

@@ -301,13 +301,21 @@ The desktop app runs from the clone in development mode. It starts the web dev s
 
 47. Close the window and stop the dev runner. The server from step 46 still runs, and `Invoke-WebRequest http://127.0.0.1:4954/.well-known/t3/environment` answers 200. Then stop it with `Stop-Process -Id $attached.Id`.
 
+48. Start a server that accepts connections from the network, in the background, from `apps\server`. Record any Windows Firewall or antivirus prompt it causes, and allow private networks only:
+
+    ```
+    $lan = Start-Process node -ArgumentList 'src/bin.ts','serve','--base-dir','<S>\lan\home','--port','4955','--lan','<P>' -RedirectStandardOutput <S>\lan.log -RedirectStandardError <S>\lan.err.log -WindowStyle Hidden -PassThru
+    ```
+
+    Once `Invoke-WebRequest http://127.0.0.1:4955/.well-known/t3/environment` answers 200, start the dev runner again with the 2 lines from step 34. In Settings > Environments, open Add environment and select "Find servers on this network". Within 5 seconds it lists the PC's name with a LAN address and port 4955. Select it: the Host field fills with that address and the Pairing code field gets the focus. Run `ciel auth pairing create --base-dir <S>\lan\home`, type the code it prints, and select Add environment. The environment connects. Close the window, stop the dev runner, and stop the server with `Stop-Process -Id $lan.Id`.
+
 If you cannot see the screen, take a screenshot after each step and describe it in the report.
 
 ## 6. Report
 
 Write the report as your final message:
 
-1. A table of checks 1 to 47 from sections 3, 4 and 5, each with PASS, FAIL or NOT TESTED.
+1. A table of checks 1 to 48 from sections 3, 4 and 5, each with PASS, FAIL or NOT TESTED.
 2. For each FAIL: the exact command, the output, and whether it is a Windows-only problem. Say how you know.
 3. The static check and unit test results from section 2, with failures grouped by cause.
 4. Anything that surprised you: prompts from Windows, slow steps, text that still says "T3 Code" where a user or agent sees it, files left behind outside the scratch folder.

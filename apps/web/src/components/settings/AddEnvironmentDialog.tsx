@@ -1,12 +1,13 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { m } from "~/i18n/messages";
 import { pipe } from "effect/Function";
-import { ChevronsLeftRightEllipsisIcon, PlusIcon, TerminalIcon } from "lucide-react";
+import { ChevronsLeftRightEllipsisIcon, PlusIcon, RadarIcon, TerminalIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
 import {
   type DesktopDiscoveredSshHost,
+  type DesktopLanServer,
   type DesktopSshEnvironmentTarget,
 } from "@t3tools/contracts";
 import {
@@ -40,6 +41,7 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 import { AnimatedHeight } from "../AnimatedHeight";
 import {
   connectPairing as connectPairingAtom,
@@ -47,7 +49,7 @@ import {
 } from "~/connection/onboarding";
 import { useEnvironmentQuery } from "~/state/query";
 import { desktopSshHostsStateAtom, filterDiscoveredSshHosts } from "~/state/desktopSshHosts";
-import type { EnvironmentPresentation } from "~/state/environments";
+import { type EnvironmentPresentation, useEnvironments } from "~/state/environments";
 import type { AddEnvironmentPrefill } from "~/state/linkedThreadView";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { primaryServerKeybindingsAtom } from "~/state/server";
@@ -65,6 +67,10 @@ import {
 } from "./ConnectionsSettings.logic";
 
 const SSH_PROTOCOL_NAME = "SSH";
+type LanSearch =
+  | { readonly status: "idle" | "searching" }
+  | { readonly status: "done"; readonly servers: ReadonlyArray<DesktopLanServer> }
+  | { readonly status: "failed"; readonly message: string };
 const EMPTY_DISCOVERED_SSH_HOSTS: ReadonlyArray<DesktopDiscoveredSshHost> = [];
 // known_hosts can list one host on several ports. Its own bracketed form keeps an IPv6
 // host's port separate from the address; no portless known_hosts entry has that form.
@@ -119,6 +125,10 @@ export function AddEnvironmentDialog({
   const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh">("remote");
   const [savedBackendHost, setSavedBackendHost] = useState(prefill?.host ?? initialHost);
   const [savedBackendPairingCode, setSavedBackendPairingCode] = useState("");
+  const [lanSearch, setLanSearch] = useState<LanSearch>({ status: "idle" });
+  const [pickedLanServer, setPickedLanServer] = useState<DesktopLanServer | null>(null);
+  const pairingCodeInputRef = useRef<HTMLInputElement>(null);
+  const { environments } = useEnvironments();
   const [savedBackendSshHost, setSavedBackendSshHost] = useState("");
   const [savedBackendSshUsername, setSavedBackendSshUsername] = useState("");
   const [savedBackendSshPort, setSavedBackendSshPort] = useState("");
@@ -161,6 +171,8 @@ export function AddEnvironmentDialog({
       setSavedBackendMode("remote");
       setSavedBackendHost(initialHost);
       setSavedBackendPairingCode("");
+      setLanSearch({ status: "idle" });
+      setPickedLanServer(null);
       setSavedBackendSshHost("");
       setSavedBackendSshUsername("");
       setSavedBackendSshPort("");
@@ -241,7 +253,7 @@ export function AddEnvironmentDialog({
       return;
     }
 
-    const expected = routeTarget ?? prefill;
+    const expected = routeTarget ?? prefill ?? pickedLanServer;
     const result = await connectPairing({
       ...remotePairingInput,
       ...(expected ? { expectedEnvironmentId: expected.environmentId } : {}),
@@ -365,12 +377,88 @@ export function AddEnvironmentDialog({
   ) => {
     const parsedPairingUrl = parsePairingUrlFields(value);
     if (parsedPairingUrl) {
+      setPickedLanServer(null);
       setSavedBackendHost(parsedPairingUrl.host);
       setSavedBackendPairingCode(parsedPairingUrl.pairingCode);
       return;
     }
     setField(value);
   };
+  const handleFindLanServers = async () => {
+    if (!desktopBridge) return;
+    const session = savedBackendSessionRef.current;
+    setLanSearch({ status: "searching" });
+    try {
+      const servers = await desktopBridge.discoverLanServers();
+      if (session !== savedBackendSessionRef.current) return;
+      const known = new Set(environments.map((environment) => environment.environmentId));
+      setLanSearch({
+        status: "done",
+        servers: servers.filter((server) => !known.has(server.environmentId)),
+      });
+    } catch (error) {
+      if (session !== savedBackendSessionRef.current) return;
+      setLanSearch({
+        status: "failed",
+        message:
+          error instanceof Error
+            ? (thrownErrorMessage(error, m) ?? error.message)
+            : gt("Could not search this network."),
+      });
+    }
+  };
+  const handlePickLanServer = (server: DesktopLanServer) => {
+    onErrorChange(null);
+    setPickedLanServer(server);
+    setSavedBackendHost(server.httpBaseUrl);
+    pairingCodeInputRef.current?.focus();
+  };
+  const renderLanSearch = () => (
+    <div className="space-y-2">
+      <Button
+        size="xs"
+        variant="ghost-muted"
+        disabled={isAddingSavedBackend || lanSearch.status === "searching"}
+        onClick={() => void handleFindLanServers()}
+      >
+        {lanSearch.status === "searching" ? <Spinner /> : <RadarIcon aria-hidden />}
+        <T>Find servers on this network</T>
+      </Button>
+      {lanSearch.status === "failed" ? (
+        <p className="text-xs text-destructive">{lanSearch.message}</p>
+      ) : lanSearch.status === "done" && lanSearch.servers.length === 0 ? (
+        <p className="text-xs text-muted-foreground">
+          <T>No new Ciel servers answered. A server answers while its network access is on.</T>
+        </p>
+      ) : lanSearch.status === "done" ? (
+        <div className="grid gap-1.5 sm:grid-cols-2">
+          {lanSearch.servers.map((server) => {
+            const selected = pickedLanServer?.environmentId === server.environmentId;
+            return (
+              <button
+                key={server.environmentId}
+                type="button"
+                aria-pressed={selected}
+                disabled={isAddingSavedBackend}
+                className={cn(
+                  "flex min-w-0 items-baseline gap-2 rounded-md border px-3 py-2 text-left",
+                  selected
+                    ? "border-primary/50 bg-primary/5"
+                    : "border-border/60 hover:bg-muted/40",
+                )}
+                onClick={() => handlePickLanServer(server)}
+              >
+                <span className="truncate text-sm font-medium text-foreground">{server.label}</span>
+                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                  {new URL(server.httpBaseUrl).host}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+    </div>
+  );
   const renderConnectionModeCard = (input: {
     readonly mode: "remote" | "ssh";
     readonly title: string;
@@ -423,9 +511,10 @@ export function AddEnvironmentDialog({
           </span>
           <Input
             value={savedBackendHost}
-            onChange={(event) =>
-              handleSavedBackendRemoteFieldChange(event.target.value, setSavedBackendHost)
-            }
+            onChange={(event) => {
+              setPickedLanServer(null);
+              handleSavedBackendRemoteFieldChange(event.target.value, setSavedBackendHost);
+            }}
             placeholder="backend.example.com"
             disabled={isAddingSavedBackend}
             spellCheck={false}
@@ -436,6 +525,7 @@ export function AddEnvironmentDialog({
             <T>Pairing code</T>
           </span>
           <Input
+            ref={pairingCodeInputRef}
             value={savedBackendPairingCode}
             onChange={(event) =>
               handleSavedBackendRemoteFieldChange(event.target.value, setSavedBackendPairingCode)
@@ -448,13 +538,21 @@ export function AddEnvironmentDialog({
       </div>
       <div>
         <span className="mt-1 block text-2xs text-muted-foreground">
-          <T>Paste a full pairing URL here to fill both fields automatically.</T>
+          {pickedLanServer ? (
+            <T>
+              Run <code>ciel pair</code> on <Var>{pickedLanServer.label}</Var> and enter the code it
+              shows.
+            </T>
+          ) : (
+            <T>Paste a full pairing URL here to fill both fields automatically.</T>
+          )}
         </span>
       </div>
     </div>
   );
   const renderRemoteModeBody = () => (
     <div className="space-y-4">
+      {desktopBridge && !routeTarget && !prefill ? renderLanSearch() : null}
       {renderRemoteFields()}
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       <Button

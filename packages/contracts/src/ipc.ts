@@ -479,6 +479,14 @@ export const DesktopDiscoveredSshHostSchema = Schema.Struct({
   source: DesktopSshHostSourceSchema,
 });
 
+/** A Ciel server that answered on the local network and served its descriptor at `httpBaseUrl`. */
+export const DesktopLanServerSchema = Schema.Struct({
+  httpBaseUrl: Schema.String,
+  environmentId: EnvironmentId,
+  label: Schema.String,
+});
+export type DesktopLanServer = typeof DesktopLanServerSchema.Type;
+
 export interface DesktopSshEnvironmentBootstrap {
   target: DesktopSshEnvironmentTarget;
   httpBaseUrl: string;
@@ -1224,6 +1232,7 @@ export interface DesktopBridge {
   setConnectionCatalog: (catalog: string) => Promise<boolean>;
   discoverSshHosts: () => Promise<readonly DesktopDiscoveredSshHost[]>;
   resolveSshHost: (alias: string) => Promise<DesktopSshEnvironmentTarget>;
+  discoverLanServers: () => Promise<readonly DesktopLanServer[]>;
   requestSnapShotPermissions: (includeAccessibility: boolean) => Promise<void>;
   getSnapShotState: () => Promise<DesktopSnapShotState>;
   setupSnapShot: (action: DesktopSnapShotSetupAction) => Promise<void>;

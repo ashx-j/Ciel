@@ -35,6 +35,9 @@ export const CIEL_UNOFFICIAL_NOTICE =
 
 export const CIEL_URL_SCHEME = "ciel";
 
+/** The DNS-SD service a server with network access announces over mDNS, so apps on the LAN find it. */
+export const CIEL_LAN_SERVICE = "_ciel._tcp.local";
+
 /** The GitHub repository whose releases are Ciel's update feed. */
 export const CIEL_RELEASE_REPOSITORY = { owner: "ashx-j", repo: "Ciel" } as const;
 

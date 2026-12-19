@@ -6880,7 +6880,25 @@
   "1bea4864d46d70d0": "Appairez un autre environnement à ce client.",
   "9b24ef052b321e57": "Saisissez un hôte de backend et un code d’appairage.",
   "3e20f17f71edf0ad": "Utiliser la configuration SSH locale, l’agent et les tunnels pour le backend.",
+  "5dd4217613a7de29": "Rechercher des serveurs sur ce réseau",
+  "10793ccd4f1ffaaf": "Impossible de rechercher sur ce réseau.",
+  "63865f3950af4d92": "Aucun nouveau serveur Ciel n’a répondu. Un serveur répond tant que son accès réseau est activé.",
   "e147ee6a5a38e6cd": "Hôte",
+  "800ce66306fb1500": [
+    "Exécutez ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    " sur ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " et saisissez le code affiché."
+  ],
   "5e11277c0af743da": "Collez ici une URL d’appairage complète pour remplir automatiquement les deux champs.",
   "5cb52026e1ff75f1": "Hôte ou alias SSH",
   "41f365a84e96f8ec": "Chargement des hôtes…",

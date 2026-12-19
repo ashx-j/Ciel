@@ -6877,7 +6877,25 @@
   "1bea4864d46d70d0": "Eine weitere Umgebung mit diesem Client koppeln.",
   "9b24ef052b321e57": "Gib einen Backend-Host und einen Kopplungscode ein.",
   "3e20f17f71edf0ad": "Lokale SSH-Konfiguration, Agent und Tunnel für das Backend verwenden.",
+  "5dd4217613a7de29": "Server in diesem Netzwerk suchen",
+  "10793ccd4f1ffaaf": "Dieses Netzwerk konnte nicht durchsucht werden.",
+  "63865f3950af4d92": "Keine neuen Ciel-Server haben geantwortet. Ein Server antwortet, solange sein Netzwerkzugriff an ist.",
   "e147ee6a5a38e6cd": "Host",
+  "800ce66306fb1500": [
+    "Führe ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    " auf ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " aus und gib den angezeigten Code ein."
+  ],
   "5e11277c0af743da": "Füge hier eine vollständige Kopplungs-URL ein, um beide Felder automatisch auszufüllen.",
   "5cb52026e1ff75f1": "SSH-Host oder Alias",
   "41f365a84e96f8ec": "Hosts werden geladen…",

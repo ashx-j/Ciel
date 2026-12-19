@@ -6884,7 +6884,25 @@
   "1bea4864d46d70d0": "Parkoppla en annan miljö med den här klienten.",
   "9b24ef052b321e57": "Ange en backend-värd och en parkopplingskod.",
   "3e20f17f71edf0ad": "Använd lokal SSH-konfiguration, agent och tunnlar för backenden.",
+  "5dd4217613a7de29": "Hitta servrar i det här nätverket",
+  "10793ccd4f1ffaaf": "Det gick inte att söka i det här nätverket.",
+  "63865f3950af4d92": "Inga nya Ciel-servrar svarade. En server svarar medan dess nätverksåtkomst är på.",
   "e147ee6a5a38e6cd": "Värd",
+  "800ce66306fb1500": [
+    "Kör ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    " på ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " och ange koden som visas."
+  ],
   "5e11277c0af743da": "Klistra in en fullständig parkopplings-URL här för att fylla i båda fälten automatiskt.",
   "5cb52026e1ff75f1": "SSH-värd eller alias",
   "41f365a84e96f8ec": "Läser in värdar…",

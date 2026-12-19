@@ -6889,7 +6889,25 @@
   "1bea4864d46d70d0": "Pair another environment to this client.",
   "9b24ef052b321e57": "Enter a backend host and pairing code.",
   "3e20f17f71edf0ad": "Use local SSH config, agent, and tunnels for the backend.",
+  "5dd4217613a7de29": "Find servers on this network",
+  "10793ccd4f1ffaaf": "Could not search this network.",
+  "63865f3950af4d92": "No new Ciel servers answered. A server answers while its network access is on.",
   "e147ee6a5a38e6cd": "Host",
+  "800ce66306fb1500": [
+    "Run ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    " on ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " and enter the code it shows."
+  ],
   "5e11277c0af743da": "Paste a full pairing URL here to fill both fields automatically.",
   "5cb52026e1ff75f1": "SSH host or alias",
   "41f365a84e96f8ec": "Loading hosts…",

@@ -6879,7 +6879,25 @@
   "1bea4864d46d70d0": "Empareja otro entorno con este cliente.",
   "9b24ef052b321e57": "Introduce un host de backend y un código de emparejamiento.",
   "3e20f17f71edf0ad": "Usa la configuración SSH local, el agente y los túneles para el backend.",
+  "5dd4217613a7de29": "Buscar servidores en esta red",
+  "10793ccd4f1ffaaf": "No se pudo buscar en esta red.",
+  "63865f3950af4d92": "Ningún servidor de Ciel nuevo respondió. Un servidor responde mientras su acceso a la red está activado.",
   "e147ee6a5a38e6cd": "Host",
+  "800ce66306fb1500": [
+    "Ejecuta ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    " en ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    " e introduce el código que muestra."
+  ],
   "5e11277c0af743da": "Pega aquí una URL de emparejamiento completa para rellenar ambos campos automáticamente.",
   "5cb52026e1ff75f1": "Host o alias SSH",
   "41f365a84e96f8ec": "Cargando hosts…",
