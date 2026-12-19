@@ -633,6 +633,32 @@ it("a thread with messages keeps its model control under the composer and names 
   expect(modelControl.element().closest("form[data-chat-composer-form]")).toBeNull();
 });
 
+it("focusing the model control under a phone composer keeps the composer open", async () => {
+  const thread = threadWithHistory("thread-ledge-phone", 1);
+  using _environment = installFakeEnvironment([thread]);
+  await page.viewport(390, 844);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
+
+  // Chrome on Android focuses a tapped button, which used to collapse the composer under the menu.
+  (page.getByRole("button", { name: /, Permissions: / }).element() as HTMLElement).focus();
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
+});
+
 it("opens the thread actions menu for an older settled thread the shell leaves out", async () => {
   const thread = { ...threadWithHistory("older-settled", 1), olderSettled: true as const };
   using _environment = installFakeEnvironment([thread]);

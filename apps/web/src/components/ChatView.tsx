@@ -1744,7 +1744,6 @@ export default function ChatView(props: ChatViewProps) {
   });
   // A plugin that lays out the composer's controls row keeps the card it was written for.
   const composerControlsReplaced = usePluginUi().parts["composer.controls"] !== undefined;
-  const composerBar = !isDraftHeroState && !composerControlsReplaced;
   const [composerLedgeElement, setComposerLedgeElement] = useState<HTMLDivElement | null>(null);
   const {
     transitionGroupRef: draftHeroTransitionGroupRef,
@@ -1898,6 +1897,7 @@ export default function ChatView(props: ChatViewProps) {
   // Provider-native subagents cannot take messages; approvals and questions go to the top-level parent.
   const showProviderSubagentBar = isProviderSubagent;
   const composerMounted = !showProviderSubagentBar;
+  const composerBar = composerMounted && !isDraftHeroState && !composerControlsReplaced;
   const providerSubagentModels = selectedProviderEntry?.models ?? EMPTY_PROVIDER_MODELS;
   // Providers can report dated model ids or aliases.
   const providerSubagentModelSlug = selectedProviderEntry
@@ -4020,6 +4020,7 @@ export default function ChatView(props: ChatViewProps) {
                             {composerBar ? (
                               <ComposerSurface.ContextStrip
                                 ref={setComposerLedgeElement}
+                                inert={queuedRunEdit.isSaving}
                                 className="justify-end overflow-x-visible px-1 pt-2"
                               />
                             ) : null}

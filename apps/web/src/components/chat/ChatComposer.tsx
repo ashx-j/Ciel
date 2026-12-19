@@ -4023,6 +4023,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ) : null}
     </div>
   );
+  // Inside the bar's body, so the live transcription and length notice under it stay uncovered.
+  const barGlow = bar ? (
+    <ComposerGlow
+      state={
+        isRunning
+          ? "running"
+          : hasMessageToSend || voiceInputActive || showResumeAction
+            ? "ready"
+            : "idle"
+      }
+    />
+  ) : null;
   const composer = (
     <form
       ref={composerFormRef}
@@ -4152,24 +4164,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               bar && "relative rounded-composer-bar",
             )}
           >
-            {bar ? (
-              <ComposerGlow
-                state={
-                  isRunning
-                    ? "running"
-                    : hasMessageToSend || voiceInputActive || showResumeAction
-                      ? "ready"
-                      : "idle"
-                }
-              />
-            ) : null}
             {showCollapsedMobilePromptRow && collapsedBodyHidden ? (
               <div
                 className={cn(
                   "flex items-center justify-between gap-2 px-3 py-2",
-                  bar && "relative py-2 ps-4 pe-2",
+                  bar && "relative rounded-composer-bar py-2 ps-4 pe-2",
                 )}
               >
+                {barGlow}
                 <button
                   type="button"
                   data-chat-composer-transition-prompt="true"
@@ -4262,10 +4264,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               }}
               data-chat-composer-body="true"
               className={cn(
-                bar ? "relative p-2" : "relative px-4 pt-3.5 pb-2 sm:pt-4",
+                bar ? "relative rounded-composer-bar p-2" : "relative px-4 pt-3.5 pb-2 sm:pt-4",
                 collapsedBodyHidden && "hidden",
               )}
             >
+              {collapsedBodyHidden ? null : barGlow}
               {isStashMenuOpen && !composerMenuOpen && (
                 <ComposerCommandMenuLayer anchor={composerMenuAnchor} canOverflowTop>
                   <ComposerStashMenu
@@ -4474,7 +4477,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       {composer}
       {bar && ledgeElement
         ? createPortal(
-            <div data-composer-ledge className="relative flex min-w-0">
+            // A context control, so a tap on a phone keeps the bar expanded.
+            <div
+              data-composer-ledge
+              data-composer-context-control
+              className="relative flex min-w-0"
+            >
               <div data-composer-ledge-control className="flex min-w-0">
                 {composerControlsBar(undefined, true)}
               </div>
