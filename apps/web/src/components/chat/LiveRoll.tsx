@@ -61,7 +61,6 @@ export function LiveRoll<Data>({
       delete wrapper.dataset.rolling;
       return;
     }
-    // A hidden tab runs no frame and ends no transition.
     if (
       document.visibilityState === "hidden" ||
       performance.now() - mountedAtRef.current < SETTLING_MS ||
@@ -70,10 +69,16 @@ export function LiveRoll<Data>({
       settle();
       return;
     }
-    // Starting the turn in the next frame lets every commit before it share one style pass,
-    // instead of each forcing its own.
+    // A tab hidden before the frame can defer it until the user returns.
+    const settleIfHidden = () => {
+      if (document.visibilityState !== "hidden") return;
+      cancelAnimationFrame(frame);
+      settle();
+    };
     let fallback = 0;
+    // Commits before the frame share one style pass.
     const frame = requestAnimationFrame(() => {
+      document.removeEventListener("visibilitychange", settleIfHidden);
       if (wrapper.dataset.rolling === undefined) {
         const depth = wrapper.offsetHeight / 2;
         // The slab takes its 3D pose on the outgoing face first, so the turn has a pose to leave.
@@ -89,10 +94,12 @@ export function LiveRoll<Data>({
           .querySelector(":scope > .live-roll-slab > .live-roll-face[data-current]")
           ?.animate(FADE_IN, { duration: ROLL_MS, easing: ROLL_EASE });
       }
-      // The turn starts now, and a tab hidden mid-turn ends no transition.
+      // A tab hidden mid-turn may never fire transitionend.
       fallback = window.setTimeout(settle, ROLL_MS + 150);
     });
+    document.addEventListener("visibilitychange", settleIfHidden);
     return () => {
+      document.removeEventListener("visibilitychange", settleIfHidden);
       cancelAnimationFrame(frame);
       window.clearTimeout(fallback);
     };
