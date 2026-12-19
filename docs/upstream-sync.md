@@ -57,6 +57,7 @@ These upstream commits are in Ciel on top of `v0.1.12`. Nobody could test Antigr
 - Server stalls: `f3e5eaed8c8`, `de4328bfb54`, `aaad3eb474f`, `3d45d1d1ea9`, `8f3d067d13d`, `b7e85befe35`.
 - Performance: `ab091dfeddf`, `02fe7262e01`, `e1b810e48f8`, `93f85f48fb4`, `17a92a4adf4` (host pressure, render metrics and settings preview parts left out), `2f3d2946f5e` (mobile parts and steer skill handling left out).
 - Thread groups, from `v0.1.16`: `60e30d5237`, `f2d77d5507`, `238be88a4f`, `106a59ce7d`, and the web commits `076b92f616`, `9449e1443b`, `e974ff50ba`, `0684d4f470`, `63be812bd6`, `54bf99c63c`, adapted to Ciel's sidebar. The rest is in `docs/todo.md`. The snooze check keeps Ciel's rule for queued scheduled-task runs.
+- Background compaction, from `v0.1.17`: `b06748386b`, `62de746ee0`, `c9412447f0` and `add994eab1` (OpenCode parts left out), `f7188d9b74`, `1bcee2d791`, `3896b36e4f`, `59ab550ab7`, `6b1d75a1ac`, `37d6d9177e`, `f1e22739aa`, `c894ec5a49`, `1832f0b1e1`, `7d32ecfdeb`. Upstream's Claude, Pi and idle compaction tests run on harnesses Ciel lacks (#55014), so Ciel's own tests take the same steps. The Codex adapter keeps its own record of each loaded thread's async compaction, because Ciel lacks upstream's MCP server pinning. The turn start restarts once after switching to a compacted session, because Ciel lacks upstream's cut-turn restart.
 - Web parts that came with the desktop app: `147028a2659`, `4f431b96d86`, `96423cb5e26`, `9c67c7da9b7`, `c89933c0f53`, `d5d5c17ecb1`, `f9ed85a8971`.
 
 ## Not ported
@@ -90,7 +91,7 @@ These upstream commits are in Ciel on top of `v0.1.12`. Nobody could test Antigr
 - `ciel pair` prints no note about a web URL or dev client, because Ciel has no web client.
 - A CLI read of a thread on a linked machine ends with a CLI hint, not the agents' MCP hint. `linkedThreadHint` in `mcp/threadAccess.ts` holds the wording.
 - `ciel update` leaves a background service on the target version running when only `CIEL_INSTALL_BIN_DIR` differs, reported as `installBinDirChanged`.
-- Text users and agents see names Ciel. T3's name stays in the `@t3tools/*` scope, code names and comments, names other programs match (the Codex originator `T3 Code`, the label prefix `T3 Code · `, `T3.workflow`, `T3-Mode-Limit`, client titles sent to other services), text about T3 itself, test fixtures, and the desktop update messages that say `t3@<version>`.
+- Text users and agents see names Ciel. T3's name stays in the `@t3tools/*` scope, code names and comments, names other programs match (the Codex originator `T3 Code`, the label prefix `T3 Code · `, `T3.workflow`, `T3-Mode-Limit`, client titles sent to other services, the `T3 Code (background compaction)` title on Claude's compaction copies, which T3 Code's session list hides), text about T3 itself, test fixtures, and the desktop update messages that say `t3@<version>`.
 - Ciel still reads `t3-thread://` links, because its stored messages hold them (`packages/shared/src/threadLinks.ts`).
 - The Pi extension registers each tool once as `mcp__ciel__<tool>`, so a Pi model loads a deferred tool with `tool_search` before calling it. Upstream's hidden alias has the same name for `ciel`.
 - Ciel never deletes, changes or packs T3 Code's `refs/t3/` refs in a shared repository. Storage cleanup counts T3's checkpoint refs in a submodule as unpushed.
