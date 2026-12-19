@@ -17,6 +17,11 @@ describe("lastOutputLine", () => {
     expect(lastOutputLine("fetching 10%\rfetching 80%\r")).toBe("fetching 80%");
   });
 
+  it("skips blank and color-only lines at the end", () => {
+    expect(lastOutputLine("first\nsecond\n\u001B[0m\n  \r\n")).toBe("second");
+    expect(lastOutputLine("only line")).toBe("only line");
+  });
+
   it("is empty without output", () => {
     expect(lastOutputLine("")).toBe("");
     expect(lastOutputLine("\n \n")).toBe("");

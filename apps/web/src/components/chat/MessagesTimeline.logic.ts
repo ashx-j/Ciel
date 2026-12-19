@@ -530,7 +530,7 @@ export type TimelineLatestRun = Pick<
   "runId" | "status" | "startedAt" | "completedAt" | "turnEnded"
 >;
 
-const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
+export const LIVE_ACTIVITY_ROW_ID = "live-activity-row";
 
 export type MessagesTimelineRow = MessagesTimelineRowContent & {
   readonly continuesWorkLog?: boolean;
@@ -580,6 +580,8 @@ type MessagesTimelineRowContent =
       expanded?: boolean;
       /** The tool whose failure this row shows until the run does something else. */
       failedEntry?: WorkLogEntry;
+      /** The latest reasoning of the failed group, shown above the failure as the live row shows it. */
+      thought?: WorkLogEntry;
     }
   | {
       kind: "work-toggle";
@@ -2523,6 +2525,7 @@ export function deriveMessagesTimelineRows(
         groupId,
         expanded,
         ...(latestVisibleToolEntry ? { failedEntry: latestVisibleToolEntry.entry } : {}),
+        ...(latestThoughtEntry ? { thought: latestThoughtEntry.entry } : {}),
       });
       if (expanded) {
         nextRows.push(expandedWorkGroupRow(groupId, failedGroupAnchor.createdAt, groupedEntries));
@@ -2903,7 +2906,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.groupId === bt.groupId &&
         a.expanded === bt.expanded &&
         a.label === bt.label &&
-        Equal.equals(a.failedEntry, bt.failedEntry)
+        Equal.equals(a.failedEntry, bt.failedEntry) &&
+        Equal.equals(a.thought, bt.thought)
       );
     }
     case "worktree-setup":

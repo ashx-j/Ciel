@@ -4,7 +4,7 @@ import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
-import type { TimelineRow } from "./timelineRowContext";
+import type { TimelineRow, TimelineWorkEntry } from "./timelineRowContext";
 
 export function formatWorkingTimerNow(startIso: string, environmentId: EnvironmentId): string {
   const startedAtMs = Date.parse(startIso);
@@ -23,21 +23,24 @@ export function formatWorkingTimerNow(startIso: string, environmentId: Environme
   return formatDuration(elapsedSeconds * 1_000, m);
 }
 
+export type LiveActivityTimelineRowData = Extract<TimelineRow, { kind: "thinking" | "work-live" }>;
+
+/** The tool whose failure the live row shows, if any. */
+export function liveFailedEntry(row: LiveActivityTimelineRowData): TimelineWorkEntry | undefined {
+  if (row.kind === "thinking") return row.failedEntry;
+  return workEntryDisplayIndicatesToolFailure(row.entry) ? row.entry : undefined;
+}
+
 /**
  * Which face of the live row's slab `row` shows. A new key turns the slab, backward into a
  * failure. Text that changes while one thing stays live, such as a streamed preview, is not in
  * the key.
  */
-export function liveRollFace(row: Extract<TimelineRow, { kind: "thinking" | "work-live" }>): {
+export function liveRollFace(row: LiveActivityTimelineRowData): {
   key: string;
   backward: boolean;
 } {
-  const failedEntry =
-    row.kind === "thinking"
-      ? row.failedEntry
-      : workEntryDisplayIndicatesToolFailure(row.entry)
-        ? row.entry
-        : undefined;
+  const failedEntry = liveFailedEntry(row);
   if (failedEntry) return { key: `failed:${failedEntry.id}`, backward: true };
   if (row.kind === "thinking") {
     return { key: row.label === undefined ? "thinking" : "waiting", backward: false };

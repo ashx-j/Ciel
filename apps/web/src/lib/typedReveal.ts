@@ -11,13 +11,19 @@ export function typingRate(remaining: number): number {
   return Math.max(MIN_CHARS_PER_SECOND, remaining / MAX_SECONDS);
 }
 
-/** Where typing resumes: after what was already typed when `source` extends it, else the start. */
+/**
+ * Where typing resumes in `text`: after what was already typed, as far as `text` still starts the
+ * same way. Markdown that closes mid-stream changes earlier characters, so only those retype.
+ */
 export function typingStart(
   previous: { text: string; shown: number } | undefined,
-  source: string,
-  length: number,
+  text: string,
 ): number {
-  return previous && source.startsWith(previous.text) ? Math.min(previous.shown, length) : 0;
+  if (!previous) return 0;
+  const limit = Math.min(previous.shown, text.length);
+  let shared = 0;
+  while (shared < limit && previous.text[shared] === text[shared]) shared++;
+  return shared;
 }
 
 function untypedHighlight(): Highlight | null {
@@ -52,25 +58,20 @@ function remember(key: string, text: string, shown: number) {
 
 /**
  * Types the text already laid out in `container`: the text keeps its final layout and the part not
- * typed yet is painted transparent, so no word moves while it types. `source` is the text the
- * container was rendered from, and `key` names it across remounts. Call it after each commit that
- * changes the text, and call the result to stop.
+ * typed yet is painted transparent, so no word moves while it types. `key` names the text across
+ * remounts. Call it after each commit that changes the text, and call the result to stop.
  */
-export function typeIn(
-  container: HTMLElement,
-  caret: HTMLElement | null,
-  key: string,
-  source: string,
-): () => void {
-  const length = container.textContent?.length ?? 0;
-  const start = typingStart(progress.get(key), source, length);
+export function typeIn(container: HTMLElement, caret: HTMLElement | null, key: string): () => void {
+  const text = container.textContent ?? "";
+  const length = text.length;
+  const start = typingStart(progress.get(key), text);
   const highlight = untypedHighlight();
   if (
     highlight === null ||
     start >= length ||
     window.matchMedia("(prefers-reduced-motion: reduce)").matches
   ) {
-    remember(key, source, length);
+    remember(key, text, length);
     return () => undefined;
   }
   const rate = typingRate(length - start);
@@ -87,7 +88,7 @@ export function typeIn(
   const step = (now: number) => {
     // A frame's timestamp can be earlier than the time read when typing started.
     const shown = Math.min(length, start + (rate * Math.max(0, now - startedAt)) / 1000);
-    remember(key, source, shown);
+    remember(key, text, shown);
     const next = locate(container, Math.floor(shown));
     if (shown >= length || next === null) {
       stop();

@@ -24,7 +24,8 @@ export function initialRoll<Node>(key: string): RollState<Node> {
 
 /**
  * Turns the slab a quarter to a new face. A side that still holds a face is in view while the
- * slab turns, so the turn goes the other way when only that side is free.
+ * slab turns, so when the next side is taken the turn goes one side further the same way, and
+ * only turns the other way when that side is taken too.
  */
 export function rollTo<Node>(
   state: RollState<Node>,
@@ -34,8 +35,10 @@ export function rollTo<Node>(
 ): RollState<Node> {
   const taken = new Set(state.faces.map((face) => side(face.step)));
   const wanted = state.step + direction;
-  const opposite = state.step - direction;
-  const step = taken.has(side(wanted)) && !taken.has(side(opposite)) ? opposite : wanted;
+  const step =
+    [wanted, wanted + direction, state.step - direction].find(
+      (candidate) => !taken.has(side(candidate)),
+    ) ?? wanted;
   const faces = state.faces
     .map((face, index) => (index === state.faces.length - 1 ? { ...face, node: outgoing } : face))
     .filter((face) => side(face.step) !== side(step))

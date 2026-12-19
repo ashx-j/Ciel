@@ -2,32 +2,42 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
 
 import { initialRoll, rollTo, settleRoll } from "./LiveRoll.logic";
 
-// Matches --live-roll-duration in index.css.
+// Matches --live-roll-duration and --live-roll-ease in index.css.
 const ROLL_MS = 320;
+const ROLL_EASE = "cubic-bezier(0.2, 0.9, 0.25, 1)";
+const FADE_IN = [{ opacity: 0 }, { opacity: 1 }];
 
 /**
- * Tracks the faces a `LiveRoll` shows. Call it above any element that changes type with the row,
- * so the faces outlive the roll's own DOM.
+ * Tracks the faces a `LiveRoll` shows. Each face keeps the data it showed when it stopped being
+ * current, so it can still render while it turns away. `data` should keep its identity while it
+ * is unchanged, as timeline rows do.
  */
-export function useLiveRoll(faceKey: string, node: ReactNode, backward: boolean) {
-  const [shown, setShown] = useState({ key: faceKey, node });
-  const [roll, setRoll] = useState(() => initialRoll<ReactNode>(faceKey));
+export function useLiveRoll<Data>(faceKey: string, data: Data, backward: boolean) {
+  const [shown, setShown] = useState({ key: faceKey, data });
+  const [roll, setRoll] = useState(() => initialRoll<Data>(faceKey));
   if (shown.key !== faceKey) {
-    setRoll(rollTo(roll, faceKey, shown.node, backward ? -1 : 1));
-    setShown({ key: faceKey, node });
-  } else if (shown.node !== node) {
-    setShown({ key: faceKey, node });
+    setRoll(rollTo(roll, faceKey, shown.data, backward ? -1 : 1));
+    setShown({ key: faceKey, data });
+  } else if (shown.data !== data) {
+    setShown({ key: faceKey, data });
   }
-  return { roll, node, settle: () => setRoll(settleRoll) };
+  return { roll, data, settle: () => setRoll(settleRoll) };
 }
 
 /**
  * Shows the live row as one face of a 4-sided slab. When the face key changes, the slab turns a
  * quarter: the old face tips away and the new one comes up from below, or down from above when
- * the turn is backward.
+ * the turn is backward. A turn that starts while another is running carries on from the slab's
+ * current pose.
  */
-export function LiveRoll({ state }: { state: ReturnType<typeof useLiveRoll> }) {
-  const { roll, node, settle } = state;
+export function LiveRoll<Data>({
+  state,
+  renderFace,
+}: {
+  state: ReturnType<typeof useLiveRoll<Data>>;
+  renderFace: (data: Data) => ReactNode;
+}) {
+  const { roll, data, settle } = state;
   const wrapperRef = useRef<HTMLDivElement>(null);
   const turning = roll.faces.length > 1;
   const from = roll.faces.at(-2)?.step ?? roll.step;
@@ -46,13 +56,18 @@ export function LiveRoll({ state }: { state: ReturnType<typeof useLiveRoll> }) {
     }
     if (wrapper.dataset.rolling === undefined) {
       // The slab takes its 3D pose on the outgoing face first, so the turn has a pose to leave.
-      wrapper.style.setProperty("--live-roll-depth", `${wrapper.offsetHeight / 2}px`);
       wrapper.style.setProperty("--live-roll-step", String(from));
       wrapper.dataset.rolling = "armed";
+      wrapper.style.setProperty("--live-roll-depth", `${wrapper.offsetHeight / 2}px`);
       wrapper.getBoundingClientRect();
     }
     wrapper.dataset.rolling = "turning";
-    wrapper.style.setProperty("--live-roll-step", String(roll.step));
+    if (wrapper.style.getPropertyValue("--live-roll-step") !== String(roll.step)) {
+      wrapper.style.setProperty("--live-roll-step", String(roll.step));
+      wrapper
+        .querySelector(":scope > .live-roll-slab > .live-roll-face[data-current]")
+        ?.animate(FADE_IN, { duration: ROLL_MS, easing: ROLL_EASE });
+    }
     // A hidden tab ends no transition.
     const fallback = window.setTimeout(settle, ROLL_MS + 150);
     return () => window.clearTimeout(fallback);
@@ -77,7 +92,7 @@ export function LiveRoll({ state }: { state: ReturnType<typeof useLiveRoll> }) {
               inert={!current}
               style={{ "--live-roll-face": face.step } as CSSProperties}
             >
-              {current ? node : face.node}
+              {current ? renderFace(data) : face.node === null ? null : renderFace(face.node)}
             </div>
           );
         })}

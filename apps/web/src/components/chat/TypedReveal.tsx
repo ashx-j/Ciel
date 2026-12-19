@@ -22,7 +22,8 @@ export function TypedReveal({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- types the committed text in through the DOM, so no frame re-renders the row
   useLayoutEffect(() => {
     if (!enabled || !containerRef.current) return;
-    return typeIn(containerRef.current, caretRef.current, revealKey, text);
+    return typeIn(containerRef.current, caretRef.current, revealKey);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- typeIn reads the rendered text from the DOM, so a new `text` must type its new characters in.
   }, [enabled, revealKey, text]);
   return (
     <span ref={containerRef} className="relative line-clamp-4">

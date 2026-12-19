@@ -612,12 +612,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   transition: opacity var(--live-roll-duration) var(--live-roll-ease);
 }
 
+/* LiveRoll.tsx fades the new face in, so a first turn and a turn mid-turn fade alike. */
 .live-roll[data-rolling] .live-roll-face[data-current] {
   opacity: 1;
-
-  @starting-style {
-    opacity: 0;
-  }
 }
 
 @keyframes live-tool-extras-in {

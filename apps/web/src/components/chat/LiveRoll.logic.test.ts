@@ -18,9 +18,9 @@ describe("rollTo", () => {
     expect(steps(rollTo(settled, "failed", "", -1))).toEqual(["run@1", "failed@0"]);
   });
 
-  it("turns forward when the backward side still holds a face in view", () => {
+  it("keeps turning backward past a side that still holds a face in view", () => {
     const turning = rollTo(initialRoll<string>("read"), "run", "", 1);
-    expect(steps(rollTo(turning, "failed", "", -1))).toEqual(["read@0", "run@1", "failed@2"]);
+    expect(steps(rollTo(turning, "failed", "", -1))).toEqual(["read@0", "run@1", "failed@-1"]);
   });
 
   it("drops the oldest face when a burst fills every side", () => {

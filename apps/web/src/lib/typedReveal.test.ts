@@ -14,15 +14,21 @@ describe("typingRate", () => {
 
 describe("typingStart", () => {
   it("starts over for new text", () => {
-    expect(typingStart({ text: "Reading the row", shown: 15 }, "Checking the tests", 18)).toBe(0);
-    expect(typingStart(undefined, "Checking the tests", 18)).toBe(0);
+    expect(typingStart({ text: "Reading the row", shown: 15 }, "Checking the tests")).toBe(0);
+    expect(typingStart(undefined, "Checking the tests")).toBe(0);
   });
 
   it("continues when the text grew", () => {
-    expect(typingStart({ text: "Reading", shown: 4 }, "Reading the row", 15)).toBe(4);
+    expect(typingStart({ text: "Reading", shown: 4 }, "Reading the row")).toBe(4);
   });
 
   it("is done for text typed before", () => {
-    expect(typingStart({ text: "Reading", shown: 7 }, "Reading", 7)).toBe(7);
+    expect(typingStart({ text: "Reading", shown: 7 }, "Reading")).toBe(7);
+  });
+
+  it("keeps what still matches when closing markdown changes earlier text", () => {
+    expect(
+      typingStart({ text: "Let me look at _the", shown: 19 }, "Let me look at the file first"),
+    ).toBe(15);
   });
 });
