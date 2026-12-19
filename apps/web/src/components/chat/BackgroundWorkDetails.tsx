@@ -26,6 +26,9 @@ export function BackgroundWorkDetails(props: {
   readonly tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>;
   readonly turnItems: ThreadStructure["turnItems"];
   readonly onOpenThread: (threadId: ThreadId) => void;
+  /** Opens the dialog from outside; it then has no Details button of its own. */
+  readonly open?: boolean;
+  readonly onOpenChange?: (open: boolean) => void;
 }) {
   const gt = useGT();
   const kindLabel = (kind: string) => {
@@ -42,13 +45,17 @@ export function BackgroundWorkDetails(props: {
         return kind.replaceAll("_", " ");
     }
   };
-  const [open, setOpen] = useState(false);
+  const [localOpen, setLocalOpen] = useState(false);
+  const open = props.open ?? localOpen;
+  const setOpen = props.onOpenChange ?? setLocalOpen;
   const streamsOutput = useCommandOutputStreaming(props.environmentId);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<InlineButton />}>
-        <T>Details</T>
-      </DialogTrigger>
+      {props.open === undefined ? (
+        <DialogTrigger render={<InlineButton />}>
+          <T>Details</T>
+        </DialogTrigger>
+      ) : null}
       <DialogPopup>
         <DialogHeader>
           <DialogTitle>
