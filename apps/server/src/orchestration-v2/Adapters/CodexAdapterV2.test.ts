@@ -4855,6 +4855,30 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       const nativeThreadId = "compact-thread";
       const nativeTurnId = "compact-turn";
       const item = { type: "contextCompaction", id: "compact-item" };
+      const breakdown = (totalTokens: number, inputTokens = totalTokens) => ({
+        totalTokens,
+        inputTokens,
+        cachedInputTokens: 0,
+        outputTokens: 0,
+        reasoningOutputTokens: 0,
+      });
+      const reportUsage = (last: ReturnType<typeof breakdown>) => ({
+        type: "emit_inbound" as const,
+        label: "usage",
+        frame: {
+          method: "thread/tokenUsage/updated",
+          params: {
+            threadId: nativeThreadId,
+            turnId: nativeTurnId,
+            tokenUsage: { total: breakdown(2_000_000), last, modelContextWindow: 200_000 },
+          },
+        },
+      });
+      const itemFrame = (method: "item/started" | "item/completed") => ({
+        type: "emit_inbound" as const,
+        label: method,
+        frame: { method, params: { threadId: nativeThreadId, turnId: nativeTurnId, item } },
+      });
       const transcript = makeCodexReplayTranscript({
         scenario: "native-compaction",
         entries: [
@@ -4880,11 +4904,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               },
             },
           },
-          ...(["item/started", "item/completed"] as const).map((method) => ({
-            type: "emit_inbound" as const,
-            label: method,
-            frame: { method, params: { threadId: nativeThreadId, turnId: nativeTurnId, item } },
-          })),
+          reportUsage(breakdown(175_000)),
+          itemFrame("item/started"),
+          reportUsage(breakdown(19_000, 0)),
+          itemFrame("item/completed"),
           {
             type: "emit_inbound",
             label: "complete",
@@ -4919,6 +4942,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         items.map((entry) => entry.status),
         ["running", "completed"],
       );
+      assert.equal(items[1]?.beforeTokenCount, 175_000);
+      assert.equal(items[1]?.afterTokenCount, 19_000);
       assert.equal(items[0]?.id, items[1]?.id);
       assert.equal(harness.terminalEvents()[0]?.status, "completed");
     }).pipe(
