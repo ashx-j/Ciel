@@ -18,8 +18,7 @@ it("dims the sidebar corner's image like the chat beside it", async () => {
   };
 
   await using screen = await render(
-    <div data-slot="sidebar-wrapper">
-      <div data-chat-backdrop="chat" />
+    <div data-slot="sidebar-wrapper" data-chat-backdrop="chat">
       <SidebarBackgroundCorner />
       <main data-chat-backdrop-surface="veil" />
     </div>,

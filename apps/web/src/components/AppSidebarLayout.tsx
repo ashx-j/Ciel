@@ -40,7 +40,11 @@ import {
   usePanelAnimationSettings,
   usePanelNavigationSuppression,
 } from "../panelAnimations";
-import { ChatBackdrop, useSidebarCorner } from "../chatBackground/ChatBackdrop";
+import {
+  ChatBackdrop,
+  useChatBackdropAttributes,
+  useSidebarCorner,
+} from "../chatBackground/ChatBackdrop";
 import { BackgroundThreadAnnouncer } from "./BackgroundThreadAnnouncer";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import ThreadSidebar from "./Sidebar";
@@ -525,6 +529,7 @@ export function AppSidebarLayout({
       ? { "--workspace-controls-left": MACOS_TRAFFIC_LIGHTS_LEFT_INSET }
       : {}
   ) as CSSProperties;
+  const chatBackdropAttributes = useChatBackdropAttributes();
   const sidebarProviderStyle = {
     "--sidebar-width": `${clampThreadSidebarWidth(sidebarWidth, sidebarMinimumWidth, sidebarMaximumWidth)}px`,
     "--panel-animation-duration": `${panelAnimationDurationMs}ms`,
@@ -536,6 +541,7 @@ export function AppSidebarLayout({
       <SidebarProvider
         className="h-dvh! min-h-0!"
         data-panel-animations={routePanelAnimationsActive ? "true" : "false"}
+        {...chatBackdropAttributes}
         storageKey="chat_thread_sidebar_open"
         style={sidebarProviderStyle}
       >

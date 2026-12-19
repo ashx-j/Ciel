@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@plugin "./tailwindGroupHas.ts";
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
@@ -1021,10 +1022,10 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   display: none;
 }
 
-/* A custom chat background (ChatBackdrop) sits behind the app shell. The thread's page covers it
-   with the canvas color at the Dimming setting's strength, and the surfaces inside the page
-   clear their own fill. */
-[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop]) {
+/* A custom chat background (ChatBackdrop) sits behind the app shell, and the sidebar wrapper
+   carries data-chat-backdrop. The thread's page covers it with the canvas color at the Dimming
+   setting's strength, and the surfaces inside the page clear their own fill. */
+[data-slot="sidebar-wrapper"][data-chat-backdrop] {
   isolation: isolate;
 
   & [data-chat-backdrop-surface] {
@@ -1052,7 +1053,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 /* The thread's top bar shows the image unblurred. Only the breadcrumb text gets a light blur
    behind it, feathered at every edge so no box shows. The breadcrumb clips its overflow, so its
    clip margin grows to fit the feather. */
-[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop]) [data-chat-header] nav {
+[data-slot="sidebar-wrapper"][data-chat-backdrop] [data-chat-header] nav {
   overflow-clip-margin: 0.75rem;
 
   & li > * {
@@ -1182,7 +1183,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
-[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop]) [data-composer-ledge-control] {
+[data-slot="sidebar-wrapper"][data-chat-backdrop] [data-composer-ledge-control] {
   @variant dark {
     --composer-ledge-name: #fff;
     --composer-ledge-detail: rgb(255 255 255 / 84%);
@@ -1192,13 +1193,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 /* Over a background image the row's page-coloured glass would show as a band under the bar, so
    only a feathered blur behind the model control hides messages scrolling under it. The blur sits
    outside the control, because the control's drop shadow would cut it off from the page. */
-[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop])
+[data-slot="sidebar-wrapper"][data-chat-backdrop]
   [data-chat-canvas]
   .surface-glass:has(+ [data-slot="composer-context-strip"] > [data-composer-ledge]) {
   display: none;
 }
 
-[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop]) [data-composer-ledge] {
+[data-slot="sidebar-wrapper"][data-chat-backdrop] [data-composer-ledge] {
   --composer-ledge-backdrop: blur(18px) brightness(1.2) saturate(1.1);
 
   @variant dark {
@@ -1220,8 +1221,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 
 /* A thread with no messages yet has nothing scrolling behind the strip under the composer, so the
    strip drops the page-coloured glass that hides it, which would show as a solid bar over the image. */
-[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop])
-  [data-chat-canvas]:has(> [data-chat-empty])
+[data-slot="sidebar-wrapper"][data-chat-backdrop]
+  [data-chat-canvas][data-chat-empty]
   .surface-glass:has(+ [data-slot="composer-context-strip"]) {
   display: none;
 }
@@ -1229,8 +1230,8 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
 /* Center blur: a lane behind the message column and the composer blurs the image, and fades out
    over the column's side gutters and under the header. It is laid out like `.chat-composer-lane`,
    so it follows the column. A thread with no messages yet has no lane. */
-[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop][data-center-blur])
-  [data-chat-canvas]:has(> [data-chat-backdrop-surface]:not([data-chat-empty]))::before {
+[data-slot="sidebar-wrapper"][data-chat-backdrop][data-center-blur]
+  [data-chat-canvas][data-chat-lane]::before {
   --lane-gutter: 0.75rem;
   content: "";
   position: absolute;
@@ -1266,13 +1267,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    sidebar to the chat's veil already marks the edge. A transparent border would leave a 1 px strip
    of bare image, so the border goes entirely. */
 html[data-theme-id]
-  [data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop])
+  [data-slot="sidebar-wrapper"][data-chat-backdrop]
   [data-slot="sidebar-container"] {
   border-inline-width: 0;
 }
 
 /* The desktop sidebar becomes a frosted pane over the same image. */
-[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop="sidebar"])
+[data-slot="sidebar-wrapper"][data-chat-backdrop="sidebar"]
   [data-slot="sidebar-container"]
   > [data-slot="sidebar-inner"] {
   background-color: color-mix(in srgb, var(--sidebar) var(--chat-backdrop-dim), transparent);
