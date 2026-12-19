@@ -653,9 +653,12 @@ it("focusing the model control under a phone composer keeps the composer open", 
   await userEvent.click(page.getByTestId("composer-editor"));
   await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
 
-  // Chrome on Android focuses a tapped button, which used to collapse the composer under the menu.
+  // Chrome on Android focuses a tapped button; the collapse check runs on the next frame.
+  using _timers = fakeTimers();
   (page.getByRole("button", { name: /, Permissions: / }).element() as HTMLElement).focus();
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  await act(() => {
+    vi.advanceTimersToNextFrame();
+  });
   await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
 });
 
