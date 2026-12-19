@@ -26,8 +26,8 @@ export function toneFromLuminance(luminance: number): ThemeBackgroundTone {
 }
 
 /**
- * Measures the middle half of the image, where the chat column sits when the image covers the
- * conversation area. Resolves `undefined` when the browser cannot decode it.
+ * Measures the middle half of the image's width and 60% of its height, where the chat column sits
+ * when the image covers the conversation area. Resolves `undefined` when the browser cannot decode it.
  */
 export async function measureBackgroundTone(image: Blob): Promise<ThemeBackgroundTone | undefined> {
   try {
@@ -42,7 +42,13 @@ export async function measureBackgroundTone(image: Blob): Promise<ThemeBackgroun
     bitmap.close();
     if (context === null) return undefined;
     const left = Math.floor(width / 4);
-    const { data } = context.getImageData(left, 0, Math.max(1, width - left * 2), height);
+    const top = Math.floor(height / 5);
+    const { data } = context.getImageData(
+      left,
+      top,
+      Math.max(1, width - left * 2),
+      Math.max(1, height - top * 2),
+    );
     return toneFromLuminance(medianLuminance(data));
   } catch {
     return undefined;
