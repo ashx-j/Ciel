@@ -202,6 +202,12 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-send-disc: #f2f2f2;
   --color-send-disc-foreground: #1e1e1e;
   --shadow-send-disc: 0 1px 3px rgb(0 0 0 / 35%);
+  /* The background work tab under the bar: its corners, its shadow, and its list's row titles. */
+  --radius-composer-tab: 11px;
+  --shadow-composer-tab: 0 1px 3px rgb(0 0 0 / 9%), 0 10px 20px -10px rgb(0 0 0 / 22%);
+  --shadow-composer-tab-dark: 0 1px 3px rgb(0 0 0 / 50%), 0 12px 24px -12px rgb(0 0 0 / 90%);
+  --text-2sm: 0.8125rem;
+  --text-2sm--line-height: calc(18 / 13);
   /* Overlap the lower toolbar backdrop by one pixel to cover the composer seam. */
   --spacing-composer-seam: calc(var(--spacing) * 4 - 1px);
   /* Dark-mode shade where an attached surface meets the composer: 10px of
