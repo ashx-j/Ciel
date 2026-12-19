@@ -610,6 +610,29 @@ it("a file picked after the phone composer collapses still attaches", async () =
   await expect.element(page.getByRole("img", { name: "picked.png" })).toBeVisible();
 });
 
+it("a thread with messages keeps its model control under the composer and names its permissions there", async () => {
+  const thread = threadWithHistory("thread-ledge", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+
+  const modelControl = page.getByRole("button", { name: /, Permissions: / });
+  await expect.element(modelControl).toBeVisible();
+  expect(modelControl.element().closest("[data-composer-ledge-control]")).not.toBeNull();
+  expect(modelControl.element().closest("form[data-chat-composer-form]")).toBeNull();
+});
+
 it("opens the thread actions menu for an older settled thread the shell leaves out", async () => {
   const thread = { ...threadWithHistory("older-settled", 1), olderSettled: true as const };
   using _environment = installFakeEnvironment([thread]);

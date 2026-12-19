@@ -197,6 +197,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
      by the composer, its context strip and attached banners. */
   --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
   --shadow-composer-dark: 0 14px 32px -18px rgb(0 0 0 / 75%);
+  /* A thread's one-row composer bar and its white send disc. */
+  --radius-composer-bar: 18px;
+  --color-send-disc: #f2f2f2;
+  --color-send-disc-foreground: #1e1e1e;
+  --shadow-send-disc: 0 1px 3px rgb(0 0 0 / 35%);
   /* Overlap the lower toolbar backdrop by one pixel to cover the composer seam. */
   --spacing-composer-seam: calc(var(--spacing) * 4 - 1px);
   /* Dark-mode shade where an attached surface meets the composer: 10px of
@@ -977,6 +982,134 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* The glow behind a thread's composer bar (ComposerGlow.tsx): gray at rest, sunset once there is
+   something to send, and a larger copy breathing while the thread runs. */
+[data-composer-glow] {
+  --composer-glow-grain: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27160%27%20height%3D%27160%27%3E%3Cfilter%20id%3D%27n%27%3E%3CfeTurbulence%20type%3D%27fractalNoise%27%20baseFrequency%3D%27.85%27%20numOctaves%3D%272%27%20stitchTiles%3D%27stitch%27%2F%3E%3CfeColorMatrix%20type%3D%27saturate%27%20values%3D%270%27%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D%27100%25%27%20height%3D%27100%25%27%20filter%3D%27url%28%23n%29%27%2F%3E%3C%2Fsvg%3E");
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+
+  & > * {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 240px;
+    height: 100px;
+    background: radial-gradient(
+      ellipse 170px 110px at calc(100% - 26px) calc(100% - 26px),
+      #c97163 0,
+      #b8665f 38%,
+      #a97375 68%,
+      #8a7a84 100%
+    );
+    mask-position: right bottom;
+    mask-size: 240px 100px;
+    mask-repeat: no-repeat;
+    filter: grayscale(1);
+    opacity: 0.7;
+    transition:
+      filter 0.5s ease-out,
+      opacity 0.5s ease-out;
+  }
+
+  & > *::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--composer-glow-grain);
+    mix-blend-mode: overlay;
+    opacity: 0.55;
+  }
+
+  &:is([data-composer-glow="ready"], [data-composer-glow="running"]) > * {
+    filter: none;
+    opacity: 0.74;
+  }
+
+  & > [data-composer-glow-breathe] {
+    opacity: 0;
+  }
+
+  &[data-composer-glow="running"] > [data-composer-glow-breathe] {
+    animation: composer-glow-breathe 2.8s ease-in-out infinite alternate;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+      opacity: 0.5;
+    }
+  }
+}
+
+@keyframes composer-glow-breathe {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* The model control under a thread's composer bar has no fill, so a shadow keeps it readable on a
+   background image, where its text also turns white. */
+[data-composer-ledge-control] {
+  --composer-ledge-name: var(--foreground);
+  --composer-ledge-detail: var(--muted-foreground);
+  color: var(--composer-ledge-name);
+
+  & [data-chat-provider-model-picker] {
+    font-size: 12.5px;
+  }
+
+  & [data-composer-ledge-detail] > * {
+    color: var(--composer-ledge-detail);
+  }
+
+  @variant dark {
+    --composer-ledge-name: rgb(228 228 228 / 94%);
+    --composer-ledge-detail: rgb(180 180 180 / 72%);
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 45%)) drop-shadow(0 6px 14px rgb(0 0 0 / 75%));
+  }
+}
+
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop]) [data-composer-ledge-control] {
+  @variant dark {
+    --composer-ledge-name: #fff;
+    --composer-ledge-detail: rgb(255 255 255 / 84%);
+  }
+}
+
+/* Over a background image the row's page-coloured glass would show as a band under the bar, so
+   only a feathered blur behind the model control hides messages scrolling under it. The blur sits
+   outside the control, because the control's drop shadow would cut it off from the page. */
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop])
+  [data-chat-canvas]
+  .surface-glass:has(+ [data-slot="composer-context-strip"] > [data-composer-ledge]) {
+  display: none;
+}
+
+[data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop]) [data-composer-ledge] {
+  --composer-ledge-backdrop: blur(18px) brightness(1.2) saturate(1.1);
+
+  @variant dark {
+    --composer-ledge-backdrop: blur(18px) brightness(0.6) saturate(1.1);
+  }
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -12px -30px;
+    pointer-events: none;
+    backdrop-filter: var(--composer-ledge-backdrop);
+    mask-image:
+      linear-gradient(90deg, transparent, #000 34px, #000 calc(100% - 34px), transparent),
+      linear-gradient(transparent, #000 46%, #000 54%, transparent);
+    mask-composite: intersect;
+  }
+}
+
 /* A thread with no messages yet has nothing scrolling behind the strip under the composer, so the
    strip drops the page-coloured glass that hides it, which would show as a solid bar over the image. */
 [data-slot="sidebar-wrapper"]:has(> [data-chat-backdrop])
@@ -1545,7 +1678,7 @@ html[data-theme-id="ciel"] {
     color: var(--app-theme-accent);
   }
 
-  & [data-slot="composer-send"] {
+  & [data-slot="composer-send"]:not([data-send-disc]) {
     background: var(--message-action);
     color: var(--message-action-foreground);
 

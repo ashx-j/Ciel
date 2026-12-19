@@ -2,15 +2,18 @@ import type { ComponentProps } from "react";
 
 import { cn } from "~/lib/utils";
 
+/** `bar` rounds the card for a thread's one-row composer. */
 function Shell({
   contextRow = false,
+  bar = false,
   className,
   ...props
-}: ComponentProps<"div"> & { contextRow?: boolean }) {
+}: ComponentProps<"div"> & { contextRow?: boolean; bar?: boolean }) {
   return (
     <div
       data-slot="composer-shell"
       data-context-row={contextRow || undefined}
+      data-bar={bar || undefined}
       className={cn(
         "@container/composer-surface group/composer-surface relative isolate mx-auto w-full max-w-(--chat-content-max-width)",
         "[--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--popover)] [--chat-composer-outline:rgb(0_0_0/8%)]",
@@ -36,8 +39,8 @@ function Host({ className, ...props }: ComponentProps<"div">) {
     <div
       data-slot="composer-host"
       className={cn(
-        "relative z-10 w-full rounded-2xl shadow-composer after:z-1 dark:shadow-none",
-        "group-data-context-row/composer-surface:before:pointer-events-none group-data-context-row/composer-surface:before:absolute group-data-context-row/composer-surface:before:inset-0 group-data-context-row/composer-surface:before:-z-1 group-data-context-row/composer-surface:before:rounded-2xl group-data-context-row/composer-surface:before:bg-(--chat-composer-glass-surface)",
+        "relative z-10 w-full rounded-2xl shadow-composer after:z-1 dark:shadow-none group-data-bar/composer-surface:rounded-composer-bar",
+        "group-data-context-row/composer-surface:before:pointer-events-none group-data-context-row/composer-surface:before:absolute group-data-context-row/composer-surface:before:inset-0 group-data-context-row/composer-surface:before:-z-1 group-data-context-row/composer-surface:before:rounded-[inherit] group-data-context-row/composer-surface:before:bg-(--chat-composer-glass-surface)",
         outlineClasses,
         "group-has-data-[composer-banner-surface=attached]/composer-surface:shadow-none group-has-data-[composer-banner-surface=attached]/composer-surface:before:hidden group-has-data-[composer-banner-surface=attached]/composer-surface:after:hidden",
         className,
