@@ -578,6 +578,8 @@ type MessagesTimelineRowContent =
       label?: string;
       groupId?: string;
       expanded?: boolean;
+      /** The tool whose failure this row shows until the run does something else. */
+      failedEntry?: WorkLogEntry;
     }
   | {
       kind: "work-toggle";
@@ -2520,6 +2522,7 @@ export function deriveMessagesTimelineRows(
         createdAt: input.activeTurnStartedAt ?? null,
         groupId,
         expanded,
+        ...(latestVisibleToolEntry ? { failedEntry: latestVisibleToolEntry.entry } : {}),
       });
       if (expanded) {
         nextRows.push(expandedWorkGroupRow(groupId, failedGroupAnchor.createdAt, groupedEntries));
@@ -2899,7 +2902,8 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.createdAt === bt.createdAt &&
         a.groupId === bt.groupId &&
         a.expanded === bt.expanded &&
-        a.label === bt.label
+        a.label === bt.label &&
+        Equal.equals(a.failedEntry, bt.failedEntry)
       );
     }
     case "worktree-setup":

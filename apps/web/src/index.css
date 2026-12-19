@@ -574,6 +574,127 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* The live tool row is one face of a slab that turns a quarter per tool. LiveRoll.tsx sets
+   data-rolling and the step variables, and drops both once the slab stops, so resting text is
+   drawn flat and stays sharp. */
+.live-roll-slab {
+  position: relative;
+}
+
+.live-roll-face:not([data-current]) {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.live-roll[data-rolling] {
+  --live-roll-duration: 320ms;
+  --live-roll-ease: cubic-bezier(0.2, 0.9, 0.25, 1);
+
+  perspective: 75rem;
+  perspective-origin: 30% 50%;
+}
+
+.live-roll[data-rolling] > .live-roll-slab {
+  transform-style: preserve-3d;
+  transform: translateZ(calc(var(--live-roll-depth) * -1))
+    rotateX(calc(var(--live-roll-step) * 90deg));
+}
+
+.live-roll[data-rolling="turning"] > .live-roll-slab {
+  transition: transform var(--live-roll-duration) var(--live-roll-ease);
+}
+
+.live-roll[data-rolling] .live-roll-face {
+  backface-visibility: hidden;
+  transform: rotateX(calc(var(--live-roll-face) * -90deg)) translateZ(var(--live-roll-depth));
+  opacity: 0;
+  transition: opacity var(--live-roll-duration) var(--live-roll-ease);
+}
+
+.live-roll[data-rolling] .live-roll-face[data-current] {
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+}
+
+@keyframes live-tool-extras-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes live-tool-output-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.375rem);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-tool-extras {
+    animation: live-tool-extras-in 200ms ease-out both;
+  }
+
+  .live-tool-output {
+    animation: live-tool-output-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+
+  /* The live reasoning line opens from nothing, so the tool row under it moves down smoothly. */
+  .live-thought {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    transition: height 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+
+    @starting-style {
+      height: 0;
+    }
+  }
+}
+
+/* typedReveal.ts paints the text it has not typed yet with this highlight. */
+::highlight(typed-reveal-untyped) {
+  color: transparent;
+}
+
+.typed-reveal-caret {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1.5px;
+  border-radius: 1px;
+  background: var(--contrast-foreground);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms;
+}
+
+.typed-reveal-caret[data-typing] {
+  opacity: 1;
+  transition: none;
+}
+
+/* tickRollingText.ts gives every character one cell. A changed digit leaves as its ::before. */
+.rolling-digit {
+  position: relative;
+  display: inline-block;
+  white-space: pre;
+}
+
+.rolling-digit > span {
+  display: inline-block;
+}
+
+.rolling-digit::before {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  content: attr(data-from);
+  opacity: 0;
+}
+
 @utility visible-animate-spin {
   animation: var(--animate-spin);
   animation-play-state: var(--visible-animation-state, paused);
