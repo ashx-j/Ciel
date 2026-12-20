@@ -1112,7 +1112,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     right: 0;
     bottom: 0;
     width: 240px;
-    height: 100px;
+    height: 140px;
     background: radial-gradient(
       ellipse 170px 110px at calc(100% - 26px) calc(100% - 26px),
       #c97163 0,
@@ -1121,7 +1121,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
       #8a7a84 100%
     );
     mask-position: right bottom;
-    mask-size: 240px 100px;
+    mask-size: 240px 140px;
     mask-repeat: no-repeat;
     filter: grayscale(1);
     opacity: 0.7;
