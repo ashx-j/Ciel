@@ -54,15 +54,16 @@ function quoteAttributeValue(attribute: string) {
 
 // Tailwind's `group-has-*` ends in `*`, so Chrome restyles every descendant of a `:has()` group
 // after any DOM change. These name the element's own class. A named value not in `hasSelectors`
-// generates nothing, and data attributes need `group-has-data-[name]`. These rules come after
-// Tailwind's built-in variants, so they win specificity ties against them.
+// generates nothing, and data attributes need `group-has-data-[name]`. These sort after every core
+// variant, so on a specificity tie they beat `hover:` or `dark:`, which Tailwind's own would not.
 export default plugin(({ matchVariant }) => {
   const group = (modifier: string | null) =>
     modifier === null ? ":where(.group)" : `:where(.group\\/${modifier})`;
+  // Inside the value, `&` stands for any element, as in Tailwind's own `has-*`.
   const groupHas = (selector: string, modifier: string | null) =>
-    `${group(modifier)}:has(${selector}) &`;
+    `${group(modifier)}:has(${selector.replaceAll("&", "*")}) &`;
   const groupNotHas = (selector: string, modifier: string | null) =>
-    `${group(modifier)}:not(:has(${selector})) &`;
+    `${group(modifier)}:not(:has(${selector.replaceAll("&", "*")})) &`;
 
   matchVariant("group-has", (value, { modifier }) => groupHas(value, modifier), {
     values: hasSelectors,
