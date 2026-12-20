@@ -76,6 +76,34 @@ export function useEnvironmentsWithScope(
   );
 }
 
+const environmentScopeAnswersAtom = Atom.family((key: string) => {
+  const [scope, idsKey = ""] = key.split(/\n(.*)/s) as [AuthEnvironmentScope, string?];
+  const ids = idsKey === "" ? [] : (idsKey.split("\n") as EnvironmentId[]);
+  const statesAtom = environmentSessionStatesAtom(idsKey);
+  return Atom.make((get) => {
+    const states = get(statesAtom);
+    return new Map(
+      ids.map((id, index) => {
+        const state = states[index]!;
+        if (sessionHasScope(state, scope)) return [id, true];
+        return [id, sessionDeniesScope(state, scope) || state._tag === "Failure" ? false : null];
+      }),
+    );
+  }).pipe(Atom.withLabel(`web-environment-scope-answers:${key}`));
+});
+
+/** Per environment: true with the scope, false without it, null until the host has said. */
+export function useEnvironmentScopeAnswers(
+  environments: ReadonlyArray<{ readonly environmentId: EnvironmentId }>,
+  scope: AuthEnvironmentScope,
+): ReadonlyMap<EnvironmentId, boolean | null> {
+  return useAtomValue(
+    environmentScopeAnswersAtom(
+      `${scope}\n${environmentIdsKey(environments.map(({ environmentId }) => environmentId))}`,
+    ),
+  );
+}
+
 export function readEnvironmentScope(
   environmentId: EnvironmentId,
   scope: AuthEnvironmentScope,

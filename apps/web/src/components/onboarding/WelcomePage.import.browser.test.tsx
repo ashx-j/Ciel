@@ -36,6 +36,7 @@ const state = vi.hoisted(() => ({
   otherMachines: [] as Array<{
     environmentId: string;
     phase: string;
+    pending?: boolean;
     candidates: unknown[];
   }>,
   createProject: vi.fn(),
@@ -122,12 +123,13 @@ vi.mock(import("../../onboarding/useProjectScans"), async (original) => {
       return ids.map((environmentId) => {
         state.scan({ environmentId });
         const machine = state.otherMachines.find((other) => other.environmentId === environmentId);
+        const pending = machine?.pending ?? state.scanPending;
         return {
           environmentId,
-          data: (state.scanPending
+          data: (pending
             ? null
             : { candidates: machine?.candidates ?? candidates, truncated: false }) as never,
-          isPending: state.scanPending,
+          isPending: pending,
           error: state.scanError,
           refresh: state.refreshScan,
         };
@@ -413,56 +415,82 @@ it("adds T3 Code's projects with their folders and imports no history for them",
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
 });
 
-it("imports every connected machine's projects, each on its own machine, counting a repository once", async () => {
-  using _now = setup();
-  const ciel = { remoteKey: "github.com/acme/ciel", repository: "acme/ciel" };
-  const t3Code = {
-    sources: [],
-    threadCount: 0,
-    lastActiveAt: null,
-    t3Code: { archived: false, trackedFolders: [] },
-  };
-  appAtomRegistry.set(candidatesAtom(), [candidate("C:/Users/me/Ciel", { git: ciel })]);
-  for (const [id, scopes] of [
-    ["server", [AuthOrchestrationOperateScope]],
-    ["viewer", []],
-  ] as const) {
+const ciel = {
+  canonicalKey: "github.com/acme/ciel",
+  locator: { source: "git-remote" as const, remoteName: "origin", remoteUrl: "git@github.com:acme/ciel" },
+};
+const t3Only = {
+  sources: [],
+  threadCount: 0,
+  lastActiveAt: null,
+  t3Code: { archived: false, trackedFolders: [] },
+};
+
+function grantSessions(grants: ReadonlyArray<readonly [string, boolean]>) {
+  for (const [id, allowed] of grants) {
     state.sessions.set(
       id,
-      Atom.make<SessionResult>(AsyncResult.success(session(scopes))).pipe(Atom.keepAlive),
+      Atom.make<SessionResult>(
+        AsyncResult.success(session(allowed ? [AuthOrchestrationOperateScope] : [])),
+      ).pipe(Atom.keepAlive),
     );
   }
+}
+
+// The machines join once the page is on its projects step, which is all they are mocked for.
+async function connectMachines(machines: typeof state.otherMachines) {
+  state.otherMachines = machines;
+  await act(async () =>
+    appAtomRegistry.set(candidatesAtom(), [...appAtomRegistry.get(candidatesAtom())]),
+  );
+}
+
+function createdProjects() {
+  return state.createProject.mock.calls.map(([call]: ReadonlyArray<CreateProjectInput>) => [
+    call?.environmentId,
+    call?.input.workspaceRoot,
+  ]);
+}
+
+it("imports every connected machine's projects, each on its own machine, counting a repository once", async () => {
+  using _now = setup();
+  appAtomRegistry.set(candidatesAtom(), [
+    candidate("C:/Users/me/Ciel", { repositoryIdentity: ciel }),
+  ]);
+  grantSessions([
+    ["server", true],
+    ["viewer", false],
+    ["slow", true],
+  ]);
   await using _screen = await mountWelcomeOnProjects();
-  // The machines join once the page is on its projects step, which is all they are mocked for.
-  state.otherMachines = [
+  await connectMachines([
     {
       environmentId: "server",
       phase: "connected",
       candidates: [
-        candidate("/home/me/Ciel", { ...t3Code, git: ciel }),
-        candidate("/home/me/project-2", { ...t3Code, git: ciel }),
-        candidate("/home/me/notes", { ...t3Code, git: null }),
+        candidate("/home/me/Ciel", { ...t3Only, repositoryIdentity: ciel }),
+        candidate("/home/me/project-2", { ...t3Only, repositoryIdentity: ciel }),
+        candidate("/home/me/notes", { ...t3Only, repositoryIdentity: null }),
       ],
     },
     { environmentId: "viewer", phase: "connected", candidates: [candidate("/viewer/app")] },
     { environmentId: "laptop", phase: "offline", candidates: [candidate("/laptop/app")] },
-  ];
-  await act(async () =>
-    appAtomRegistry.set(candidatesAtom(), [...appAtomRegistry.get(candidatesAtom())]),
-  );
+    { environmentId: "slow", phase: "connected", pending: true, candidates: [] },
+  ]);
   await vi.waitFor(() =>
     expect(pageText()).toContain("This connection cannot import projects from viewer."),
   );
   expect(state.scan).toHaveBeenCalledWith({ environmentId: "server" });
   expect(state.scan).not.toHaveBeenCalledWith({ environmentId: "laptop" });
+  // Start waits for every machine, so it never imports only some of them.
+  expect(pageText()).toContain("Checking slow…");
+  expect(button("Import 2 projects and start").disabled).toBe(true);
 
+  await connectMachines(
+    state.otherMachines.map((machine) => ({ ...machine, pending: false })),
+  );
   await click("Import 2 projects and start");
-  expect(
-    state.createProject.mock.calls.map(([call]: ReadonlyArray<CreateProjectInput>) => [
-      call?.environmentId,
-      call?.input.workspaceRoot,
-    ]),
-  ).toEqual([
+  expect(createdProjects()).toEqual([
     ["primary", "C:/Users/me/Ciel"],
     ["server", "/home/me/Ciel"],
     ["server", "/home/me/project-2"],
@@ -470,6 +498,38 @@ it("imports every connected machine's projects, each on its own machine, countin
   ]);
   expect(state.importThreads).toHaveBeenCalledOnce();
   expect(state.importThreads.mock.calls[0]?.[0]).toMatchObject({ environmentId: "primary" });
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+});
+
+it("keeps importing on the other machines when one loses access, and picks it up on retry", async () => {
+  using _now = setup();
+  appAtomRegistry.set(candidatesAtom(), [candidate("/projects/app")]);
+  grantSessions([["server", true]]);
+  await using _screen = await mountWelcomeOnProjects();
+  await connectMachines([
+    {
+      environmentId: "server",
+      phase: "connected",
+      candidates: [candidate("/home/me/notes", t3Only)],
+    },
+  ]);
+  state.createProject.mockImplementationOnce(async (input: CreateProjectInput) => {
+    setGrant(EnvironmentId.make("server"), false);
+    return recordProject(input);
+  });
+
+  await click("Import 2 projects and start");
+  expect(createdProjects()).toEqual([["primary", "/projects/app"]]);
+  expect(state.importThreads).toHaveBeenCalledOnce();
+  expect(state.onDone).not.toHaveBeenCalled();
+
+  await act(async () => setGrant(EnvironmentId.make("server"), true));
+  await click("Import 1 project and start");
+  expect(createdProjects()).toEqual([
+    ["primary", "/projects/app"],
+    ["server", "/home/me/notes"],
+  ]);
+  expect(state.importThreads).toHaveBeenCalledOnce();
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
 });
 
@@ -622,7 +682,7 @@ it("stays busy while setup saves after an import with nothing to open", async ()
 
   await click("Import 1 project and start");
   await vi.waitFor(() => expect(state.completeOnboarding).toHaveBeenCalledOnce());
-  expect(button("Importing…").disabled).toBe(true);
+  expect(button("Importingâ€¦").disabled).toBe(true);
   await act(async () => {
     saved.resolve();
     await saved.promise;

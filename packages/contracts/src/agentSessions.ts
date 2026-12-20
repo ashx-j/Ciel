@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 import { IsoDateTime, NonNegativeInt, ProjectId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { RepositoryIdentity } from "./environment.ts";
 import { ProjectAddedFolders } from "./project.ts";
 import { ProviderInstanceId } from "./providerInstance.ts";
 
@@ -48,6 +49,8 @@ export const AgentSessionProjectCandidate = Schema.Struct({
   lastActiveAt: Schema.NullOr(IsoDateTime),
   alreadyImported: Schema.Boolean,
   git: Schema.optionalKey(Schema.NullOr(AgentSessionProjectGit)),
+  /** The identity the sidebar groups the folder's project by, when the scan was asked to add it. */
+  repositoryIdentity: Schema.optionalKey(Schema.NullOr(RepositoryIdentity)),
   /** Set when T3 Code on this machine has the folder as a project. */
   t3Code: Schema.optional(AgentSessionT3CodeProject),
 });

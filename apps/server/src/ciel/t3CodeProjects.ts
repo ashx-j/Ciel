@@ -4,10 +4,10 @@ import {
   PROJECT_TRACKED_FOLDERS_MAX,
   ProjectTrackedFolder,
   type AgentSessionProjectCandidate,
-  type AgentSessionProjectGit,
   type AgentSessionScanResult,
   type AgentSessionT3CodeProject,
   type OrchestrationProjectShell,
+  type RepositoryIdentity,
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { T3_CODE_HOME_DIRECTORY } from "@t3tools/shared/cielIdentity";
@@ -160,17 +160,14 @@ export const readT3CodeProjects = Effect.fn("t3CodeProjects.read")(function* () 
 });
 
 /**
- * Adds T3 Code's projects to a scan, matched by real path. A new project takes T3 Code's path; an
- * existing Ciel project keeps its own, and is left out with no history to import. Of 2 on 1 folder,
- * the active one wins. `projectGit` names the repository of each one the scan did not find.
+ * Adds T3 Code's projects to a scan, matched by real path. A new project takes T3 Code's path, the
+ * one its folders were checked against; an existing Ciel project keeps its own, and is left out
+ * when it has no agent history to import. Of 2 T3 Code projects on 1 folder, the active one wins.
  */
 export const withT3CodeProjects = Effect.fn("t3CodeProjects.merge")(function* (
   scan: AgentSessionScanResult,
   projects: ReadonlyArray<T3CodeProject>,
   cielProjects: ReadonlyArray<Pick<OrchestrationProjectShell, "workspaceRoot">>,
-  projectGit: (
-    directories: ReadonlyArray<string>,
-  ) => Effect.Effect<ReadonlyMap<string, AgentSessionProjectGit | null>>,
 ) {
   if (projects.length === 0) return scan;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -212,11 +209,8 @@ export const withT3CodeProjects = Effect.fn("t3CodeProjects.merge")(function* (
   for (const project of cielProjects) {
     cielFolders.add(yield* identity(project.workspaceRoot));
   }
-  const unscanned = [...byFolder]
-    .filter(([key]) => !cielFolders.has(key))
-    .map(([, project]) => project);
-  const gitByFolder = yield* projectGit(unscanned.map((project) => project.workspaceRoot));
-  for (const project of unscanned) {
+  for (const [key, project] of byFolder) {
+    if (cielFolders.has(key)) continue;
     candidates.push({
       path: project.workspaceRoot,
       title: project.title,
@@ -224,9 +218,25 @@ export const withT3CodeProjects = Effect.fn("t3CodeProjects.merge")(function* (
       threadCount: 0,
       lastActiveAt: null,
       alreadyImported: false,
-      git: gitByFolder.get(project.workspaceRoot) ?? null,
       t3Code: { archived: project.archived, trackedFolders: project.trackedFolders },
     });
   }
   return { ...scan, candidates };
 });
+
+/**
+ * Gives each candidate the repository identity its project would get, so a client can count the
+ * checkouts on several machines the way the sidebar groups them.
+ */
+export const withRepositoryIdentities = (
+  scan: AgentSessionScanResult,
+  resolve: (cwd: string) => Effect.Effect<RepositoryIdentity | null>,
+) =>
+  Effect.forEach(
+    scan.candidates,
+    (candidate) =>
+      resolve(candidate.path).pipe(
+        Effect.map((repositoryIdentity) => ({ ...candidate, repositoryIdentity })),
+      ),
+    { concurrency: 4 },
+  ).pipe(Effect.map((candidates) => ({ ...scan, candidates })));

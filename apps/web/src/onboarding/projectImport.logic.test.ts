@@ -208,18 +208,33 @@ describe("projects on multiple computers", () => {
     expect(codex?.candidates).toEqual([first, second]);
   });
 
-  it("counts the checkouts of one repository once, and folders without a remote apart", () => {
-    const ciel = { remoteKey: "github.com/acme/ciel", repository: "acme/ciel" };
+  it("counts projects the way the sidebar groups them", () => {
+    const ciel = (rootPath: string) => ({
+      canonicalKey: "github.com/acme/ciel",
+      locator: {
+        source: "git-remote" as const,
+        remoteName: "origin",
+        remoteUrl: "git@github.com:acme/ciel.git",
+      },
+      rootPath,
+    });
     const pc = EnvironmentId.make("pc");
     const server = EnvironmentId.make("server");
-    expect(
-      countOnboardingProjects([
-        { ...candidate("C:\\Users\\me\\Ciel", { git: ciel }), environmentId: pc },
-        { ...candidate("/home/me/Ciel", { git: ciel }), environmentId: server },
-        { ...candidate("/home/me/project-2", { git: ciel }), environmentId: server },
-        { ...candidate("/home/me/notes", { git: null }), environmentId: pc },
-        { ...candidate("/home/me/notes", { git: null }), environmentId: server },
-      ]),
-    ).toBe(3);
+    const candidates = [
+      { ...candidate("C:\\Users\\me\\Ciel", { repositoryIdentity: ciel("C:\\Users\\me\\Ciel") }), environmentId: pc },
+      { ...candidate("/home/me/Ciel", { repositoryIdentity: ciel("/home/me/Ciel") }), environmentId: server },
+      { ...candidate("/home/me/project-2/docs", { repositoryIdentity: ciel("/home/me/project-2") }), environmentId: server },
+      { ...candidate("/home/me/notes", { repositoryIdentity: null }), environmentId: pc },
+      { ...candidate("/home/me/notes", { repositoryIdentity: null }), environmentId: server },
+    ];
+    const grouped = (mode: "repository" | "repository_path" | "separate") =>
+      countOnboardingProjects(candidates, {
+        sidebarProjectGroupingMode: mode,
+        sidebarProjectGroupingOverrides: {},
+      });
+    expect(grouped("repository")).toBe(3);
+    // The docs folder of project-2 is a project of its own once paths count.
+    expect(grouped("repository_path")).toBe(4);
+    expect(grouped("separate")).toBe(5);
   });
 });
