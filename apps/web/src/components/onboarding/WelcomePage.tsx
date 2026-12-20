@@ -802,7 +802,8 @@ function ImportSourcesSection({
     setSourceChecked,
     visibleImportError,
   } = projectImport;
-  const checking = !scans.some((scan) => scan.data !== null) && scans.some((scan) => scan.isPending);
+  const checking =
+    !scans.some((scan) => scan.data !== null) && scans.some((scan) => scan.isPending);
   const severalMachines = scans.length > 1;
   const ordered = [
     ...sources.filter((entry) => entry.pending.length > 0),

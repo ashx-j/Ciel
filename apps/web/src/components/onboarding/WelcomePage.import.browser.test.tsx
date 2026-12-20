@@ -417,7 +417,11 @@ it("adds T3 Code's projects with their folders and imports no history for them",
 
 const ciel = {
   canonicalKey: "github.com/acme/ciel",
-  locator: { source: "git-remote" as const, remoteName: "origin", remoteUrl: "git@github.com:acme/ciel" },
+  locator: {
+    source: "git-remote" as const,
+    remoteName: "origin",
+    remoteUrl: "git@github.com:acme/ciel",
+  },
 };
 const t3Only = {
   sources: [],
@@ -486,9 +490,7 @@ it("imports every connected machine's projects, each on its own machine, countin
   expect(pageText()).toContain("Checking slow…");
   expect(button("Import 2 projects and start").disabled).toBe(true);
 
-  await connectMachines(
-    state.otherMachines.map((machine) => ({ ...machine, pending: false })),
-  );
+  await connectMachines(state.otherMachines.map((machine) => ({ ...machine, pending: false })));
   await click("Import 2 projects and start");
   expect(createdProjects()).toEqual([
     ["primary", "C:/Users/me/Ciel"],

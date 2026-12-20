@@ -221,9 +221,18 @@ describe("projects on multiple computers", () => {
     const pc = EnvironmentId.make("pc");
     const server = EnvironmentId.make("server");
     const candidates = [
-      { ...candidate("C:\\Users\\me\\Ciel", { repositoryIdentity: ciel("C:\\Users\\me\\Ciel") }), environmentId: pc },
-      { ...candidate("/home/me/Ciel", { repositoryIdentity: ciel("/home/me/Ciel") }), environmentId: server },
-      { ...candidate("/home/me/project-2/docs", { repositoryIdentity: ciel("/home/me/project-2") }), environmentId: server },
+      {
+        ...candidate("C:\\Users\\me\\Ciel", { repositoryIdentity: ciel("C:\\Users\\me\\Ciel") }),
+        environmentId: pc,
+      },
+      {
+        ...candidate("/home/me/Ciel", { repositoryIdentity: ciel("/home/me/Ciel") }),
+        environmentId: server,
+      },
+      {
+        ...candidate("/home/me/project-2/docs", { repositoryIdentity: ciel("/home/me/project-2") }),
+        environmentId: server,
+      },
       { ...candidate("/home/me/notes", { repositoryIdentity: null }), environmentId: pc },
       { ...candidate("/home/me/notes", { repositoryIdentity: null }), environmentId: server },
     ];
