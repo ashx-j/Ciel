@@ -25,6 +25,7 @@
   "eebc538e25b09fe2": "La política de {organization} no permite importar cookies del navegador.",
   "7642a133db05f164": "La política de {organization} no permite abrir los servidores locales de esta máquina en otros dispositivos.",
   "e0856d6a402ad821": "La política de {organization} no permite comandos de diseño de worktrees de proyectos.",
+  "767baa46791fbdd6": "Prepara el contexto mientras el agente trabaja con {providers}. En pruebas con Codex, las pausas pasaron de 7–8 segundos a unos 20 ms. Codex necesita compactación remota v2 y aplica los cambios en el siguiente turno.",
   "39f6771b49f9b3b6": "Usar valor predeterminado",
   "45bb0e90e1c42046": "Cuando vuelvas",
   "d8fa0a55446bbb0d": "Antes de que caduque la caché (beta)",
@@ -3672,31 +3673,9 @@
   "9f53a68da14181e5": "No se pudo cargar el trabajo. Haz clic para reintentarlo.",
   "2e5c8e3a72fe169b": "Cargando el historial de trabajo",
   "70267e0b78c1df51": "Envía un mensaje para empezar la conversación.",
-  "fcb06624d70ce0f1": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    },
-    {
-      "t": "ArrowRightIcon",
-      "i": 3
-    },
-    {
-      "i": 4,
-      "k": "_gt_value_4",
-      "v": "v"
-    },
-    " tokens"
-  ],
-  "2f41c67ef702413b": [
-    "Contexto compactado ",
+  "34cd7ecdba15034c": "Contexto compactado",
+  "0ef507551b6c4248": [
+    "(",
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -3711,7 +3690,7 @@
       "k": "_gt_value_3",
       "v": "v"
     },
-    " tokens"
+    " tokens)"
   ],
   "5e304d3afa0b58f1": "Cortado por una redirección",
   "60a0764e22592973": "Modelo nuevo",
@@ -8281,6 +8260,7 @@
   "d52b3d6bf9f2a013": "Mixto",
   "13e86eb5d8287a71": "Muestra un mensaje siguiente previsto en el cuadro de mensaje vacío tras un turno de Claude o Codex. Tab lo usa. Cada uno es una solicitud extra en caché de tu plan. Requiere Codex 0.165+. Los hilos de Claude se actualizan al reiniciar.",
   "d4b2a2ec812aafb0": "Sugerir el siguiente prompt",
+  "4fd62ecdaafad38f": "Compactación en segundo plano",
   "298c7150a7621c80": "Hosts de dispositivos Simlock",
   "2e4d7c3e1c44ca09": "En un Mac, clona los nuevos worktrees desde un checkout en caché en la carpeta de inicio de Ciel en lugar de escribir cada archivo. Usa el checkout normal de Git cuando no puede. Al desactivarlo se elimina la caché.",
   "f9904f78d3003f58": "Checkout rápido de worktrees",
@@ -11269,6 +11249,7 @@
   "bc0b409d89ce086e": "beta flujo de trabajo workflow ejecuciones duraderas automatización pasos programación webhook carpeta",
   "4b2669dcdb7d3776": "workflow flujo historial retención eliminar antiguas ejecuciones omitidas webhook history retention skipped runs",
   "4a21cf825a2045b0": "beta tab autocompletar predecir siguiente mensaje claude codex texto fantasma",
+  "64fb7e3e525b166c": "beta compactar compactación contexto ventana de contexto resumir pausa codex claude pi",
   "fea2dc36585c4a20": "Hosts de dispositivos Simlock (alfa)",
   "9d834d178130180e": "beta alfa simlock callstack simulador emulador ios android grupo préstamo gateway",
   "bcb520297a9ae143": "beta worktree rápido checkout clonar apfs copy-on-write caché macos velocidad",
