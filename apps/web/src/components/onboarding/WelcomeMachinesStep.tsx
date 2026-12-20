@@ -1,4 +1,3 @@
-import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { connectionErrorText } from "@t3tools/client-runtime/connection";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
@@ -20,7 +19,6 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { connectPairing, connectSshEnvironment } from "../../connection/onboarding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
-import { m } from "../../i18n/messages";
 import { linuxServerInstallCommand } from "../../onboarding/serverInstallCommand";
 import { useWelcomeAgents } from "../../onboarding/useWelcomeAgents";
 import { welcomeAgentState } from "../../onboarding/welcomePage.logic";
@@ -41,6 +39,7 @@ import {
 import { Button, InlineButton } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
+import { addMachineFailureText, useLanServers, WelcomeLanMachines } from "./WelcomeLanMachines";
 import { WelcomeSshHostKeyView, WelcomeSshPasswordView } from "./WelcomeSshPrompts";
 import { WelcomeStepFooter, WelcomeStepHeader, WelcomeStepView } from "./WelcomeSteps";
 
@@ -70,8 +69,9 @@ const sshAliasOf = (environment: EnvironmentPresentation) => {
 
 /**
  * The welcome page that adds the user's other machines: over SSH from the desktop app, which
- * installs the server there, or with a pairing link from a machine that runs Ciel. A question
- * SSH asks on the way, to trust a new machine or to sign in, takes over the page until answered.
+ * installs the server there, with a pairing link from a machine that runs Ciel, or by picking a
+ * server the desktop app found on the local network. A question SSH asks on the way, to trust a
+ * new machine or to sign in, takes over the page until answered.
  */
 export function WelcomeMachinesStep({
   primaryEnvironmentId,
@@ -124,6 +124,7 @@ export function WelcomeMachinesStep({
     (environment) => environment.environmentId === primaryEnvironmentId,
   );
   const others = useOtherMachines(primaryEnvironmentId);
+  const lanServers = useLanServers();
   const connectSsh = useAtomCommand(connectSshEnvironment, { reportFailure: false });
   const connectLink = useAtomCommand(connectPairing, { reportFailure: false });
   const [mode, setMode] = useState<"ssh" | "link">(desktopBridge ? "ssh" : "link");
@@ -175,9 +176,7 @@ export function WelcomeMachinesStep({
 
   const addPairingLink = async () => {
     const failure = (cause: unknown) =>
-      cause instanceof Error
-        ? (thrownErrorMessage(cause, m) ?? cause.message)
-        : gt("Could not add that machine.");
+      addMachineFailureText(cause, gt("Could not add that machine."));
     let fields: ReturnType<typeof parseRemotePairingFields>;
     try {
       fields = parseRemotePairingFields({ host: value, pairingCode: "" });
@@ -297,6 +296,7 @@ export function WelcomeMachinesStep({
               </div>
             </div>
           ) : null}
+          <WelcomeLanMachines servers={lanServers} onAdding={onAdding} />
 
           {mode === "link" && installCommand !== null ? (
             <ol className="mt-5 space-y-5">
