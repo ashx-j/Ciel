@@ -5654,6 +5654,34 @@
   "78e6695aa09197ea": "Ciel n’a pas pu confirmer cet espace de travail.",
   "573a9e6b17f4e9e3": "Recharger",
   "6dda7d41c8ce826b": "Impossible d’ajouter cette machine.",
+  "39d556ff64ded4b4": "Sur votre réseau",
+  "78fe566629329484": "Ajouter {name}",
+  "ca3202650329da4c": "Jeton d’appairage",
+  "ffb1eb468eaf0b06": "Jeton",
+  "8cd8e839a61a5189": "Sur votre réseau",
+  "fabbf649ad37d012": [
+    "Sur ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ", exécutez ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "ciel pair"
+    },
+    " et saisissez le jeton qu’il affiche. Vérifiez que son URL d’appairage commence par ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    "."
+  ],
+  "28e7d29023c5f048": "Se connecter",
+  "ca531310aa5d5e86": "Sur le même réseau, la machine apparaît aussi ci-dessus dès que Ciel y tourne, et il suffit de saisir son jeton.",
   "516ee4643142eaa2": "Machine à ajouter via SSH",
   "d917c9de1e1a00ad": "Lien d’appairage",
   "dc51c934660723ad": "user@host, ou un nom de votre configuration SSH",

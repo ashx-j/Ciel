@@ -5654,6 +5654,34 @@
   "78e6695aa09197ea": "Ciel konnte diesen Arbeitsbereich nicht bestätigen.",
   "573a9e6b17f4e9e3": "Neu laden",
   "6dda7d41c8ce826b": "Dieser Rechner konnte nicht hinzugefügt werden.",
+  "39d556ff64ded4b4": "In deinem Netzwerk",
+  "78fe566629329484": "{name} hinzufügen",
+  "ca3202650329da4c": "Kopplungstoken",
+  "ffb1eb468eaf0b06": "Token",
+  "8cd8e839a61a5189": "In deinem Netzwerk",
+  "fabbf649ad37d012": [
+    "Führe auf ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "ciel pair"
+    },
+    " aus und gib das Token ein, das es ausgibt. Prüfe, dass die Kopplungs-URL mit ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " beginnt."
+  ],
+  "28e7d29023c5f048": "Verbinden",
+  "ca531310aa5d5e86": "Im selben Netzwerk erscheint der Rechner auch oben, sobald Ciel dort läuft, und du musst nur sein Token eingeben.",
   "516ee4643142eaa2": "Rechner, der über SSH hinzugefügt wird",
   "d917c9de1e1a00ad": "Kopplungslink",
   "dc51c934660723ad": "user@host oder ein Name aus deiner SSH-Konfiguration",

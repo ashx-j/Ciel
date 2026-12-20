@@ -5654,6 +5654,34 @@
   "78e6695aa09197ea": "Ciel kunde inte bekräfta den här arbetsytan.",
   "573a9e6b17f4e9e3": "Läs in igen",
   "6dda7d41c8ce826b": "Det gick inte att lägga till den datorn.",
+  "39d556ff64ded4b4": "På ditt nätverk",
+  "78fe566629329484": "Lägg till {name}",
+  "ca3202650329da4c": "Parkopplingstoken",
+  "ffb1eb468eaf0b06": "Token",
+  "8cd8e839a61a5189": "På ditt nätverk",
+  "fabbf649ad37d012": [
+    "Kör ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "ciel pair"
+    },
+    " på ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " och ange den token som skrivs ut. Kontrollera att parkopplings-URL:en börjar med ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    "."
+  ],
+  "28e7d29023c5f048": "Anslut",
+  "ca531310aa5d5e86": "På samma nätverk visas datorn också ovan så snart Ciel körs där, och du behöver bara skriva in dess token.",
   "516ee4643142eaa2": "Dator att lägga till via SSH",
   "d917c9de1e1a00ad": "Parkopplingslänk",
   "dc51c934660723ad": "user@host eller ett namn från din SSH-konfiguration",

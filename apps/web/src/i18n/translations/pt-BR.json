@@ -5653,6 +5653,34 @@
   "78e6695aa09197ea": "O Ciel não conseguiu confirmar este workspace.",
   "573a9e6b17f4e9e3": "Recarregar",
   "6dda7d41c8ce826b": "Não foi possível adicionar essa máquina.",
+  "39d556ff64ded4b4": "Na sua rede",
+  "78fe566629329484": "Adicionar {name}",
+  "ca3202650329da4c": "Token de pareamento",
+  "ffb1eb468eaf0b06": "Token",
+  "8cd8e839a61a5189": "Na sua rede",
+  "fabbf649ad37d012": [
+    "Em ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ", execute ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "ciel pair"
+    },
+    " e digite o token exibido. Confira se a URL de pareamento começa com ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    "."
+  ],
+  "28e7d29023c5f048": "Conectar",
+  "ca531310aa5d5e86": "Na mesma rede, a máquina também aparece acima assim que o Ciel estiver rodando nela, e você só precisa digitar o token.",
   "516ee4643142eaa2": "Máquina a adicionar por SSH",
   "d917c9de1e1a00ad": "Link de pareamento",
   "dc51c934660723ad": "user@host ou um nome da sua configuração SSH",

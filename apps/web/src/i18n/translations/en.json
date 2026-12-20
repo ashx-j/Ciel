@@ -5657,6 +5657,34 @@
   "78e6695aa09197ea": "Ciel could not confirm this workspace.",
   "573a9e6b17f4e9e3": "Reload",
   "6dda7d41c8ce826b": "Could not add that machine.",
+  "39d556ff64ded4b4": "On your network",
+  "78fe566629329484": "Add {name}",
+  "ca3202650329da4c": "Pairing token",
+  "ffb1eb468eaf0b06": "Token",
+  "8cd8e839a61a5189": "On your network",
+  "fabbf649ad37d012": [
+    "On ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    ", run ",
+    {
+      "t": "code",
+      "i": 2,
+      "c": "ciel pair"
+    },
+    " and enter the token it prints. Check that its pairing URL starts with ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    "."
+  ],
+  "28e7d29023c5f048": "Connect",
+  "ca531310aa5d5e86": "On the same network, the machine also shows up above once Ciel runs there, and you only need to type its token.",
   "516ee4643142eaa2": "Machine to add over SSH",
   "d917c9de1e1a00ad": "Pairing link",
   "dc51c934660723ad": "user@host, or a name from your SSH config",
