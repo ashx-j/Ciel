@@ -82,7 +82,10 @@ export function typeIn(container: HTMLElement, caret: HTMLElement | null, key: s
   const rate = typingRate(length - start);
   const untyped = document.createRange();
   untyped.selectNodeContents(container);
+  const first = locate(container, start);
+  if (first) untyped.setStart(first.node, first.offset);
   highlight.add(untyped);
+  remember(key, text, start);
   const startedAt = performance.now();
   let frame = 0;
   const stop = () => {
@@ -112,6 +115,8 @@ export function typeIn(container: HTMLElement, caret: HTMLElement | null, key: s
     }
     frame = requestAnimationFrame(step);
   };
-  step(startedAt);
+  // Placing the caret measures text, so the first step waits for the frame's own layout instead
+  // of forcing one during this commit.
+  frame = requestAnimationFrame(step);
   return stop;
 }
