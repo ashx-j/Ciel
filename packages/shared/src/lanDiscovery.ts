@@ -126,7 +126,12 @@ export const advertise = Effect.fn("lanDiscovery.advertise")(function* (
     else socket.send(response(10, packet), peer.port, peer.address);
   });
   socket.send(announcement, PORT, GROUP);
-  yield* Effect.addFinalizer(() => Effect.sync(() => socket.send(response(0), PORT, GROUP)));
+  // Waits for the send, because closing the socket right after it drops the queued goodbye.
+  yield* Effect.addFinalizer(() =>
+    Effect.callback<void>((resume) => {
+      socket.send(response(0), PORT, GROUP, () => resume(Effect.void));
+    }),
+  );
   return yield* Effect.never;
 }, Effect.scoped);
 
