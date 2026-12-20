@@ -36,9 +36,17 @@ The script does not write these 2 files, so a logo change leaves them as they ar
 
 ## Send button
 
-The send button shows the logo's sunset sky behind its icon, as 3 SVG gradients in `apps/web/src/components/chat/SendButtonSkyArt.tsx`, on every build and with every Appearance setting. The colors are sampled from the blurred sky crop. The sky has no sun and no grain, because the white icon sits where the sun would be and grain does not show at 32 px. Ash chose it on 2026-12-09 over the photo itself.
+In a new thread's composer, the send button shows the logo's sunset sky behind its icon, as 3 SVG gradients in `apps/web/src/components/chat/SendButtonSkyArt.tsx`, on every build and with every Appearance setting. The colors are sampled from the blurred sky crop. The sky has no sun and no grain, because the white icon sits where the sun would be and grain does not show at 32 px. Ash chose it on 2026-12-09 over the photo itself.
 
-With the Ciel theme, a disabled send button shows the sky in grayscale at full strength, so it reads as off and still stands out from the composer. While a message sends, the button keeps the colored sky at 64% opacity.
+With the Ciel theme, a disabled sky button shows the sky in grayscale at full strength, so it reads as off and still stands out from the composer. While a message sends, the button keeps the colored sky at 64% opacity.
+
+A thread with messages has a one-row composer bar instead, which Ash settled on 2026-12-19. Its send button is a white disc, `#f2f2f2` with a `#1e1e1e` arrow, at 55% opacity while there is nothing to send. While the thread runs, the disc shows a dark square for Stop. Behind the dictation and send buttons sits a grainy glow, `ComposerGlow.tsx` in the same folder, styled under `[data-composer-glow]` in `apps/web/src/index.css`:
+
+- A 240 by 100 px layer in the bar's bottom right corner, clipped by the bar's 18 px radius. Its fill is a radial gradient from `#c97163` through `#b8665f` and `#a97375` to `#8a7a84`, with fractal noise over it in overlay blend at 55%.
+- Its shape is an alpha mask the browser paints once per page load on a canvas: `smoothstep(0.02, 0.9, 1 - hypot((dx - 30) / 104, (dy - 26) / 60) + (noise - 0.5) * 0.5)`, where `dx` and `dy` are distances from the bar's right and bottom edges and `noise` is 2-octave value noise with 44 px and 20 px cells, weighted 3 to 1.
+- It is gray at 70% while the bar is empty, and in color at 74% once there is something to send or the thread runs. While the thread runs, a larger copy (radii 158 and 84) fades in and out over 2.8 s, and stays at 50% with reduced motion.
+
+The model control sits under the bar without a fill. In dark mode it carries a drop shadow, and over a background image its text turns white and a feathered blur behind it hides messages scrolling under it, in place of the page-colored glass that would show as a band. A plugin that replaces `composer.controls` keeps the card with its own controls row.
 
 ## Chat background
 

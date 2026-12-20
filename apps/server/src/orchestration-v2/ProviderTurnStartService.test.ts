@@ -49,6 +49,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as ServerConfig from "../config.ts";
 import * as McpAppModelContext from "../mcpApps/McpAppModelContext.ts";
 import * as PreviewAgentActivity from "../preview/PreviewAgentActivity.ts";
+import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as CheckpointService from "./CheckpointService.ts";
 import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import {
@@ -103,12 +104,15 @@ const normalize = (target: string) => {
   }
   return `/${parts.join("/")}`;
 };
-const layerWorktreeLocation = (worktreesDir = managedWorktreesDir) =>
+const layerWorktreeLocation = (
+  worktreesDir = managedWorktreesDir,
+  backgroundCompactionEnabled = false,
+) =>
   Layer.mergeAll(
     // The default folder is a POSIX fixture; a real temp folder needs the host's path rules.
     worktreesDir === managedWorktreesDir ? Path.layer : NodePath.layer,
     Layer.mock(ServerConfig.ServerConfig)({ worktreesDir } as ServerConfig.ServerConfig["Service"]),
-    ServerSettings.layerTest(),
+    ServerSettings.layerTest({ backgroundCompactionEnabled }),
   );
 
 function startWithMissingWorktree(
@@ -201,6 +205,7 @@ function startWithMissingWorktree(
         } as never),
         layerWorktreeLocation(),
         layerNoTaskFolders,
+        BackgroundCompactionService.layer,
         Layer.mock(GitWorkflow.GitWorkflowService)({
           pruneWorktrees,
           createWorktree,
@@ -476,6 +481,7 @@ it.each([
 
 function makeLocalCommandHarness(input: {
   readonly text: string;
+  readonly applyPreparedCompaction?: ProviderAdapter.ProviderAdapterV2SessionRuntime["applyPreparedCompaction"];
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
   readonly steeringRestart?: boolean;
@@ -1222,6 +1228,7 @@ function makeLocalCommandHarness(input: {
                 ? Effect.succeed({
                     driver: providerThread.driver,
                     providerSession,
+                    applyPreparedCompaction: input.applyPreparedCompaction,
                     ensureThread: () => Effect.succeed(providerThread),
                     resumeThread: () => Effect.succeed(projection.providerThreads[0]),
                   } as never)
@@ -1355,6 +1362,7 @@ function makeLocalCommandHarness(input: {
   );
   const recreatedBeforeDispatch = { pending: input.recreatedBeforeDispatch === true };
   const layer = ProviderTurnStart.layer.pipe(
+    Layer.provideMerge(BackgroundCompactionService.layer),
     Layer.provide(
       Layer.mergeAll(
         Layer.mock(ContextHandoffService.ContextHandoffServiceV2)({
@@ -1389,7 +1397,7 @@ function makeLocalCommandHarness(input: {
               };
             }),
         }),
-        layerWorktreeLocation(input.worktreesDir),
+        layerWorktreeLocation(input.worktreesDir, input.applyPreparedCompaction !== undefined),
         layerNoTaskFolders,
         input.fileSystem === undefined
           ? FileSystem.layerNoop({ exists: () => Effect.succeed(true) })
@@ -3534,6 +3542,64 @@ effectIt.effect.each([
       expect.objectContaining({ sentByPerson: false }),
     );
   }),
+);
+
+effectIt.effect(
+  "a bare /compact commits the prepared session without starting a second provider turn",
+  () =>
+    Effect.gen(function* () {
+      const harness = makeLocalCommandHarness({
+        text: "/compact",
+        previousMessages: ["Work on the project"],
+        previousTurn: { runStatus: "completed", turnStatus: "completed" },
+        applyPreparedCompaction: ({ providerThread, prepared }) =>
+          Effect.succeed({
+            ...providerThread,
+            nativeThreadRef: {
+              ...providerThread.nativeThreadRef!,
+              nativeId: prepared.nativeThreadId,
+            },
+          }),
+      });
+      harness.tryHandlePromptCommand.mockReturnValue(Effect.succeed(false));
+      const projection = harness.projection();
+      const thread = projection.providerThreads[0]!;
+      const run = projection.runs.at(-1)!;
+      const source = {
+        appThreadId: run.threadId,
+        providerThreadId: thread.id,
+        providerSessionId: thread.providerSessionId!,
+        providerInstanceId: run.providerInstanceId,
+        sourceNativeThreadId: thread.nativeThreadRef!.nativeId!,
+        modelSelection: run.modelSelection,
+        requiresUnpinnedHead: true,
+        usedTokensAtCut: 70_000,
+      };
+      yield* Effect.gen(function* () {
+        const copies = yield* BackgroundCompactionService.BackgroundCompactions;
+        yield* copies.reserve(source);
+        yield* copies.begin(source, source);
+        yield* copies.finish(
+          source,
+          {
+            nativeThreadId: "compacted-copy",
+            sourceNativeThreadId: source.sourceNativeThreadId,
+            cutPoint: "last-message",
+          },
+          {},
+        );
+        yield* (yield* ProviderTurnStart.ProviderTurnStartServiceV2).start({
+          threadId: run.threadId,
+          runId: run.id,
+        });
+        expect(yield* copies.has(thread.id)).toBe(false);
+      }).pipe(Effect.provide(harness.layer));
+      expect(harness.startRootRun).not.toHaveBeenCalled();
+      const updated = harness.projection();
+      expect(updated.runs.at(-1)?.status).toBe("completed");
+      expect(updated.providerThreads[0]?.nativeThreadRef?.nativeId).toBe("compacted-copy");
+      expect(updated.turnItems).toMatchObject([{ type: "compaction", status: "completed" }]);
+    }),
 );
 
 for (const previousMessages of [[], ["/compact", " /COMPACT "]]) {
