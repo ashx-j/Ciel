@@ -2775,7 +2775,12 @@ export const layerWsRpc = (
                 { concurrency: "unbounded" },
               ).pipe(
                 Effect.flatMap(([scan, t3CodeProjects, cielProjects]) =>
-                  withT3CodeProjects(scan, t3CodeProjects, cielProjects),
+                  withT3CodeProjects(
+                    scan,
+                    t3CodeProjects,
+                    cielProjects,
+                    agentSessionScanner.projectGit,
+                  ),
                 ),
               )
             : agentSessionScanner.scan,

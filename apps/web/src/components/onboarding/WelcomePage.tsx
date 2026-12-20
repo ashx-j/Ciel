@@ -48,6 +48,7 @@ import {
   onboardingImportSources,
   onboardingProjectKey,
   resolveOnboardingLandingProject,
+  countOnboardingProjects,
   isNewOnboardingProject,
   resolveOnboardingProjectId,
   type OnboardingImportSource,
@@ -142,7 +143,17 @@ export function WelcomePage({
           : machineShape;
   // `ciel` on PATH belongs to the primary computer, so only it offers it.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
-  const scans = useProjectScans([environmentId]);
+  // Every connected machine offers its projects. This one comes first, so Start lands in its own.
+  const scans = useProjectScans([
+    environmentId,
+    ...environments.flatMap((environment) =>
+      environment.environmentId !== environmentId && environment.connection.phase === "connected"
+        ? [environment.environmentId]
+        : [],
+    ),
+  ]);
+  const labelOf = (machineId: EnvironmentId) =>
+    environments.find((environment) => environment.environmentId === machineId)?.label ?? label;
   const [isImporting, setIsImporting] = useState(false);
   // True from Start until the landing; leaving earlier would drop the import or the landing.
   const holdPageRef = useRef(false);
@@ -231,7 +242,7 @@ export function WelcomePage({
     onDone: finish,
   });
   // Without import permission, Start skips the projects.
-  const importCount = projectImport.canWrite ? projectImport.selection.length : 0;
+  const importCount = projectImport.canWrite ? countOnboardingProjects(projectImport.selection) : 0;
 
   return (
     <SidebarInset
@@ -317,7 +328,9 @@ export function WelcomePage({
                         environmentId={machineId}
                         label={machineLabel}
                         isPrimary={false}
-                        onImportSourceEnabled={() => undefined}
+                        onImportSourceEnabled={() =>
+                          scans.find((scan) => scan.environmentId === machineId)?.refresh()
+                        }
                       />
                     )}
                     onAdding={() => setAddingMachine(true)}
@@ -335,7 +348,8 @@ export function WelcomePage({
                     <WelcomeStepHeader title={<T>Add your first project</T>} />
                     <div className="mt-8">
                       <ImportSourcesSection
-                        scan={scans[0]}
+                        scans={scans}
+                        labelOf={labelOf}
                         projectImport={projectImport}
                         isImporting={isImporting}
                       />
@@ -760,21 +774,35 @@ function AgentLogoStack({ providers }: { readonly providers: ReadonlyArray<Serve
 }
 
 // Sources with projects come first, in a fixed order; the rest sit greyed out below them.
+// Each machine's scan lands on its own; the rows count what has arrived, and the rest show below.
 function ImportSourcesSection({
-  scan,
+  scans,
+  labelOf,
   projectImport,
   isImporting,
 }: {
-  readonly scan: ReturnType<typeof useProjectScans>[number] | undefined;
+  readonly scans: ReturnType<typeof useProjectScans>;
+  readonly labelOf: (environmentId: EnvironmentId) => string;
   readonly projectImport: ReturnType<typeof useProjectImport>;
   readonly isImporting: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
-  if (scan === undefined) return null;
-  const { canWrite, sources, uncheckedSources, setSourceChecked, visibleImportError } =
-    projectImport;
-  const checking = scan.data === null && scan.isPending;
+  if (scans.length === 0) return null;
+  const {
+    canWrite,
+    readOnlyEnvironmentIds,
+    sources,
+    uncheckedSources,
+    setSourceChecked,
+    visibleImportError,
+  } = projectImport;
+  const anyChecked = scans.some((scan) => scan.data !== null);
+  const checking = !anyChecked && scans.some((scan) => scan.isPending);
+  const stillChecking = anyChecked
+    ? scans.filter((scan) => scan.data === null && scan.isPending)
+    : [];
+  const severalMachines = scans.length > 1;
   const ordered = [
     ...sources.filter((entry) => entry.pending.length > 0),
     ...sources.filter((entry) => entry.pending.length === 0),
@@ -807,7 +835,7 @@ function ImportSourcesSection({
                     : empty
                       ? gt("Already added")
                       : gt("{count, plural, one {{count} project} other {{count} projects}}", {
-                          count: pending.length,
+                          count: countOnboardingProjects(pending),
                         })}
               </span>
             </span>
@@ -822,17 +850,44 @@ function ImportSourcesSection({
           </label>
         );
       })}
-      {scan.error !== null ? (
-        <div
-          role="alert"
-          className="flex min-h-10 items-center justify-between gap-3 text-sm text-muted-foreground"
+      {stillChecking.map((scan) => (
+        <p
+          key={scan.environmentId}
+          className="flex min-h-10 items-center text-sm text-muted-foreground"
         >
-          <span>{gt("Could not check projects. {error}", { error: scan.error })}</span>
-          <Button variant="ghost" size="sm" onClick={scan.refresh}>
-            <T>Retry</T>
-          </Button>
-        </div>
-      ) : null}
+          {gt("Checking {machine}…", { machine: labelOf(scan.environmentId) })}
+        </p>
+      ))}
+      {scans.map((scan) =>
+        scan.error === null ? null : (
+          <div
+            key={scan.environmentId}
+            role="alert"
+            className="flex min-h-10 items-center justify-between gap-3 text-sm text-muted-foreground"
+          >
+            <span>
+              {severalMachines
+                ? gt("Could not check projects on {machine}. {error}", {
+                    machine: labelOf(scan.environmentId),
+                    error: scan.error,
+                  })
+                : gt("Could not check projects. {error}", { error: scan.error })}
+            </span>
+            <Button variant="ghost" size="sm" onClick={scan.refresh}>
+              <T>Retry</T>
+            </Button>
+          </div>
+        ),
+      )}
+      {canWrite
+        ? readOnlyEnvironmentIds.map((machineId) => (
+            <p key={machineId} className="pt-2 text-sm text-muted-foreground">
+              {gt("This connection cannot import projects from {machine}.", {
+                machine: labelOf(machineId),
+              })}
+            </p>
+          ))
+        : null}
       {visibleImportError ? (
         <p className="pt-2 text-sm text-destructive">{m(visibleImportError)}</p>
       ) : null}
@@ -1254,11 +1309,21 @@ function useProjectImport({
     };
   }, []);
 
+  const readOnlyEnvironmentIds = scans
+    .map((scan) => scan.environmentId)
+    .filter((environmentId) => !writableEnvironments.has(environmentId));
+  // A machine this connection cannot import into is left out, unless every machine is.
+  const canWrite = readOnlyEnvironmentIds.length < scans.length;
+  const importableScans = canWrite
+    ? scans.filter((scan) => writableEnvironments.has(scan.environmentId))
+    : scans;
+  const visibleImportError = canWrite ? "" : IMPORT_PERMISSION_MESSAGE;
+
   // The scan can be 30 s old, so the live project list decides what is still new.
   const projects = useProjects();
   const isNewProject = isNewOnboardingProject(projects);
   const sources = onboardingImportSources(
-    scans.flatMap((scan) =>
+    importableScans.flatMap((scan) =>
       (scan.data?.candidates ?? []).map((candidate): ImportCandidate => ({
         ...candidate,
         environmentId: scan.environmentId,
@@ -1273,9 +1338,6 @@ function useProjectImport({
         resumeKeys.has(candidate.key) || isNewProject(candidate.environmentId, candidate),
     ),
   }));
-
-  const canWrite = scans.every((scan) => writableEnvironments.has(scan.environmentId));
-  const visibleImportError = canWrite ? "" : IMPORT_PERMISSION_MESSAGE;
 
   const importedThreadTotal = () =>
     importedKeysRef.current.reduce(
@@ -1515,6 +1577,7 @@ function useProjectImport({
 
   return {
     canWrite,
+    readOnlyEnvironmentIds,
     sources,
     uncheckedSources,
     setSourceChecked,

@@ -4096,6 +4096,37 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
     );
+
+    it.effect("gives SSH and HTTPS checkouts of one repository the same key", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+        const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+        const checkout = (prefix: string, url: string) =>
+          Effect.gen(function* () {
+            const repo = yield* makeTempDir(prefix);
+            yield* fileSystem.makeDirectory(path.join(repo, ".git"));
+            yield* fileSystem.writeFileString(
+              path.join(repo, ".git", "config"),
+              `[remote "origin"]\n\turl = ${url}\n`,
+            );
+            return repo;
+          });
+        const ssh = yield* checkout("t3code-ssh-", "git@github.com:pingdotgg/app.git");
+        const https = yield* checkout("t3code-https-", "https://github.com/PingDotGG/app");
+        const plain = yield* makeTempDir("t3code-plain-");
+
+        const git = yield* Effect.gen(function* () {
+          const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+          return yield* scanner.projectGit([ssh, https, plain]);
+        }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
+
+        expect(git.get(ssh)?.remoteKey).toBe("github.com/pingdotgg/app");
+        expect(git.get(https)?.remoteKey).toBe(git.get(ssh)?.remoteKey);
+        expect(git.get(plain)).toBeNull();
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+    );
   },
 );
 

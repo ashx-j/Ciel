@@ -2,6 +2,7 @@ import { EnvironmentId, ProjectId, type AgentSessionProjectCandidate } from "@t3
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  countOnboardingProjects,
   isNewOnboardingProject,
   onboardingImportSources,
   onboardingProjectKey,
@@ -205,5 +206,20 @@ describe("projects on multiple computers", () => {
       ({ source }) => source === "codex",
     );
     expect(codex?.candidates).toEqual([first, second]);
+  });
+
+  it("counts the checkouts of one repository once, and folders without a remote apart", () => {
+    const ciel = { remoteKey: "github.com/acme/ciel", repository: "acme/ciel" };
+    const pc = EnvironmentId.make("pc");
+    const server = EnvironmentId.make("server");
+    expect(
+      countOnboardingProjects([
+        { ...candidate("C:\\Users\\me\\Ciel", { git: ciel }), environmentId: pc },
+        { ...candidate("/home/me/Ciel", { git: ciel }), environmentId: server },
+        { ...candidate("/home/me/project-2", { git: ciel }), environmentId: server },
+        { ...candidate("/home/me/notes", { git: null }), environmentId: pc },
+        { ...candidate("/home/me/notes", { git: null }), environmentId: server },
+      ]),
+    ).toBe(3);
   });
 });

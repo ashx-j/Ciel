@@ -197,14 +197,22 @@ it.layer(NodeServices.layer)("t3CodeProjects", (it) => {
         trackedFolders: [],
       });
 
+      const freshGit = { remoteKey: "github.com/acme/fresh", repository: "acme/fresh" };
+      const asked: Array<ReadonlyArray<string>> = [];
+
       const result = yield* inHome(home)(
         withT3CodeProjects(
           { candidates: [scanned], scannedAt: "2026-12-17T00:00:00.000Z" },
           [t3("App", app), t3("Added", added), t3("Old fresh", fresh, true), t3("Fresh", fresh)],
           [{ workspaceRoot: added }],
+          (directories) => {
+            asked.push(directories);
+            return Effect.succeed(new Map([[fresh, freshGit]]));
+          },
         ),
       );
 
+      assert.deepStrictEqual(asked, [[fresh]], "only a project the scan did not find is looked up");
       assert.deepStrictEqual(result.candidates, [
         { ...scanned, path: app, title: "App", t3Code: { archived: false, trackedFolders: [] } },
         {
@@ -214,6 +222,7 @@ it.layer(NodeServices.layer)("t3CodeProjects", (it) => {
           threadCount: 0,
           lastActiveAt: null,
           alreadyImported: false,
+          git: freshGit,
           t3Code: { archived: false, trackedFolders: [] },
         },
       ]);

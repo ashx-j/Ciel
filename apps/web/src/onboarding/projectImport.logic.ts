@@ -105,3 +105,21 @@ export function resolveOnboardingLandingProject<T>(
 export function onboardingProjectKey(environmentId: EnvironmentId, path: string): string {
   return JSON.stringify([environmentId, path]);
 }
+
+/**
+ * How many sidebar projects the candidates make. The sidebar shows the checkouts of one repository
+ * as one project, whichever machines they are on; a folder without a remote is its own project.
+ */
+export function countOnboardingProjects(
+  candidates: ReadonlyArray<
+    Pick<AgentSessionProjectCandidate, "path" | "git"> & { readonly environmentId: EnvironmentId }
+  >,
+): number {
+  return new Set(
+    candidates.map(({ environmentId, path, git }) =>
+      git?.remoteKey
+        ? JSON.stringify(["repository", git.remoteKey])
+        : JSON.stringify(["folder", environmentId, normalizeProjectPathForComparison(path)]),
+    ),
+  ).size;
+}

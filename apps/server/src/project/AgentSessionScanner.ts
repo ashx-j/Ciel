@@ -253,6 +253,10 @@ export class AgentSessionScanner extends Context.Service<
   AgentSessionScanner,
   {
     readonly scan: Effect.Effect<AgentSessionScanResult, AgentSessionScanError>;
+    /** The git identity the scan gives each folder, keyed by the folder as passed; null outside git. */
+    readonly projectGit: (
+      directories: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyMap<string, AgentSessionProjectGit | null>>;
     readonly recentThreads: (
       workspaceRoot: string,
       completedSources?: ReadonlyArray<AgentSessionImportSource>,
@@ -2586,7 +2590,23 @@ export const make = Effect.gen(function* () {
     completedSources = [],
   ) => Stream.unwrap(prepareRecentThreads(workspaceRoot, completedSources));
 
-  return AgentSessionScanner.of({ scan, recentThreads });
+  const projectGit: AgentSessionScanner["Service"]["projectGit"] = (directories) =>
+    readGitIdentities(directories).pipe(
+      Effect.map(
+        (identities) =>
+          new Map(
+            directories.map((directory) => {
+              const identity = identities.get(directory);
+              return [
+                directory,
+                identity === undefined || identity._tag === "NotGit" ? null : identity.git,
+              ];
+            }),
+          ),
+      ),
+    );
+
+  return AgentSessionScanner.of({ scan, projectGit, recentThreads });
 });
 
 export const layer = Layer.effect(AgentSessionScanner, make).pipe(

@@ -4,6 +4,7 @@ import {
   PROJECT_TRACKED_FOLDERS_MAX,
   ProjectTrackedFolder,
   type AgentSessionProjectCandidate,
+  type AgentSessionProjectGit,
   type AgentSessionScanResult,
   type AgentSessionT3CodeProject,
   type OrchestrationProjectShell,
@@ -162,11 +163,16 @@ export const readT3CodeProjects = Effect.fn("t3CodeProjects.read")(function* () 
  * Adds T3 Code's projects to a scan, matched by real path. A new project takes T3 Code's path, the
  * one its folders were checked against; an existing Ciel project keeps its own, and is left out
  * when it has no agent history to import. Of 2 T3 Code projects on 1 folder, the active one wins.
+ * A project the scan did not find gets its git identity from `projectGit`, so clients can tell
+ * which candidates on different machines are one repository.
  */
 export const withT3CodeProjects = Effect.fn("t3CodeProjects.merge")(function* (
   scan: AgentSessionScanResult,
   projects: ReadonlyArray<T3CodeProject>,
   cielProjects: ReadonlyArray<Pick<OrchestrationProjectShell, "workspaceRoot">>,
+  projectGit: (
+    directories: ReadonlyArray<string>,
+  ) => Effect.Effect<ReadonlyMap<string, AgentSessionProjectGit | null>>,
 ) {
   if (projects.length === 0) return scan;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -208,8 +214,11 @@ export const withT3CodeProjects = Effect.fn("t3CodeProjects.merge")(function* (
   for (const project of cielProjects) {
     cielFolders.add(yield* identity(project.workspaceRoot));
   }
-  for (const [key, project] of byFolder) {
-    if (cielFolders.has(key)) continue;
+  const unscanned = [...byFolder]
+    .filter(([key]) => !cielFolders.has(key))
+    .map(([, project]) => project);
+  const gitByFolder = yield* projectGit(unscanned.map((project) => project.workspaceRoot));
+  for (const project of unscanned) {
     candidates.push({
       path: project.workspaceRoot,
       title: project.title,
@@ -217,6 +226,7 @@ export const withT3CodeProjects = Effect.fn("t3CodeProjects.merge")(function* (
       threadCount: 0,
       lastActiveAt: null,
       alreadyImported: false,
+      git: gitByFolder.get(project.workspaceRoot) ?? null,
       t3Code: { archived: project.archived, trackedFolders: project.trackedFolders },
     });
   }
