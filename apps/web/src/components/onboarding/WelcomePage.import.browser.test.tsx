@@ -684,7 +684,7 @@ it("stays busy while setup saves after an import with nothing to open", async ()
 
   await click("Import 1 project and start");
   await vi.waitFor(() => expect(state.completeOnboarding).toHaveBeenCalledOnce());
-  expect(button("Importingâ€¦").disabled).toBe(true);
+  expect(button("Importing…").disabled).toBe(true);
   await act(async () => {
     saved.resolve();
     await saved.promise;
