@@ -255,12 +255,15 @@ export function WelcomePage({
         />
         <div
           className={cn(
-            "relative flex min-w-0 flex-1 flex-col",
+            "flex min-w-0 flex-1 flex-col",
             isElectron && "min-[850px]:mt-(--workspace-topbar-height)",
           )}
         >
-          <div className="min-w-0 flex-1 min-[850px]:min-h-0 min-[850px]:overflow-x-hidden min-[850px]:overflow-y-auto scrollbar-gutter-both">
-            <div data-welcome-column className="mx-auto w-full max-w-[31rem] px-6 pb-16 sm:px-10">
+          <div
+            data-welcome-scroll
+            className="min-w-0 flex-1 min-[850px]:min-h-0 min-[850px]:overflow-x-hidden min-[850px]:overflow-y-auto scrollbar-gutter-both"
+          >
+            <div data-welcome-column className="mx-auto w-full max-w-[31rem] px-6 pb-3 sm:px-10">
               <WelcomeStepFrame step={steps.step} phase={steps.phase} direction={steps.direction}>
                 {steps.step === "agents" ? (
                   <>
@@ -371,10 +374,8 @@ export function WelcomePage({
               </WelcomeStepFrame>
             </div>
           </div>
-          <WelcomeStepDots
-            index={steps.index}
-            className="pointer-events-none absolute inset-x-0 bottom-6 justify-center"
-          />
+          {/* Below the scrolling page, which fades out above them when it is taller than the window. */}
+          <WelcomeStepDots index={steps.index} className="shrink-0 justify-center py-5" />
         </div>
       </div>
     </SidebarInset>

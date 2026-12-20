@@ -46,7 +46,7 @@ describe("WelcomeLanMachines", () => {
     const token = page.getByRole("textbox", { name: "Pairing token" });
     await expect.element(token).toHaveFocus();
     await userEvent.fill(token, "K7QM4XRT9PAD");
-    await userEvent.click(page.getByRole("button", { name: "Connect" }));
+    await userEvent.click(page.getByRole("button", { name: "Add Office" }));
 
     expect(mocks.connectPairing).toHaveBeenCalledWith({
       host: origin,

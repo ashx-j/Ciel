@@ -103,9 +103,10 @@ IPv4 networks. Other devices can see the server without a pairing code.
 The app saves the connection. If the network blocks multicast, paste the full
 pairing URL into the host field instead.
 
-The desktop app's welcome flow lists the same servers under **On your network**
-on its machines page, and searches again every 10 seconds while that page is
-open. Choose **Add** on a server and enter the token from `ciel pair`.
+The desktop app's welcome flow lists the same servers on its machines page, each
+with its address, and searches again every 10 seconds while that page is open.
+Choose **Add** on a server, check that its address matches the pairing URL from
+`ciel pair`, and enter the token.
 
 ## Pair over a LAN or private network
 

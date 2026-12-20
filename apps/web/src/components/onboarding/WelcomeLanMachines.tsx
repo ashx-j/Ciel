@@ -4,7 +4,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type { DesktopLanServer } from "@t3tools/contracts";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT } from "gt-react";
 import { NetworkIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -55,8 +55,8 @@ export function addMachineFailureText(cause: unknown, fallback: string) {
 }
 
 /**
- * The servers found on the local network, each with an Add button that asks for the token
- * `ciel pair` prints on that machine.
+ * The servers found on the local network, as rows of the machine list. Add opens a field in the
+ * row for the token `ciel pair` prints on that machine, and the same button then adds it.
  */
 export function WelcomeLanMachines({
   servers,
@@ -106,15 +106,28 @@ export function WelcomeLanMachines({
   };
 
   return (
-    <section aria-label={gt("On your network")}>
-      <p className="mt-5 mb-1 text-xs font-medium text-muted-foreground">
-        <T>On your network</T>
-      </p>
+    <ul aria-label={gt("On your network")}>
       {shown.map((server) => {
         const open = pairing?.environmentId === server.environmentId;
         return (
-          <div key={server.environmentId} className="animate-step-in border-b border-border/60">
-            <div className="flex min-h-14 items-center gap-3 py-2">
+          <li key={server.environmentId} className="animate-step-in border-b border-border/60">
+            <form
+              className="flex min-h-14 items-center gap-3 py-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (connecting) return;
+                if (token.trim().length > 0) void connect(server);
+                else event.currentTarget.querySelector("input")?.focus();
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && !connecting) close();
+              }}
+              // Leaving the row with nothing typed puts it back the way it was.
+              onBlur={(event) => {
+                if (event.currentTarget.contains(event.relatedTarget)) return;
+                if (open && !connecting && token.trim().length === 0) close();
+              }}
+            >
               <span className="flex size-6 shrink-0 items-center justify-center">
                 <NetworkIcon className="size-5 text-muted-foreground" aria-hidden />
               </span>
@@ -122,83 +135,63 @@ export function WelcomeLanMachines({
                 <bdi className="block truncate text-base font-medium text-foreground">
                   {server.label}
                 </bdi>
-                <p className="truncate font-mono text-xs text-muted-foreground">
+                <p className="truncate text-xs leading-relaxed text-muted-foreground tabular-nums">
                   {new URL(server.origin).host}
                 </p>
               </div>
               {open ? (
-                <Button size="xs" variant="ghost-muted" disabled={connecting} onClick={close}>
-                  <T>Cancel</T>
-                </Button>
-              ) : (
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={connecting}
-                  aria-label={gt("Add {name}", { name: server.label })}
-                  onClick={() => {
-                    close();
-                    setPairing(server);
-                    onAdding();
-                  }}
-                >
-                  <T context="verb, adds a machine">Add</T>
-                </Button>
-              )}
-            </div>
-            {open ? (
-              <div className="pb-3 pl-9">
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  <T>
-                    On <Var>{server.label}</Var>, run <code>ciel pair</code> and enter the token it
-                    prints. Check that its pairing URL starts with <Var>{server.origin}</Var>.
-                  </T>
-                </p>
-                <form
-                  className="mt-2 flex items-center gap-2"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    if (connecting || token.trim().length === 0) return;
-                    void connect(server);
-                  }}
-                >
+                <span data-welcome-token className="w-40 shrink-0">
                   <Input
+                    size="sm"
                     aria-label={gt("Pairing token")}
                     autoCapitalize="none"
                     autoComplete="off"
                     autoCorrect="off"
                     autoFocus
                     spellCheck={false}
-                    disabled={connecting}
-                    placeholder={gt("Token")}
+                    // Read-only, not disabled, so the field keeps focus for a second try.
+                    readOnly={connecting}
+                    placeholder={gt("Token from ciel pair")}
                     value={token}
                     onChange={(event) => {
                       setToken(event.target.value);
                       setError(null);
                     }}
                   />
-                  <Button
-                    type="submit"
-                    variant="outline"
-                    disabled={connecting || token.trim().length === 0}
-                  >
-                    {connecting ? <Spinner size="sm" /> : null}
-                    <T context="verb, connects to a machine">Connect</T>
-                  </Button>
-                </form>
-                {error ? (
-                  <p
-                    role="alert"
-                    className="mt-2 text-sm whitespace-pre-wrap wrap-anywhere text-destructive"
-                  >
-                    {error}
-                  </p>
-                ) : null}
-              </div>
+                </span>
+              ) : null}
+              {/* One button in one place: it opens the token field, then adds the machine. */}
+              <Button
+                type={open ? "submit" : "button"}
+                size="sm"
+                variant="outline"
+                disabled={connecting}
+                aria-label={gt("Add {name}", { name: server.label })}
+                onClick={
+                  open
+                    ? undefined
+                    : () => {
+                        close();
+                        setPairing(server);
+                        onAdding();
+                      }
+                }
+              >
+                {connecting && open ? <Spinner size="sm" /> : null}
+                <T context="verb, adds a machine">Add</T>
+              </Button>
+            </form>
+            {open && error ? (
+              <p
+                role="alert"
+                className="pb-2.5 pl-9 text-xs leading-relaxed whitespace-pre-wrap wrap-anywhere text-destructive"
+              >
+                {error}
+              </p>
             ) : null}
-          </div>
+          </li>
         );
       })}
-    </section>
+    </ul>
   );
 }

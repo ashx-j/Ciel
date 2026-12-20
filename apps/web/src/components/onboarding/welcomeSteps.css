@@ -5,7 +5,12 @@
 
 @media (min-width: 850px) {
   [data-welcome-column] {
-    padding-top: clamp(2.5rem, 21dvh, 12rem);
+    padding-top: clamp(2.5rem, 15dvh, 12rem);
+  }
+
+  /* A page taller than the window fades out at the bottom instead of ending on a hard edge. */
+  [data-welcome-scroll] {
+    mask-image: linear-gradient(to bottom, black calc(100% - 0.75rem), transparent);
   }
 }
 
@@ -34,10 +39,22 @@
     animation-delay: 80ms;
   }
 
+  /* The token field grows out of the Add button beside it. */
+  [data-welcome-token] {
+    animation: welcome-token-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+
   [data-welcome-step-dot] {
     transition:
       width 620ms cubic-bezier(0.16, 1, 0.3, 1),
       background-color 300ms ease-out;
+  }
+}
+
+@keyframes welcome-token-in {
+  from {
+    opacity: 0;
+    translate: 0.75rem 0;
   }
 }
 

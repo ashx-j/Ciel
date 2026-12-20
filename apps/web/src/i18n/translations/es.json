@@ -5656,31 +5656,7 @@
   "39d556ff64ded4b4": "En tu red",
   "78fe566629329484": "Añadir {name}",
   "ca3202650329da4c": "Token de emparejamiento",
-  "ffb1eb468eaf0b06": "Token",
-  "8cd8e839a61a5189": "En tu red",
-  "fabbf649ad37d012": [
-    "En ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    ", ejecuta ",
-    {
-      "t": "code",
-      "i": 2,
-      "c": "ciel pair"
-    },
-    " e introduce el token que muestra. Comprueba que su URL de emparejamiento empieza por ",
-    {
-      "i": 3,
-      "k": "_gt_value_3",
-      "v": "v"
-    },
-    "."
-  ],
-  "28e7d29023c5f048": "Conectar",
-  "ca531310aa5d5e86": "En la misma red, el equipo también aparece arriba en cuanto Ciel se ejecuta en él, y solo tienes que escribir su token.",
+  "1db7acce0f66f678": "Token de ciel pair",
   "516ee4643142eaa2": "Máquina que añadir por SSH",
   "d917c9de1e1a00ad": "Enlace de emparejamiento",
   "dc51c934660723ad": "user@host o un nombre de tu configuración SSH",

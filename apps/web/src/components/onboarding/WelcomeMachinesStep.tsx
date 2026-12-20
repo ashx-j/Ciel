@@ -328,14 +328,6 @@ export function WelcomeMachinesStep({
                       Ciel is already on that machine? Run <code>ciel pair</code> there for a link.
                     </T>
                   </p>
-                  {desktopBridge?.discoverLanServers && lanServers.length === 0 ? (
-                    <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                      <T>
-                        On the same network, the machine also shows up above once Ciel runs there,
-                        and you only need to type its token.
-                      </T>
-                    </p>
-                  ) : null}
                 </div>
               </li>
             </ol>
