@@ -36,23 +36,28 @@ export function useSidebarCorner() {
 }
 
 /**
- * The chat background image, fixed behind the whole app shell. `index.css` makes the chat's
- * surfaces and the sidebar translucent while this element is mounted.
+ * Attributes for the sidebar wrapper while the chat background shows. `index.css` makes the chat's
+ * surfaces and the sidebar translucent under them.
  */
-export function ChatBackdrop() {
+export function useChatBackdropAttributes() {
   const image = useShownChatBackground();
   const behindSidebar = useClientSettings((settings) => settings.chatBackgroundBehindSidebar);
   const centerBlur = useClientSettings(
     (settings) => settings.chatBackgroundCenterBlur && settings.chatBackgroundBlurPx > 0,
   );
+  if (image === null) return {};
+  return {
+    "data-chat-backdrop": behindSidebar ? "sidebar" : "chat",
+    "data-center-blur": centerBlur ? "" : undefined,
+  };
+}
+
+/** The chat background image, fixed behind the whole app shell. */
+export function ChatBackdrop() {
+  const image = useShownChatBackground();
   if (image === null) return null;
   return (
-    <div
-      aria-hidden
-      data-chat-backdrop={behindSidebar ? "sidebar" : "chat"}
-      data-center-blur={centerBlur ? "" : undefined}
-      className="pointer-events-none fixed inset-0 -z-10 overflow-hidden"
-    >
+    <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
       <ChatBackdropImage />
     </div>
   );

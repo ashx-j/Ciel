@@ -2,6 +2,7 @@ import { Separator as SeparatorPrimitive } from "@base-ui/react/separator";
 
 import { cn } from "~/lib/utils";
 
+// `data-ui-separator` lets styles behind a `:has()` name this element, as input.tsx explains.
 function Separator({ className, orientation = "horizontal", ...props }: SeparatorPrimitive.Props) {
   return (
     <SeparatorPrimitive
@@ -10,6 +11,7 @@ function Separator({ className, orientation = "horizontal", ...props }: Separato
         className,
       )}
       data-slot="separator"
+      data-ui-separator=""
       orientation={orientation}
       {...props}
     />
