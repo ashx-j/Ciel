@@ -49,18 +49,16 @@ import {
   ClockIcon,
   FolderGit2Icon,
   GitBranchIcon,
-  MessageCircleQuestionIcon,
   PinIcon,
   PinOffIcon,
-  ShieldQuestionIcon,
   SquarePenIcon,
   TerminalIcon,
   Undo2Icon,
-  UserRoundIcon,
   XIcon,
 } from "lucide-react";
 import {
   memo,
+  useId,
   useRef,
   useState,
   useSyncExternalStore,
@@ -575,15 +573,111 @@ function DoneIcon(props: ComponentProps<"svg">) {
   );
 }
 
+// Fills a lucide shape and cuts the glyph's strokes out of it, like DoneIcon, so the glyph reads at 12px.
+function CutoutIcon({
+  shape,
+  cutout,
+  ...props
+}: ComponentProps<"svg"> & { shape: ReactNode; cutout: ReactNode }) {
+  const maskId = useId();
+  return (
+    <svg viewBox="0 0 24 24" strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <mask id={maskId}>
+        {/* oxlint-disable-next-line shadcn/no-raw-colors -- mask luminance: white keeps, black cuts */}
+        <rect width="24" height="24" fill="white" />
+        {/* oxlint-disable-next-line shadcn/no-raw-colors -- mask luminance: white keeps, black cuts */}
+        <g fill="none" stroke="black" strokeWidth="2.5">
+          {cutout}
+        </g>
+      </mask>
+      <g mask={`url(#${maskId})`} fill="currentColor" stroke="currentColor" strokeWidth="2">
+        {shape}
+      </g>
+    </svg>
+  );
+}
+
+const QUESTION_MARK = (
+  <>
+    <path d="M9.1 9a3 3 0 0 1 5.82 1c0 2-3 3-3 3" />
+    <path d="M12 17h.01" />
+  </>
+);
+
+function FailedIcon(props: ComponentProps<"svg">) {
+  return (
+    <CutoutIcon
+      {...props}
+      shape={<circle cx="12" cy="12" r="10" />}
+      cutout={<path d="M12 7.5v5M12 16.5h.01" />}
+    />
+  );
+}
+
+function ApprovalIcon(props: ComponentProps<"svg">) {
+  return (
+    <CutoutIcon
+      {...props}
+      shape={
+        <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
+      }
+      cutout={QUESTION_MARK}
+    />
+  );
+}
+
+function InputIcon(props: ComponentProps<"svg">) {
+  return (
+    <CutoutIcon
+      {...props}
+      shape={
+        <path d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719z" />
+      }
+      cutout={QUESTION_MARK}
+    />
+  );
+}
+
+// The ring cut around the head keeps it apart from the shoulders once both are filled.
+function RequestIcon(props: ComponentProps<"svg">) {
+  return (
+    <CutoutIcon
+      {...props}
+      shape={
+        <>
+          <circle cx="12" cy="8" r="4.5" />
+          <path d="M20 21a8 8 0 0 0-16 0z" />
+        </>
+      }
+      cutout={<circle cx="12" cy="8" r="6.5" strokeWidth="1.5" />}
+    />
+  );
+}
+
+function WokeIcon(props: ComponentProps<"svg">) {
+  return (
+    <CutoutIcon
+      {...props}
+      shape={
+        <>
+          <circle cx="12" cy="13" r="8" />
+          <path d="M5 3 2 6M22 6l-3-3M6.38 18.7 4 21M17.64 18.67 20 21" />
+        </>
+      }
+      cutout={<path d="M12 9v4l2 2" />}
+    />
+  );
+}
+
 const TOP_STATUS_ICONS = {
   working: WorkingDotIcon,
   waiting: WaitingDotIcon,
-  input: MessageCircleQuestionIcon,
-  request: UserRoundIcon,
-  approval: ShieldQuestionIcon,
-  failed: CircleAlertIcon,
+  input: InputIcon,
+  request: RequestIcon,
+  approval: ApprovalIcon,
+  failed: FailedIcon,
   done: DoneIcon,
-  woke: AlarmClockIcon,
+  woke: WokeIcon,
 } as const;
 
 function TopStatusIcon(props: { icon: keyof typeof TOP_STATUS_ICONS; className: string }) {
@@ -1475,7 +1569,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                               onClick={handleAcknowledgeWokeClick}
                               className="inline-flex cursor-pointer items-center gap-1 rounded-sm text-xs font-medium text-warning-foreground outline-none hover:underline focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                             >
-                              <AlarmClockIcon aria-hidden className="size-3" />
+                              <WokeIcon aria-hidden className="size-3" />
                               <span role="status">
                                 <T context="thread status: woke from snooze">Woke</T>
                               </span>
@@ -1685,7 +1779,7 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
                                     topStatus.className,
                                   )}
                                 >
-                                  <AlarmClockIcon aria-hidden className="size-4 shrink-0" />
+                                  <WokeIcon aria-hidden className="size-4 shrink-0" />
                                   <span role="status" className="sr-only">
                                     {topStatus.label}
                                   </span>

@@ -705,6 +705,7 @@ function makeCodexReplayTurn(input: {
 }
 
 function codexReplayPreamble(input: {
+  readonly backgroundCompaction?: boolean | Record<string, unknown>;
   readonly nativeThreadId: string;
   readonly nativeTurnId: string;
   readonly prompt: string;
@@ -754,7 +755,15 @@ function codexReplayPreamble(input: {
       frame: {
         id: 2,
         method: "thread/start",
-        params: { config: CodexAdapterV2.CODEX_THREAD_CONFIG },
+        params: {
+          config: input.backgroundCompaction
+            ? {
+                ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+                "features.async_compaction": input.backgroundCompaction,
+                suppress_unstable_features_warning: true,
+              }
+            : CodexAdapterV2.CODEX_THREAD_CONFIG,
+        },
       },
     },
     {
@@ -846,6 +855,9 @@ function codexReplayPreamble(input: {
   ];
 }
 
+/** Labels a transcript's own turn config/read, which also covers a reload before its turn/start. */
+const CODEX_TURN_CONFIG_READ = "turn config/read";
+
 /**
  * Every turn/start follows a config/read, and a thread's first turn on a connection names it
  * unless the transcript names it itself. A thread start, resume or fork follows a config/read
@@ -861,6 +873,7 @@ function withConfigReadBeforeTurnStart(
   let clientIds = new Map<number, number>();
   let namedThreads = new Set<unknown>();
   let transcriptReads = 0;
+  let turnRead = false;
   let previousOutbound: { readonly method: string; readonly id: number } | undefined;
   let failedMethod: string | undefined;
   for (const entry of entries) {
@@ -882,8 +895,12 @@ function withConfigReadBeforeTurnStart(
         frame.method === "thread/start" ||
         frame.method === "thread/resume" ||
         frame.method === "thread/fork";
-      if (frame.method === "config/read") transcriptReads += 1;
-      else if (isThreadRequest && transcriptReads > 0) transcriptReads -= 1;
+      if (frame.method === "config/read") {
+        if (entry.label === CODEX_TURN_CONFIG_READ) turnRead = true;
+        else transcriptReads += 1;
+      } else if (isThreadRequest && turnRead) {
+        // The turn's read supplies the reload's config.
+      } else if (isThreadRequest && transcriptReads > 0) transcriptReads -= 1;
       else if (
         isThreadRequest &&
         failedMethod !== frame.method &&
@@ -900,11 +917,14 @@ function withConfigReadBeforeTurnStart(
           namedThreads.add(params.threadId);
           exchanges.push(["thread/name/set", { threadId: params.threadId, name: threadName }, {}]);
         }
-        exchanges.push([
-          "config/read",
-          { cwd: params.cwd, includeLayers: false },
-          { config: {}, origins: {} },
-        ]);
+        if (!turnRead) {
+          exchanges.push([
+            "config/read",
+            { cwd: params.cwd, includeLayers: false },
+            { config: {}, origins: {} },
+          ]);
+        }
+        turnRead = false;
       }
       for (const [method, requestParams, response] of exchanges) {
         const id = frame.id + offset;
@@ -1806,6 +1826,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
     promptSuggestions: Effect.Effect<boolean> = Effect.succeed(false),
     onNotification: (method: string) => Effect.Effect<void> = () => Effect.void,
     models?: CodexAdapterV2.CodexAdapterV2Options["models"],
+    backgroundCompaction: Effect.Effect<boolean> = Effect.succeed(false),
   ) =>
     Effect.gen(function* () {
       const fileSystem = yield* FileSystem.FileSystem;
@@ -1892,6 +1913,7 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         modelSelection: CODEX_TEST_MODEL_SELECTION,
         runtimePolicy: CODEX_TEST_RUNTIME_POLICY,
         promptSuggestions,
+        backgroundCompaction,
       });
       const providerThread = yield* runtime.ensureThread({
         threadId,
@@ -2979,6 +3001,111 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           },
         },
       ]);
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(
+        Layer.mergeAll(
+          IdAllocator.layer,
+          McpProviderSessions.layer,
+          NodeServices.layer,
+          NodeCrypto.layer,
+        ),
+      ),
+    ),
+  );
+
+  it.effect("starts threads with Codex async compaction while background compaction is on", () =>
+    Effect.gen(function* () {
+      const threadStartConfig = (
+        scenario: string,
+        userAgent: string,
+        config: Record<string, unknown> | undefined,
+        asyncCompaction: boolean | Record<string, unknown> = true,
+      ) =>
+        Effect.gen(function* () {
+          const preamble = codexReplayPreamble({
+            nativeThreadId: `native-${scenario}`,
+            nativeTurnId: `turn-${scenario}`,
+            prompt: "work",
+            backgroundCompaction: asyncCompaction,
+          });
+          const requests = new Map<string, unknown>();
+          yield* makeCodexReplayHarness(
+            makeCodexReplayTranscript({
+              scenario,
+              entries: [
+                preamble[0]!,
+                {
+                  type: "emit_inbound",
+                  label: "initialize",
+                  frame: {
+                    id: 1,
+                    result: {
+                      userAgent,
+                      codexHome: "/tmp/codex-home",
+                      platformFamily: "unix",
+                      platformOs: "macos",
+                    },
+                  },
+                },
+                preamble[2]!,
+                ...(config === undefined
+                  ? []
+                  : ([
+                      {
+                        type: "expect_outbound",
+                        label: "config/read",
+                        frame: { id: 2, method: "config/read", params: { includeLayers: false } },
+                      },
+                      {
+                        type: "emit_inbound",
+                        label: "config/read",
+                        frame: { id: 2, result: { config, origins: {} } },
+                      },
+                    ] as const)),
+                ...preamble
+                  .slice(3)
+                  .map((entry) => (config === undefined ? entry : withReplayRequestId(entry, 3))),
+              ],
+            }),
+            undefined,
+            (method, params) => Effect.sync(() => requests.set(method, params)),
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            Effect.succeed(true),
+          );
+          return (requests.get("thread/start") as { readonly config?: Record<string, unknown> })
+            .config;
+        });
+
+      const older = yield* threadStartConfig("background-compaction-older", "T3 Code/0.156.1", {});
+      assert.equal(older?.["features.async_compaction"], true);
+      assert.equal(older?.["suppress_unstable_features_warning"], true);
+      // Codex 0.163.0 and later start at 85% of the window instead of its 65% default.
+      const lateStart = { enabled: true, model_async_compact_threshold_percent: 85 };
+      const current = yield* threadStartConfig(
+        "background-compaction-current",
+        "T3 Code/0.163.0",
+        {},
+        lateStart,
+      );
+      assert.deepEqual(current?.["features.async_compaction"], lateStart);
+      // The first 0.163 prereleases take only the flag.
+      const prerelease = yield* threadStartConfig(
+        "background-compaction-prerelease",
+        "T3 Code/0.163.0-alpha.1",
+        {},
+      );
+      assert.equal(prerelease?.["features.async_compaction"], true);
+      // A user's own compact limit can sit below 85%, where Codex would never start in the background.
+      const limited = yield* threadStartConfig("background-compaction-limited", "T3 Code/0.163.0", {
+        model_auto_compact_token_limit: 200_000,
+      });
+      assert.equal(limited?.["features.async_compaction"], true);
     }).pipe(
       Effect.scoped,
       Effect.provide(
@@ -4739,6 +4866,30 @@ describe("CodexAdapterV2 post-settle continuation", () => {
       const nativeThreadId = "compact-thread";
       const nativeTurnId = "compact-turn";
       const item = { type: "contextCompaction", id: "compact-item" };
+      const breakdown = (totalTokens: number, inputTokens = totalTokens) => ({
+        totalTokens,
+        inputTokens,
+        cachedInputTokens: 0,
+        outputTokens: 0,
+        reasoningOutputTokens: 0,
+      });
+      const reportUsage = (last: ReturnType<typeof breakdown>) => ({
+        type: "emit_inbound" as const,
+        label: "usage",
+        frame: {
+          method: "thread/tokenUsage/updated",
+          params: {
+            threadId: nativeThreadId,
+            turnId: nativeTurnId,
+            tokenUsage: { total: breakdown(2_000_000), last, modelContextWindow: 200_000 },
+          },
+        },
+      });
+      const itemFrame = (method: "item/started" | "item/completed") => ({
+        type: "emit_inbound" as const,
+        label: method,
+        frame: { method, params: { threadId: nativeThreadId, turnId: nativeTurnId, item } },
+      });
       const transcript = makeCodexReplayTranscript({
         scenario: "native-compaction",
         entries: [
@@ -4764,11 +4915,10 @@ describe("CodexAdapterV2 post-settle continuation", () => {
               },
             },
           },
-          ...(["item/started", "item/completed"] as const).map((method) => ({
-            type: "emit_inbound" as const,
-            label: method,
-            frame: { method, params: { threadId: nativeThreadId, turnId: nativeTurnId, item } },
-          })),
+          reportUsage(breakdown(175_000)),
+          itemFrame("item/started"),
+          reportUsage(breakdown(19_000, 0)),
+          itemFrame("item/completed"),
           {
             type: "emit_inbound",
             label: "complete",
@@ -4803,6 +4953,8 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         items.map((entry) => entry.status),
         ["running", "completed"],
       );
+      assert.equal(items[1]?.beforeTokenCount, 175_000);
+      assert.equal(items[1]?.afterTokenCount, 19_000);
       assert.equal(items[0]?.id, items[1]?.id);
       assert.equal(harness.terminalEvents()[0]?.status, "completed");
     }).pipe(
@@ -7718,6 +7870,215 @@ describe("CodexAdapterV2 post-settle continuation", () => {
         assert.isFalse(yield* harness.hasPendingBackgroundWork);
         assert.isFalse(
           yield* harness.runtime.hasPendingBackgroundWorkForThread!(harness.providerThread),
+        );
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(
+          Layer.mergeAll(
+            IdAllocator.layer,
+            McpProviderSessions.layer,
+            NodeServices.layer,
+            NodeCrypto.layer,
+          ),
+        ),
+      ),
+  );
+
+  it.effect.each(["a background command runs", "the workspace config cannot be read"] as const)(
+    "keeps a changed async compaction setting pending while %s",
+    (blocker) =>
+      Effect.gen(function* () {
+        const scenario = `codex-async-compaction-reload-${blocker.length}`;
+        const threadId = ThreadId.make(`thread-${scenario}`);
+        const commandRuns = blocker === "a background command runs";
+        const preamble = codexReplayPreamble({
+          nativeThreadId: BG_NATIVE_THREAD,
+          nativeTurnId: BG_NATIVE_TURN,
+          prompt: BG_PROMPT,
+        });
+        const [initialize, , ...threadStart] = preamble.slice(0, 5);
+        const message = (method: string, params: unknown) => ({
+          type: "emit_inbound" as const,
+          label: method,
+          frame: { method, params },
+        });
+        const exchange = (
+          id: number,
+          method: string,
+          params: unknown,
+          reply: { readonly result: unknown } | { readonly error: unknown },
+          label = method,
+        ): Array<CodexReplay.CodexAppServerReplayEntry> => [
+          { type: "expect_outbound", label, frame: { id, method, params } },
+          { type: "emit_inbound", label, frame: { id, ...reply } },
+        ];
+        const turn = (id: number, nativeTurnId: string, prompt: string) => {
+          const [start, accepted, started] = codexReplayPreamble({
+            nativeThreadId: BG_NATIVE_THREAD,
+            nativeTurnId,
+            prompt,
+          }).slice(5);
+          return [
+            withReplayRequestId(start!, id),
+            withReplayRequestId(accepted!, id),
+            started!,
+            message("turn/completed", {
+              threadId: BG_NATIVE_THREAD,
+              turn: makeCodexReplayTurn({ id: nativeTurnId, status: "completed" }),
+            }),
+          ];
+        };
+        const turnRead = (
+          id: number,
+          reply: { readonly result: unknown } | { readonly error: unknown },
+        ) =>
+          exchange(
+            id,
+            "config/read",
+            { cwd: "/workspace", includeLayers: false },
+            reply,
+            CODEX_TURN_CONFIG_READ,
+          );
+        // A project compact limit keeps the flag plain on Codex 0.163.
+        const workspaceConfig = {
+          mcp_servers: { docs: { command: "docs-mcp" } },
+          model_auto_compact_token_limit: 150_000,
+        };
+        const firstReloadId = 6;
+        const transcript = makeCodexReplayTranscript({
+          scenario,
+          entries: [
+            initialize!,
+            {
+              type: "emit_inbound",
+              label: "initialize",
+              frame: {
+                id: 1,
+                result: {
+                  userAgent: "T3 Code/0.163.0",
+                  codexHome: "/tmp/codex-home",
+                  platformFamily: "unix",
+                  platformOs: "macos",
+                },
+              },
+            },
+            ...threadStart,
+            ...(commandRuns
+              ? [
+                  ...backgroundExecTranscript.entries.slice(5, -1),
+                  ...backgroundTerminalLive(4),
+                  ...turn(5, "turn-deferred", "second"),
+                  message("item/completed", {
+                    item: backgroundCommandItem("completed"),
+                    threadId: BG_NATIVE_THREAD,
+                    turnId: BG_NATIVE_TURN,
+                    completedAtMs: 1782622465500,
+                  }),
+                ]
+              : [
+                  ...turn(3, BG_NATIVE_TURN, BG_PROMPT),
+                  ...turnRead(4, { error: { code: -32603, message: "invalid config.toml" } }),
+                  ...turn(5, "turn-deferred", "second"),
+                ]),
+            ...turnRead(firstReloadId, { result: { config: workspaceConfig, origins: {} } }),
+            {
+              type: "expect_outbound",
+              label: "thread/unsubscribe",
+              frame: {
+                id: firstReloadId + 1,
+                method: "thread/unsubscribe",
+                params: { threadId: BG_NATIVE_THREAD },
+              },
+            },
+            message("thread/closed", { threadId: BG_NATIVE_THREAD }),
+            {
+              type: "emit_inbound",
+              label: "thread/unsubscribe",
+              frame: { id: firstReloadId + 1, result: { status: "unsubscribed" } },
+            },
+            {
+              type: "expect_outbound",
+              label: "thread/resume",
+              frame: {
+                id: firstReloadId + 2,
+                method: "thread/resume",
+                params: {
+                  threadId: BG_NATIVE_THREAD,
+                  excludeTurns: true,
+                  config: {
+                    ...CodexAdapterV2.CODEX_THREAD_CONFIG,
+                    "features.async_compaction": true,
+                    suppress_unstable_features_warning: true,
+                  },
+                },
+              },
+            },
+            withReplayRequestId(threadStart.at(-1)!, firstReloadId + 2),
+            ...turn(firstReloadId + 3, "turn-reloaded", "third"),
+          ],
+        });
+        const requests: Array<readonly [string, unknown]> = [];
+        const asyncCompaction = yield* Ref.make(false);
+        const harness = yield* makeCodexReplayHarness(
+          transcript,
+          undefined,
+          (method, params) => Effect.sync(() => requests.push([method, params])),
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          Ref.get(asyncCompaction),
+        );
+        const startTurn = (text: string) =>
+          Effect.gen(function* () {
+            yield* harness.runtime.startTurn(
+              makeCodexTestTurnInput({
+                threadId: harness.threadId,
+                providerThread: harness.providerThread,
+                now: yield* DateTime.now,
+                attemptId: RunAttemptId.make(`attempt-${text}`),
+                text,
+              }),
+            );
+          });
+        const commandStatuses = () =>
+          harness.events.flatMap((event) =>
+            event.type === "turn_item.updated" &&
+            event.turnItem.nativeItemRef?.nativeId === BG_COMMAND_ITEM
+              ? [event.turnItem.status]
+              : [],
+          );
+
+        yield* startTurn(BG_PROMPT);
+        yield* harness.awaitTerminal(1);
+        assert.equal(
+          yield* harness.runtime.hasPendingBackgroundWorkForThread!(harness.providerThread),
+          commandRuns,
+        );
+        yield* Ref.set(asyncCompaction, true);
+        // The transcript fails the turn if it unloads the thread first.
+        yield* startTurn("second");
+        yield* harness.awaitTerminal(2);
+        if (commandRuns) {
+          yield* harness.until(() => commandStatuses().length === 2);
+          assert.deepEqual(commandStatuses(), ["running", "completed"]);
+        }
+        yield* startTurn("third");
+        yield* harness.awaitTerminal(3);
+
+        assert.deepEqual(
+          harness.terminalEvents().map((event) => event.status),
+          ["completed", "completed", "completed"],
+        );
+        const resume = requests.find(([method]) => method === "thread/resume")?.[1] as
+          | { readonly config: Record<string, unknown> }
+          | undefined;
+        // The workspace's stdio servers keep the thread id a project config gives them.
+        assert.equal(
+          resume?.config[`mcp_servers.docs.env.${PortScanner.AGENT_THREAD_ENV}`],
+          threadId,
         );
       }).pipe(
         Effect.scoped,

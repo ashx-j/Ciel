@@ -25,6 +25,7 @@
   "eebc538e25b09fe2": "Policyn för {organization} tillåter inte import av cookies från webbläsare.",
   "7642a133db05f164": "{organization}s policy tillåter inte att den här datorns lokala servrar öppnas på andra enheter.",
   "e0856d6a402ad821": "Policyn för {organization} tillåter inte projekts layoutkommandon för worktrees.",
+  "767baa46791fbdd6": "Förbered kontexten medan agenten arbetar med {providers}. I Codex-tester minskade pauserna från 7–8 sekunder till cirka 20 ms. Codex kräver fjärrkomprimering v2 och tillämpar ändringar nästa tur.",
   "39f6771b49f9b3b6": "Använd standard",
   "45bb0e90e1c42046": "När du kommer tillbaka",
   "d8fa0a55446bbb0d": "Innan cachen går ut (beta)",
@@ -3171,6 +3172,7 @@
   "da13069e7a3a8ffd": "Expandera inmatningsfältet",
   "d3356b4524173b25": "Aktivera en leverantör i Inställningar",
   "3d3f30f1a1c4fc52": "Fråga vad som helst...",
+  "f6f962de62b3e462": "Fråga vad som helst",
   "305d6d72f1220d98": "Hittar pull request...",
   "cf855794f7b8ddb5": "Söker färdigheter i arbetsytan...",
   "e159e35b83a86404": "Söker filer i arbetsytan...",
@@ -3672,31 +3674,9 @@
   "9f53a68da14181e5": "Kunde inte läsa in arbetet. Klicka för att försöka igen.",
   "2e5c8e3a72fe169b": "Läser in arbetshistorik",
   "70267e0b78c1df51": "Skicka ett meddelande för att starta konversationen.",
-  "fcb06624d70ce0f1": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    },
-    {
-      "t": "ArrowRightIcon",
-      "i": 3
-    },
-    {
-      "i": 4,
-      "k": "_gt_value_4",
-      "v": "v"
-    },
-    " token"
-  ],
-  "2f41c67ef702413b": [
-    "Kontexten komprimerades ",
+  "34cd7ecdba15034c": "Kontexten komprimerades",
+  "0ef507551b6c4248": [
+    "(",
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -3711,7 +3691,7 @@
       "k": "_gt_value_3",
       "v": "v"
     },
-    " token"
+    " token)"
   ],
   "5e304d3afa0b58f1": "Avbröts av en omstyrning",
   "60a0764e22592973": "Ny modell",
@@ -3962,6 +3942,9 @@
   ],
   "58ac05b9fbce58ce": "Stoppar...",
   "4bf9327818b58241": "Stoppa",
+  "ca044defb833e55e": "Waiting for",
+  "33e82fd4a68c73ef": "Running",
+  "bc40b89717bf7cb1": "Stop all",
   "8fe132a05b04a8dc": [
     "Den här tråden kördes senast på ",
     {
@@ -6487,6 +6470,9 @@
   "1df18577b47fe833": "Ingen med åtkomst matchar det.",
   "605ed234cd084078": "Personerna med åtkomst kunde inte läsas.",
   "3e63297ce2f404d6": "Redan tillfrågad",
+  "665abe47a0f4612b": "Kontroller misslyckas",
+  "6d7ada707cae4c31": "Konflikter",
+  "1f17e910bd35a7f8": "Ändringar begärda",
   "ad822604a0059e71": "matchad i beskrivningen",
   "3625557b4fc8ba68": "Matchad i beskrivningen",
   "ff1f73cd2455d0f6": "Ingen merge-metod är tillgänglig för det här repot.",
@@ -6694,9 +6680,6 @@
   "4df7e2ef5ba0996e": "Filtrera efter status",
   "aa438f6db9597d39": "Filtrera efter inblandning",
   "97741cf036d64f60": "Filtrera efter värd",
-  "0a5b811066a10ee6": "Sökväg för pull requests",
-  "d650b40b3b6eab7b": "Filtrera efter leverantör",
-  "15edc3a1b4b9d332": "Alla",
   "54f15ec501a87fa2": "Uppdatera pull requests",
   "3e68dc9ebf575f54": "Pull requests",
   "17254ae3d749b406": "Urklipps-API:t är inte tillgängligt vid kopiering av länken till {term, select, mr {merge requesten} cr {ändringsbegäran} other {pull requesten}}.",
@@ -7004,9 +6987,6 @@
   "cda243654f5bf0a7": "Återställ panelanimationer till standard",
   "c5e730293c781df4": "Återställ miljöidentifiering till standard",
   "11385321578620f5": "Miljöidentifiering",
-  "c9f0ae0132e5debb": "Behåll gren- och worktree-kontroller under inmatningsfältet efter att en tråd har startat.",
-  "997a837b4d1a3c62": "Återställ kontext i inmatningsfältet till standard",
-  "170455e28b72bdb0": "Håll inmatningsfältets kontext synlig i aktiva trådar",
   "8e944f7583a727fd": "Avarkivera",
   "9e4e731164d1d283": "Avarkivera {title}",
   "8e4a82fb94d107bb": "Det gick inte att avarkivera tråden",
@@ -8287,6 +8267,7 @@
   "d52b3d6bf9f2a013": "Blandat",
   "13e86eb5d8287a71": "Visa ett förutsagt nästa meddelande i det tomma inmatningsfältet efter en omgång med Claude eller Codex. Tab använder det. Varje förslag är en extra cachad begäran i ditt abonnemang. Kräver Codex 0.165+. Claude-trådar uppdateras vid omstart.",
   "d4b2a2ec812aafb0": "Föreslå nästa prompt",
+  "4fd62ecdaafad38f": "Komprimering i bakgrunden",
   "298c7150a7621c80": "Simlock-enhetsvärdar",
   "2e4d7c3e1c44ca09": "På en Mac klonas nya worktrees från en utcheckning som cachas i Ciel-hemmappen i stället för att varje fil skrivs. Använder Gits vanliga utcheckning när det inte går. Om du stänger av det tas cachen bort.",
   "f9904f78d3003f58": "Snabb utcheckning av worktree",
@@ -9524,7 +9505,6 @@
   "20e3a8aab5f9426a": "Snooza tills gränserna återställs",
   "beef8e501e1ac466": "Snooze-alternativ",
   "81cf438219f0a618": "Radbrytning",
-  "8dc3e3036cfebeaa": "Kontext i inmatningsfältet",
   "95be9d8739887c7f": "Standardläge för filer i diffar",
   "04fb467bba7698e2": "Blankstegsändringar i diffar",
   "71d047b3f6ea9497": "Öppna panelerna för pull requests och ändringar proaktivt",
@@ -11281,6 +11261,7 @@
   "bc0b409d89ce086e": "beta arbetsflöde workflow beständiga körningar automatisering steg schema webhook mapp",
   "4b2669dcdb7d3776": "arbetsflöde historik lagring ta bort gamla överhoppade körningar webhook workflow history retention skipped runs",
   "4a21cf825a2045b0": "beta tabb autokomplettering förutsäg nästa meddelande claude codex spöktext",
+  "64fb7e3e525b166c": "beta komprimera komprimering kontext kontextfönster sammanfatta paus codex claude pi",
   "fea2dc36585c4a20": "Simlock-enhetsvärdar (alfa)",
   "9d834d178130180e": "beta alpha simlock callstack simulator emulator ios android pool lån gateway",
   "bcb520297a9ae143": "beta snabb worktree utcheckning klon apfs copy-on-write cache macos hastighet",

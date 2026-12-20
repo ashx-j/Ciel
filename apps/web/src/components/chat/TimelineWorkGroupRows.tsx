@@ -10,18 +10,19 @@ import {
 import { resolveWorkGroupScrollAnchor } from "@t3tools/client-runtime/work-log/scroll-anchor";
 import { useAssetUrls } from "~/assets/assetUrls";
 import { observeResize } from "~/lib/observeResize";
-import { tickTextContent } from "~/lib/tickTextContent";
+import { tickRollingText } from "~/lib/tickRollingText";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
 import { T, useGT, useMessages } from "gt-react";
-import { memo, use, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, use, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { LegendList, type LegendListRef } from "@legendapp/list/react";
 import { workEntryDisplayIndicatesToolFailure } from "../../session-logic";
 import ChatMarkdown from "../ChatMarkdown";
 import { assetMediaActionsSource } from "./ChatMarkdownMedia";
-import { Minimize2Icon, XIcon } from "lucide-react";
+import { Minimize2Icon } from "lucide-react";
 import { Button } from "../ui/button";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import {
+  LIVE_ACTIVITY_ROW_ID,
   liveWorkEntryLabel,
   resolveWorkGroupScrollIndex,
   shouldFollowWorkGroupAppend,
@@ -41,14 +42,13 @@ import {
   type TimelineWorkEntry,
   type TimelineRow,
 } from "./timelineRowContext";
+import { LiveRoll, useLiveRoll } from "./LiveRoll";
+import { LiveThoughtBox, useThoughtOpen } from "./LiveThoughtBox";
+import { LiveToolExtras } from "./LiveToolExtras";
 import { ProviderStartingIcon } from "./ProviderStartingIcon";
+import { TypedReveal } from "./TypedReveal";
 import { TimelineRowTimestamp, ActivityShimmerOverlay } from "./TimelineRowParts";
-import {
-  failedToolIconClassName,
-  toolIconAcceptsTint,
-  type WorkEntryIconName,
-  ToolActivityIconView,
-} from "./TimelineToolActivityIcon";
+import { type WorkEntryIconName, ToolActivityIconView } from "./TimelineToolActivityIcon";
 import {
   useThreadReadTarget,
   threadReadLabel,
@@ -62,7 +62,14 @@ import {
   toolGroupSummaryIconName,
   workEntryIconName,
 } from "./TimelineWorkEntryRow.logic";
-import { formatWorkingTimerNow } from "./TimelineWorkGroupRows.logic";
+import {
+  formatWorkingTimerNow,
+  liveFailedEntry,
+  liveRollFace,
+  type LiveActivityTimelineRowData,
+} from "./TimelineWorkGroupRows.logic";
+import { useEnvironmentSettings } from "../../hooks/useSettings";
+import type { UnifiedSettings } from "@t3tools/contracts/settings";
 
 export const WorkGroupSection = memo(function WorkGroupSection({
   anchorKey,
@@ -123,7 +130,7 @@ function WorkingTimer({ createdAt }: { createdAt: string }) {
   const { activeThreadEnvironmentId } = use(TimelineRowCtx);
   return (
     <span
-      ref={tickTextContent(() => formatWorkingTimerNow(createdAt, activeThreadEnvironmentId), true)}
+      ref={tickRollingText(() => formatWorkingTimerNow(createdAt, activeThreadEnvironmentId), true)}
       className="tabular-nums"
     />
   );
@@ -431,21 +438,144 @@ function CompactingLabel({ createdAt }: { createdAt: string | null }) {
   );
 }
 
-export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: "thinking" }> }) {
+type ThinkingRow = Extract<TimelineRow, { kind: "thinking" }>;
+type WorkLiveRow = Extract<TimelineRow, { kind: "work-live" }>;
+
+const selectResponseStreamingMode = (settings: UnifiedSettings) => settings.responseStreamingMode;
+
+/** The first sentence of the row's latest reasoning, or "" when the row shows none. */
+function liveThoughtPreview(row: LiveActivityTimelineRowData): string {
+  return row.thought && !row.expanded
+    ? liveThoughtLine((row.thought.detail ?? "").slice(0, THOUGHT_PREVIEW_SOURCE_MAX_LENGTH))
+    : "";
+}
+
+function LiveStatus({ row, frozen }: { row: LiveActivityTimelineRowData; frozen: boolean }) {
+  return row.kind === "thinking" ? (
+    <ThinkingStatus row={row} />
+  ) : (
+    <WorkLiveStatus row={row} frozen={frozen} />
+  );
+}
+
+const renderLiveStatus = (row: LiveActivityTimelineRowData, current: boolean) => (
+  <LiveStatus row={row} frozen={!current} />
+);
+
+/**
+ * The live row of a turn. Both row kinds render one tree, so the thought line and the slab stay
+ * mounted when the row changes kind, and a turn under way carries on from its pose.
+ */
+export function LiveActivityTimelineRow({ row }: { row: LiveActivityTimelineRowData }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const m = useMessages();
-  const {
-    isCompacting,
-    isPreparingWorktree,
-    liveAnswerPreview,
-    providerStartingLabel,
-    providerStarting,
-  } = use(TimelineRowActivityCtx);
-  if (isPreparingWorktree || isCompacting) return <WorkLogRow label="" />;
+  const { isCompacting, isPreparingWorktree } = use(TimelineRowActivityCtx);
+  const typesThoughts =
+    useEnvironmentSettings(ctx.activeThreadEnvironmentId, selectResponseStreamingMode) !== "turn";
+  const face = liveRollFace(row);
+  const roll = useLiveRoll(face.key, row, face.backward);
+  const failedEntry = liveFailedEntry(row);
+  const threadTarget = useThreadReadTarget(failedEntry, ctx.activeThreadEnvironmentId);
+  const thoughtLine = liveThoughtPreview(row);
+  const thought = useThoughtOpen(thoughtLine ? row.thought?.id : undefined);
+  const contentId = useId();
+
+  if (row.kind === "thinking" && (isPreparingWorktree || isCompacting)) {
+    return <WorkLogRow label="" />;
+  }
+  const item = row.kind === "work-live" ? row.entry.projectedItem?.item : undefined;
+  const pendingApproval =
+    item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined;
+  if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
+
+  const failureLabel = (() => {
+    if (!failedEntry) return undefined;
+    const active = row.kind === "work-live" && row.active;
+    const label = liveWorkEntryLabel(failedEntry, ctx.workspaceRoot, active, m);
+    const threadLabel = threadReadLabel(label, failedEntry, threadTarget, m);
+    return gt("{label}, tool call failed", {
+      label: `${thoughtLine ? `${thoughtLine} ` : ""}${threadLabel?.text ?? label}`,
+    });
+  })();
+  const layout = cn(
+    "flex w-full max-w-full",
+    thoughtLine && thought.open ? "flex-col items-start" : "min-h-6 items-center",
+  );
+  const content = (
+    <>
+      {thoughtLine && thought.open && row.thought ? (
+        <LiveThoughtBox opensInstantly={thought.instant}>
+          <WorkLogRow
+            icon={
+              <span className="flex size-4 items-center justify-center text-icon-muted">
+                <ToolActivityIconView
+                  icon={undefined}
+                  fallbackName="brain"
+                  className="block size-4 shrink-0 stroke-2"
+                  muted
+                />
+              </span>
+            }
+            label={
+              <TypedReveal revealKey={row.thought.id} text={thoughtLine} enabled={typesThoughts}>
+                <ChatMarkdown
+                  inline
+                  text={thoughtLine}
+                  cwd={ctx.markdownCwd}
+                  parseRawHtml={false}
+                  extensions={thoughtPreviewMarkdown(gt("Thought"))}
+                />
+              </TypedReveal>
+            }
+            wrapLabel
+          />
+        </LiveThoughtBox>
+      ) : null}
+      <LiveRoll state={roll} renderFace={renderLiveStatus} />
+    </>
+  );
+  const { groupId } = row;
+  // The toggle lies over the content instead of wrapping it, so a row that gains or loses its
+  // group keeps the slab's DOM and its turn.
+  return (
+    <div className="relative w-full max-w-full">
+      <div id={contentId} className={layout}>
+        {content}
+      </div>
+      {groupId === undefined ? null : (
+        <button
+          type="button"
+          className="absolute inset-0 cursor-pointer rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+          aria-labelledby={failureLabel === undefined ? contentId : undefined}
+          aria-label={failureLabel}
+          aria-expanded={row.expanded === true}
+          onClick={() => ctx.onToggleWorkGroup(groupId, row.id)}
+        />
+      )}
+    </div>
+  );
+}
+
+function ThinkingStatus({ row }: { row: ThinkingRow }) {
+  const ctx = use(TimelineRowCtx);
+  const gt = useGT();
+  const m = useMessages();
+  const { liveAnswerPreview, providerStartingLabel, providerStarting } =
+    use(TimelineRowActivityCtx);
+  if (row.failedEntry) {
+    return (
+      <LiveActivityRow
+        label={liveWorkEntryLabel(row.failedEntry, ctx.workspaceRoot, false, m)}
+        iconName={workEntryIconName(row.failedEntry)}
+        toolIcon={row.failedEntry.toolIcon ?? row.failedEntry.toolSource?.icon}
+        failed
+      />
+    );
+  }
   // A failed group keeps this disclosure while an approval waits, but nothing is thinking then.
   const live = ctx.pendingApprovals.size === 0;
-  const activity = (
+  return (
     <LiveActivityRow
       label={
         (providerStartingLabel === null ? null : m(providerStartingLabel)) ??
@@ -466,18 +596,6 @@ export function ThinkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind:
       active={live}
       shimmer={live}
     />
-  );
-  const { groupId } = row;
-  if (groupId === undefined) return activity;
-  return (
-    <button
-      type="button"
-      className="group/live-work flex min-h-6 w-full max-w-full cursor-pointer items-center rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
-      aria-expanded={row.expanded === true}
-      onClick={() => ctx.onToggleWorkGroup(groupId, row.id)}
-    >
-      {activity}
-    </button>
   );
 }
 
@@ -550,8 +668,6 @@ function LiveActivityContent({
   highlighted?: boolean;
 }) {
   const gt = useGT();
-  const showTrailingFailureMark =
-    failed && iconName !== undefined && !toolIconAcceptsTint(toolIcon);
 
   return (
     <WorkLogRow
@@ -559,12 +675,12 @@ function LiveActivityContent({
         iconName ? (
           <span
             className={cn(
-              "flex size-4 items-center justify-center",
+              "flex size-5.5 items-center justify-center rounded-md",
               failed
-                ? failedToolIconClassName
+                ? "bg-tool-error-icon/15 text-tool-error-icon"
                 : highlighted
                   ? "text-foreground"
-                  : "text-icon-muted",
+                  : "bg-foreground/10 text-icon-muted",
             )}
             role={announceFailure ? "img" : undefined}
             aria-label={announceFailure ? gt("Tool call failed") : undefined}
@@ -575,8 +691,8 @@ function LiveActivityContent({
               <ToolActivityIconView
                 icon={toolIcon}
                 fallbackName={iconName}
-                className="block size-4 shrink-0 stroke-2"
-                muted={!highlighted}
+                className="block size-3.5 shrink-0 stroke-2"
+                muted={!highlighted && !failed}
               />
             )}
           </span>
@@ -586,6 +702,7 @@ function LiveActivityContent({
         <span
           className={cn(
             "block truncate",
+            failed && "text-tool-error-icon",
             highlighted && "text-foreground",
             active && "live-tool-shine",
           )}
@@ -593,82 +710,23 @@ function LiveActivityContent({
           {label}
         </span>
       }
-      trailing={
-        showTrailingFailureMark ? (
-          <XIcon aria-hidden className={cn("size-3 shrink-0", failedToolIconClassName)} />
-        ) : null
-      }
     />
   );
 }
 
-export function LiveWorkEntryTimelineRow({
-  row,
-}: {
-  row: Extract<TimelineRow, { kind: "work-live" }>;
-}) {
+function WorkLiveStatus({ row, frozen }: { row: WorkLiveRow; frozen: boolean }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const m = useMessages();
   const threadTarget = useThreadReadTarget(row.entry, ctx.activeThreadEnvironmentId);
   const label = liveWorkEntryLabel(row.entry, ctx.workspaceRoot, row.active, m);
   const threadLabel = threadReadLabel(label, row.entry, threadTarget, m);
-
-  const item = row.entry.projectedItem?.item;
-  const pendingApproval =
-    item?.type === "approval_request" ? ctx.pendingApprovals.get(item.requestId) : undefined;
-  if (pendingApproval) return <TimelinePendingApprovalRow approval={pendingApproval} />;
-
   const failed = workEntryDisplayIndicatesToolFailure(row.entry);
-  const thoughtLine =
-    row.thought && !row.expanded
-      ? liveThoughtLine((row.thought.detail ?? "").slice(0, THOUGHT_PREVIEW_SOURCE_MAX_LENGTH))
-      : "";
-  const thoughtIsStatus = thoughtLine !== "" && row.entry === row.thought;
+  const thoughtIsStatus = liveThoughtPreview(row) !== "" && row.entry === row.thought;
+  const reasoning = row.entry.itemType === "reasoning";
 
   return (
-    <button
-      type="button"
-      className={cn(
-        "group/live-work flex w-full max-w-full cursor-pointer rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70",
-        thoughtLine ? "flex-col items-start" : "min-h-6 items-center",
-      )}
-      aria-label={
-        failed
-          ? gt("{label}, tool call failed", {
-              label: `${thoughtLine ? `${thoughtLine} ` : ""}${threadLabel?.text ?? label}`,
-            })
-          : undefined
-      }
-      aria-expanded={row.expanded}
-      onClick={() => ctx.onToggleWorkGroup(row.groupId, row.id)}
-    >
-      {thoughtLine ? (
-        <WorkLogRow
-          icon={
-            <span className="flex size-4 items-center justify-center text-icon-muted">
-              <ToolActivityIconView
-                icon={undefined}
-                fallbackName="brain"
-                className="block size-4 shrink-0 stroke-2"
-                muted
-              />
-            </span>
-          }
-          label={
-            <span className="line-clamp-4">
-              <ChatMarkdown
-                inline
-                text={thoughtLine}
-                cwd={ctx.markdownCwd}
-                parseRawHtml={false}
-                extensions={thoughtPreviewMarkdown(gt("Thought"))}
-              />
-            </span>
-          }
-          wrapLabel
-        />
-      ) : null}
+    <div className="flex min-w-0 items-baseline gap-2">
       <LiveActivityRow
         label={
           thoughtIsStatus ? (
@@ -677,7 +735,7 @@ export function LiveWorkEntryTimelineRow({
             ) : (
               gt("Thought")
             )
-          ) : row.entry.itemType === "reasoning" ? (
+          ) : reasoning ? (
             <ChatMarkdown
               inline
               text={(row.entry.detail ?? label).slice(0, THOUGHT_PREVIEW_SOURCE_MAX_LENGTH)}
@@ -704,7 +762,15 @@ export function LiveWorkEntryTimelineRow({
         failed={failed}
         active={row.active}
       />
-    </button>
+      {row.active && !failed && !reasoning ? (
+        <LiveToolExtras
+          key={row.entry.id}
+          entry={row.entry}
+          showsOutput={row.id === LIVE_ACTIVITY_ROW_ID}
+          frozen={frozen}
+        />
+      ) : null}
+    </div>
   );
 }
 

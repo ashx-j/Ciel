@@ -25,6 +25,7 @@
   "eebc538e25b09fe2": "Die Richtlinie von {organization} erlaubt keinen Import von Browser-Cookies.",
   "7642a133db05f164": "Die Richtlinie von {organization} erlaubt nicht, die lokalen Server dieses Rechners auf anderen Geräten zu öffnen.",
   "e0856d6a402ad821": "Die Richtlinie von {organization} erlaubt keine Worktree-Layout-Befehle von Projekten.",
+  "767baa46791fbdd6": "Kontext vorbereiten, während der Agent mit {providers} arbeitet. In Codex-Tests sanken Pausen von 7–8 Sekunden auf etwa 20 ms. Codex benötigt Remote-Kompaktierung v2 und übernimmt Änderungen im nächsten Zug.",
   "39f6771b49f9b3b6": "Standard verwenden",
   "45bb0e90e1c42046": "Wenn du zurückkommst",
   "d8fa0a55446bbb0d": "Bevor der Cache abläuft (Beta)",
@@ -3171,6 +3172,7 @@
   "da13069e7a3a8ffd": "Eingabefeld vergrößern",
   "d3356b4524173b25": "Aktiviere einen Anbieter in den Einstellungen",
   "3d3f30f1a1c4fc52": "Frag einfach...",
+  "f6f962de62b3e462": "Frag einfach",
   "305d6d72f1220d98": "Pull Request wird gesucht...",
   "cf855794f7b8ddb5": "Skills im Arbeitsbereich werden durchsucht...",
   "e159e35b83a86404": "Dateien im Arbeitsbereich werden durchsucht...",
@@ -3673,31 +3675,9 @@
   "9f53a68da14181e5": "Arbeit konnte nicht geladen werden. Klicke zum Wiederholen.",
   "2e5c8e3a72fe169b": "Arbeitsverlauf wird geladen",
   "70267e0b78c1df51": "Sende eine Nachricht, um die Unterhaltung zu beginnen.",
-  "fcb06624d70ce0f1": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    },
-    {
-      "t": "ArrowRightIcon",
-      "i": 3
-    },
-    {
-      "i": 4,
-      "k": "_gt_value_4",
-      "v": "v"
-    },
-    " Tokens"
-  ],
-  "2f41c67ef702413b": [
-    "Kontext komprimiert: ",
+  "34cd7ecdba15034c": "Kontext komprimiert",
+  "0ef507551b6c4248": [
+    "(",
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -3712,7 +3692,7 @@
       "k": "_gt_value_3",
       "v": "v"
     },
-    " Tokens"
+    " Tokens)"
   ],
   "5e304d3afa0b58f1": "Durch Umlenken abgebrochen",
   "60a0764e22592973": "Neues Modell",
@@ -3964,6 +3944,9 @@
   ],
   "58ac05b9fbce58ce": "Wird gestoppt...",
   "4bf9327818b58241": "Stoppen",
+  "ca044defb833e55e": "Waiting for",
+  "33e82fd4a68c73ef": "Running",
+  "bc40b89717bf7cb1": "Stop all",
   "8fe132a05b04a8dc": [
     "Dieser Thread lief zuletzt auf ",
     {
@@ -6482,6 +6465,9 @@
   "1df18577b47fe833": "Niemand mit Zugriff passt dazu.",
   "605ed234cd084078": "Die Personen mit Zugriff konnten nicht gelesen werden.",
   "3e63297ce2f404d6": "Bereits angefragt",
+  "665abe47a0f4612b": "Checks fehlgeschlagen",
+  "6d7ada707cae4c31": "Konflikte",
+  "1f17e910bd35a7f8": "Änderungen angefordert",
   "ad822604a0059e71": "in der Beschreibung gefunden",
   "3625557b4fc8ba68": "In der Beschreibung gefunden",
   "ff1f73cd2455d0f6": "Für dieses Repository ist keine Merge-Methode verfügbar.",
@@ -6687,9 +6673,6 @@
   "4df7e2ef5ba0996e": "Nach Status filtern",
   "aa438f6db9597d39": "Nach Beteiligung filtern",
   "97741cf036d64f60": "Nach Host filtern",
-  "0a5b811066a10ee6": "Pull-Request-Pfad",
-  "d650b40b3b6eab7b": "Nach Anbieter filtern",
-  "15edc3a1b4b9d332": "Alle",
   "54f15ec501a87fa2": "Pull Requests aktualisieren",
   "3e68dc9ebf575f54": "Pull Requests",
   "17254ae3d749b406": "{term, select, mr {Die Zwischenablage-API ist beim Kopieren des Merge-Request-Links nicht verfügbar.} cr {Die Zwischenablage-API ist beim Kopieren des Änderungsanfrage-Links nicht verfügbar.} other {Die Zwischenablage-API ist beim Kopieren des Pull-Request-Links nicht verfügbar.}}",
@@ -6997,9 +6980,6 @@
   "cda243654f5bf0a7": "Panel-Animationen auf Standard zurücksetzen",
   "c5e730293c781df4": "Umgebungskennzeichnung auf Standard zurücksetzen",
   "11385321578620f5": "Umgebungskennzeichnung",
-  "c9f0ae0132e5debb": "Branch- und Worktree-Steuerelemente nach dem Start eines Threads unter dem Eingabefeld behalten.",
-  "997a837b4d1a3c62": "Kontext im Eingabefeld auf Standard zurücksetzen",
-  "170455e28b72bdb0": "Kontext des Eingabefelds in aktiven Threads sichtbar halten",
   "8e944f7583a727fd": "Aus dem Archiv holen",
   "9e4e731164d1d283": "{title} aus dem Archiv holen",
   "8e4a82fb94d107bb": "Thread konnte nicht aus dem Archiv geholt werden",
@@ -8281,6 +8261,7 @@
   "d52b3d6bf9f2a013": "Gemischt",
   "13e86eb5d8287a71": "Nach einer Claude- oder Codex-Runde eine vorhergesagte nächste Nachricht im leeren Eingabefeld anzeigen. Tab übernimmt sie. Jede ist eine zusätzliche gecachte Anfrage in deinem Tarif. Erfordert Codex 0.165+. Claude-Threads werden nach einem Neustart aktualisiert.",
   "d4b2a2ec812aafb0": "Nächsten Prompt vorschlagen",
+  "4fd62ecdaafad38f": "Komprimierung im Hintergrund",
   "298c7150a7621c80": "Simlock-Geräte-Hosts",
   "2e4d7c3e1c44ca09": "Auf einem Mac neue Worktrees aus einem im Ciel-Home-Ordner zwischengespeicherten Checkout klonen, statt jede Datei zu schreiben. Verwendet den normalen Git-Checkout, wenn das nicht geht. Beim Ausschalten wird der Cache gelöscht.",
   "f9904f78d3003f58": "Schneller Worktree-Checkout",
@@ -9517,7 +9498,6 @@
   "20e3a8aab5f9426a": "Bis zum Zurücksetzen der Limits zurückstellen",
   "beef8e501e1ac466": "Optionen zum Zurückstellen",
   "81cf438219f0a618": "Zeilenumbruch",
-  "8dc3e3036cfebeaa": "Kontext im Eingabefeld",
   "95be9d8739887c7f": "Standardzustand von Diff-Dateien",
   "04fb467bba7698e2": "Leerzeichenänderungen im Diff",
   "71d047b3f6ea9497": "Pull-Request- und Änderungs-Panels proaktiv öffnen",
@@ -11275,6 +11255,7 @@
   "bc0b409d89ce086e": "beta workflow dauerhafte läufe automatisierung schritte zeitplan webhook ordner",
   "4b2669dcdb7d3776": "workflow verlauf aufbewahrung löschen alte übersprungene läufe webhook history retention skipped runs",
   "4a21cf825a2045b0": "beta tab autovervollständigung nächste nachricht vorhersagen claude codex ghost text",
+  "64fb7e3e525b166c": "beta komprimieren komprimierung kontext kontextfenster zusammenfassen pause compact codex claude pi",
   "fea2dc36585c4a20": "Simlock-Geräte-Hosts (Alpha)",
   "9d834d178130180e": "beta alpha simlock callstack simulator emulator ios android pool lease gateway",
   "bcb520297a9ae143": "beta schneller worktree checkout klonen apfs copy-on-write cache macos geschwindigkeit",

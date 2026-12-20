@@ -117,8 +117,8 @@ export function ComposerSpeechButton(props: {
   state: VoiceInputState;
   shortcutLabel?: string | null;
   disabled?: boolean;
-  /** Compact matches the `xs` buttons beside text-field editors. */
-  size?: "default" | "compact";
+  /** Compact matches the `xs` buttons beside text-field editors; bar sits over a thread bar's glow. */
+  size?: "default" | "compact" | "bar";
   onStart(): void;
 }) {
   const gt = useGT();
@@ -129,15 +129,15 @@ export function ComposerSpeechButton(props: {
     <ShortcutTooltip label={label} shortcut={props.shortcutLabel}>
       <Button
         type="button"
-        size={props.size === "compact" ? "icon-xs" : "icon-sm"}
-        variant="ghost"
+        size={props.size === "compact" ? "icon-xs" : props.size === "bar" ? "icon" : "icon-sm"}
+        variant={props.size === "bar" ? "glow" : "ghost"}
         aria-label={label}
         disabled={props.disabled}
         onPointerDown={keepFocus}
         onClick={() => {
           if (!props.disabled) props.onStart();
         }}
-        className="shrink-0"
+        className={cn("shrink-0", props.size === "bar" && "sm:size-9")}
       >
         <MicIcon />
       </Button>
