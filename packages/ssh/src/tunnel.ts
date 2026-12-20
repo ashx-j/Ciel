@@ -58,6 +58,7 @@ import {
   SshReadinessError,
 } from "./errors.ts";
 import { isUnknownHostKeyFailure, readUnknownHostKey, trustHostKey } from "./hostKey.ts";
+import { INSTALL_PROGRESS_MARKER } from "./installProgress.ts";
 
 const DEFAULT_REMOTE_PORT = CIEL_DEFAULT_PORT;
 const REMOTE_PORT_SCAN_WINDOW = 200;
@@ -560,8 +561,9 @@ if ! t3_runtime_ready; then
   fi
   T3_STAGING="$(mktemp -d "$HOME/.ciel/runtime/versions/.staging-XXXXXX")"
   trap 'rm -rf "$T3_STAGING" "$T3_LOCK"' EXIT
+  # $4 receives curl's response headers, which hold the archive's size.
   t3_fetch() {
-    if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 30 --max-time "$3" "$1" -o "$2"
+    if command -v curl >/dev/null 2>&1; then curl -fsSL --connect-timeout 30 --max-time "$3" -D "$4" "$1" -o "$2"
     elif command -v wget >/dev/null 2>&1; then wget -q --timeout=30 --tries=1 "$1" -O "$2"
     else printf 'Remote host needs curl or wget to download %s.\\n' "$T3_ARCHIVE" >&2; exit 1
     fi || {
@@ -569,8 +571,32 @@ if ! t3_runtime_ready; then
       exit 1
     }
   }
-  t3_fetch "$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/SHA256SUMS" "$T3_STAGING/SHA256SUMS" @@T3_ARCHIVE_CHECKSUMS_SECONDS@@
-  t3_fetch "$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/$T3_ARCHIVE" "$T3_STAGING/$T3_ARCHIVE" @@T3_ARCHIVE_DOWNLOAD_SECONDS@@
+  # The desktop reads these stderr lines (installProgress.ts) and strips them from its errors.
+  t3_report_progress() {
+    T3_RECEIVED=0
+    [ -f "$1" ] && T3_RECEIVED=$(($(wc -c < "$1")))
+    T3_TOTAL=0
+    while IFS=': ' read -r T3_HEADER T3_VALUE; do
+      case "$T3_HEADER" in [Cc]ontent-[Ll]ength) T3_VALUE="\${T3_VALUE%%[!0-9]*}"; T3_TOTAL="\${T3_VALUE:-0}" ;; esac
+    done < "$2"
+    # A desktop that disconnected must not stop the install, so a failed write is ignored.
+    (trap '' PIPE; printf '@@T3_INSTALL_PROGRESS_MARKER@@ %s %s\\n' "$T3_RECEIVED" "$T3_TOTAL" >&2) || :
+  }
+  # Progress is optional: a host without sleep or wc still installs.
+  T3_REPORT=0
+  command -v sleep >/dev/null 2>&1 && command -v wc >/dev/null 2>&1 && T3_REPORT=1
+  t3_fetch "$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/SHA256SUMS" "$T3_STAGING/SHA256SUMS" @@T3_ARCHIVE_CHECKSUMS_SECONDS@@ /dev/null
+  : > "$T3_STAGING/headers"
+  t3_fetch "$T3_RELEASE_BASE_URL/v$T3_ARCHIVE_VERSION/$T3_ARCHIVE" "$T3_STAGING/$T3_ARCHIVE" @@T3_ARCHIVE_DOWNLOAD_SECONDS@@ "$T3_STAGING/headers" &
+  T3_FETCH_PID=$!
+  while [ "$T3_REPORT" = 1 ] && kill -0 "$T3_FETCH_PID" 2>/dev/null; do
+    sleep 1
+    t3_report_progress "$T3_STAGING/$T3_ARCHIVE" "$T3_STAGING/headers"
+  done
+  wait "$T3_FETCH_PID" || exit 1
+  if [ "$T3_REPORT" = 1 ]; then
+    t3_report_progress "$T3_STAGING/$T3_ARCHIVE" "$T3_STAGING/headers"
+  fi
   T3_EXPECTED="$(grep " \\*\\{0,1\\}$T3_ARCHIVE$" "$T3_STAGING/SHA256SUMS" | cut -d' ' -f1)"
   if command -v sha256sum >/dev/null 2>&1; then
     T3_ACTUAL="$(sha256sum < "$T3_STAGING/$T3_ARCHIVE" | cut -d' ' -f1)"
@@ -587,7 +613,7 @@ if ! t3_runtime_ready; then
     fi
     exit 1
   fi
-  rm -f "$T3_STAGING/$T3_ARCHIVE" "$T3_STAGING/SHA256SUMS"
+  rm -f "$T3_STAGING/$T3_ARCHIVE" "$T3_STAGING/SHA256SUMS" "$T3_STAGING/headers"
   # Prove the binary runs here (libc, arch) before marking it ready, or every
   # later launch would exec a broken install instead of retrying.
   if ! "$T3_STAGING/ciel" --version >/dev/null 2>&1; then
@@ -1210,6 +1236,7 @@ export function buildRemoteT3RunnerScript(input?: RemoteT3RunnerOptions): string
       T3_ARCHIVE_LOCK_WAIT_SECONDS: String(REMOTE_ARCHIVE_LOCK_WAIT_SECONDS),
       T3_ARCHIVE_DOWNLOAD_SECONDS: String(REMOTE_ARCHIVE_DOWNLOAD_SECONDS),
       T3_ARCHIVE_CHECKSUMS_SECONDS: String(REMOTE_ARCHIVE_CHECKSUMS_SECONDS),
+      T3_INSTALL_PROGRESS_MARKER: INSTALL_PROGRESS_MARKER,
       T3_NODE_ENV_SCRIPT: buildRemoteNodeEnvScript(input),
     }),
   );

@@ -266,6 +266,17 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   },
   resolveSshHostKeyPrompt: (requestId, trusted) =>
     ipcRenderer.invoke(IpcChannels.RESOLVE_SSH_HOST_KEY_PROMPT_CHANNEL, { requestId, trusted }),
+  onSshInstallProgress: (listener) => {
+    const wrappedListener = (_event: Electron.IpcRendererEvent, progress: unknown) => {
+      if (typeof progress !== "object" || progress === null) return;
+      listener(progress as Parameters<typeof listener>[0]);
+    };
+
+    ipcRenderer.on(IpcChannels.SSH_INSTALL_PROGRESS_CHANNEL, wrappedListener);
+    return () => {
+      ipcRenderer.removeListener(IpcChannels.SSH_INSTALL_PROGRESS_CHANNEL, wrappedListener);
+    };
+  },
   getServerExposureState: () => ipcRenderer.invoke(IpcChannels.GET_SERVER_EXPOSURE_STATE_CHANNEL),
   setServerExposureMode: (mode) =>
     ipcRenderer.invoke(IpcChannels.SET_SERVER_EXPOSURE_MODE_CHANNEL, mode),

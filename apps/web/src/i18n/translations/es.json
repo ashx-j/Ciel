@@ -5646,6 +5646,7 @@
   "6627f5d804bac724": "Este equipo",
   "75aa16ade5095511": "Omitir por ahora",
   "4abb24d836ca2536": "Copiar",
+  "970481f30546cf81": "Descarga de Ciel",
   "445511757fcd365a": "Conectando…",
   "da9ea829d0a7e1f0": "Añadir",
   "768a43e55fa58bb2": "Añade tus otras máquinas",
@@ -5669,6 +5670,31 @@
   "0ac8e20f5e85f46c": "¿Sin SSH en esa máquina? Usa un enlace de emparejamiento",
   "ad7177c320faa811": "Usar SSH en su lugar",
   "5062a410edb4f60d": "Puedes añadir máquinas más tarde en Ajustes.",
+  "5ed30c41cae7f927": [
+    "Descargando Ciel. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " hasta ahora."
+  ],
+  "51dcd1ce158d38c6": [
+    "Descargando Ciel. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " de ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    "."
+  ],
+  "5688a4a148ceb890": "Iniciando Ciel.",
   "82e3634c640ed980": "Lista",
   "fc05a3512bf05489": "Comprobando…",
   "3192bf72bf0fd252": "Configurar un agente",
