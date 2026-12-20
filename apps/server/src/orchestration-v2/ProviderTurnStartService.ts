@@ -218,13 +218,13 @@ const nativeSessionLoadFailed = (error: unknown): boolean =>
   ACP_CONNECTION_LOST_TAGS.some((tag) => Predicate.isTagged(error, tag)) ||
   (Predicate.hasProperty(error, "cause") && nativeSessionLoadFailed(error.cause));
 
+const SWITCHED_TO_COMPACTION = "switched-to-compaction";
+
 /**
  * Whether a non-truncating provider's native session lost the conversation kept before `run`.
  * Rollback resets it: the newest accepted turn was rolled back (works without legacy-missing
  * native ids) or ran under another native id (rollback of runs the provider never accepted).
  */
-const SWITCHED_TO_COMPACTION = "switched-to-compaction";
-
 const nativeSessionMissesKeptTurns = (
   projection: Pick<
     OrchestrationV2ThreadProjection,

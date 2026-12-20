@@ -1580,7 +1580,7 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /** Beta: harnesses compact a thread's context beside the turn. Codex threads follow a change at their next turn. */
+  /** Beta: harnesses compact a thread's context beside the turn. Codex threads follow a change at the next turn that starts with no background work running. */
   backgroundCompactionEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
