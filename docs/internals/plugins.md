@@ -491,5 +491,7 @@ after the server is listening, each in its own fiber. Clients show plugin UI onl
 when the environment advertises `plugins`. Plugin MCP tools are registered only when a plugin adds
 them, and the `ciel_plugins_*` management tools follow the Settings switch (`agentTools` in
 `plugins.json`), which is off until the user turns it on, because every agent turn pays for the
-advertised tool list. MCP has no tool removal, so a session that listed a tool keeps it,
+advertised tool list. `ciel plugin agent-tools on|off` sets it on a server without a client. It
+goes through `POST /api/plugins/agent-tools` when the server runs, and writes `plugins.json`
+otherwise. MCP has no tool removal, so a session that listed a tool keeps it,
 and a withdrawn one refuses every call.

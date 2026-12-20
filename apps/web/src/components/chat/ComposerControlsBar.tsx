@@ -44,6 +44,7 @@ import {
 } from "../../projectEffortStore";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+import { resolveRuntimeModeOption } from "./runtimeModeConfig";
 
 // Model and effort share one trigger; it stays filled while its popup is open.
 const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
@@ -104,6 +105,11 @@ export function ComposerControlsBar(props: {
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
   /** Renders one control on its own, for a plugin that lays out the row itself. */
   piece?: "model" | "effort" | "access" | undefined;
+  /**
+   * The single control under a thread's composer bar: model, effort and an access icon in one
+   * trigger, whose picker also holds permissions. No separate permissions chip or overflow menu.
+   */
+  ledge?: boolean;
 }) {
   const {
     environmentId,
@@ -149,6 +155,7 @@ export function ComposerControlsBar(props: {
     modelPickerIconClassName,
     getModelDisabledReason,
     piece,
+    ledge = false,
   } = props;
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
@@ -159,7 +166,7 @@ export function ComposerControlsBar(props: {
     overflowShowsPermissions,
     pickerOwnsModeShortcut,
   } = resolveComposerControlsOwnership({
-    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
+    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip || ledge,
     collapsed: composerControlsCollapsed,
     measuredHiddenBlockCount,
   });
@@ -183,6 +190,23 @@ export function ComposerControlsBar(props: {
     onPromptEdit,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  const access =
+    compatibleRuntimeModeOptions.find((option) => option.mode === compatibleRuntimeMode) ??
+    resolveRuntimeModeOption(compatibleRuntimeMode, m);
+  const AccessIcon = access.icon;
+  const triggerSuffix = ledge ? (
+    <>
+      <span data-composer-ledge-detail className="contents">
+        {effort.suffix}
+      </span>
+      <AccessIcon aria-hidden="true" className="ms-px size-3.5 text-current" />
+    </>
+  ) : (
+    effort.suffix
+  );
+  const triggerDetail = ledge
+    ? [effort.detail, gt("Permissions: {mode}", { mode: access.label })].filter(Boolean).join(", ")
+    : effort.detail;
   const rememberedOptionsByModel = useComposerDraftStore(
     (store) => store.stickyOptionsByModelByProvider,
   );
@@ -292,13 +316,17 @@ export function ComposerControlsBar(props: {
       triggerClassName={cn(
         "group/model-trigger",
         MODEL_TRIGGER_STATES,
-        composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
+        ledge
+          ? "h-6.5 min-w-13 gap-1.5 rounded-lg px-1.75 font-normal text-current hover:text-current [&_svg]:mx-0"
+          : composerControlsCollapsed
+            ? "min-w-13 shrink text-xs!"
+            : "min-w-13",
       )}
       {...(modelOnly
         ? { tooltip: true }
         : {
-            triggerSuffix: effort.suffix,
-            triggerDetail: effort.detail,
+            triggerSuffix,
+            triggerDetail,
             triggerShortcuts: pickerOwnsModeShortcut
               ? "composer.effort composer.mode"
               : "composer.effort",

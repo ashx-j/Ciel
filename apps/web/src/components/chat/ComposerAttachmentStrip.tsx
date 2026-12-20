@@ -7,7 +7,7 @@ import type {
 } from "@t3tools/contracts";
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import { T, useGT, useMessages } from "gt-react";
-import { CircleAlertIcon, ImageIcon, PaperclipIcon, PlayIcon, XIcon } from "lucide-react";
+import { CircleAlertIcon, ImageIcon, PaperclipIcon, PlayIcon, PlusIcon, XIcon } from "lucide-react";
 import { type ComponentProps, type Ref, useLayoutEffect, useRef } from "react";
 
 import {
@@ -762,7 +762,14 @@ export function ComposerAttachInput({
   );
 }
 
-export function ComposerAttachButton({ onOpenPicker }: { readonly onOpenPicker: () => void }) {
+/** `plus` is the 36px button at the start of a thread's composer bar. */
+export function ComposerAttachButton({
+  onOpenPicker,
+  plus = false,
+}: {
+  readonly onOpenPicker: () => void;
+  readonly plus?: boolean;
+}) {
   const gt = useGT();
   return (
     <Tooltip>
@@ -770,16 +777,21 @@ export function ComposerAttachButton({ onOpenPicker }: { readonly onOpenPicker: 
         render={
           <Button
             type="button"
-            variant="ghost"
-            size="icon-sm"
+            variant={plus ? "ghost-muted" : "ghost"}
+            size={plus ? "icon" : "icon-sm"}
+            className={plus ? "sm:size-9" : undefined}
             onPointerDown={(event) => event.preventDefault()}
             onClick={onOpenPicker}
             aria-label={gt("Attach files")}
           />
         }
       >
-        {/* The clip's weight sits in its upper loop; 1px down reads as centered on the row. */}
-        <PaperclipIcon className="translate-y-px" />
+        {plus ? (
+          <PlusIcon />
+        ) : (
+          // The clip's weight sits in its upper loop; 1px down reads as centered on the row.
+          <PaperclipIcon className="translate-y-px" />
+        )}
       </TooltipTrigger>
       <TooltipPopup>
         <T>Attach files</T>

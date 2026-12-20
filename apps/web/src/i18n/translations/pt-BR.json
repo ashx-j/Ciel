@@ -25,6 +25,7 @@
   "eebc538e25b09fe2": "A política de {organization} não permite importar cookies do navegador.",
   "7642a133db05f164": "A política de {organization} não permite abrir os servidores locais desta máquina em outros dispositivos.",
   "e0856d6a402ad821": "A política de {organization} não permite comandos de layout de worktree de projetos.",
+  "767baa46791fbdd6": "Prepara o contexto enquanto o agente trabalha com {providers}. Nos testes com o Codex, as pausas caíram de 7–8 segundos para cerca de 20 ms. O Codex requer compactação remota v2 e aplica as alterações no próximo turno.",
   "39f6771b49f9b3b6": "Usar padrão",
   "45bb0e90e1c42046": "Quando você voltar",
   "d8fa0a55446bbb0d": "Antes de o cache expirar (beta)",
@@ -3171,6 +3172,7 @@
   "da13069e7a3a8ffd": "Expandir o editor de mensagens",
   "d3356b4524173b25": "Ative um provedor nas Configurações",
   "3d3f30f1a1c4fc52": "Pergunte qualquer coisa...",
+  "f6f962de62b3e462": "Pergunte qualquer coisa",
   "305d6d72f1220d98": "Procurando o pull request...",
   "cf855794f7b8ddb5": "Pesquisando skills do workspace...",
   "e159e35b83a86404": "Pesquisando arquivos do workspace...",
@@ -3672,31 +3674,9 @@
   "9f53a68da14181e5": "Não foi possível carregar o trabalho. Clique para tentar novamente.",
   "2e5c8e3a72fe169b": "Carregando o histórico de trabalho",
   "70267e0b78c1df51": "Envie uma mensagem para iniciar a conversa.",
-  "fcb06624d70ce0f1": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    },
-    {
-      "t": "ArrowRightIcon",
-      "i": 3
-    },
-    {
-      "i": 4,
-      "k": "_gt_value_4",
-      "v": "v"
-    },
-    " tokens"
-  ],
-  "2f41c67ef702413b": [
-    "Contexto compactado de ",
+  "34cd7ecdba15034c": "Contexto compactado",
+  "0ef507551b6c4248": [
+    "(",
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -3711,7 +3691,7 @@
       "k": "_gt_value_3",
       "v": "v"
     },
-    " tokens"
+    " tokens)"
   ],
   "5e304d3afa0b58f1": "Interrompido por um redirecionamento",
   "60a0764e22592973": "Novo modelo",
@@ -3962,6 +3942,9 @@
   ],
   "58ac05b9fbce58ce": "Parando...",
   "4bf9327818b58241": "Parar",
+  "ca044defb833e55e": "Waiting for",
+  "33e82fd4a68c73ef": "Running",
+  "bc40b89717bf7cb1": "Stop all",
   "8fe132a05b04a8dc": [
     "Esta thread rodou por último em ",
     {
@@ -7012,9 +6995,6 @@
   "cda243654f5bf0a7": "Redefinir as animações do painel para o padrão",
   "c5e730293c781df4": "Redefinir a identificação do ambiente para o padrão",
   "11385321578620f5": "Identificação do ambiente",
-  "c9f0ae0132e5debb": "Mantém os controles de branch e worktree abaixo do editor de mensagens depois que a thread começa.",
-  "997a837b4d1a3c62": "Redefinir o contexto do editor de mensagens para o padrão",
-  "170455e28b72bdb0": "Manter o contexto do editor de mensagens visível nas threads ativas",
   "8e944f7583a727fd": "Desarquivar",
   "9e4e731164d1d283": "Desarquivar {title}",
   "8e4a82fb94d107bb": "Falha ao desarquivar a thread",
@@ -8293,6 +8273,7 @@
   "d52b3d6bf9f2a013": "Misto",
   "13e86eb5d8287a71": "Mostra uma próxima mensagem prevista no editor vazio após um turno do Claude ou do Codex. Tab a usa. Cada uma é uma requisição extra em cache no seu plano. Requer Codex 0.165+. As threads do Claude são atualizadas ao reiniciar.",
   "d4b2a2ec812aafb0": "Sugerir próximo prompt",
+  "4fd62ecdaafad38f": "Compactação em segundo plano",
   "298c7150a7621c80": "Hosts de dispositivos Simlock",
   "2e4d7c3e1c44ca09": "No Mac, clona novos worktrees a partir de um checkout em cache na pasta Ciel home em vez de gravar cada arquivo. Usa o checkout normal do Git quando não consegue. Desativar exclui o cache.",
   "f9904f78d3003f58": "Checkout rápido de worktree",
@@ -9533,7 +9514,6 @@
   "20e3a8aab5f9426a": "Adiar até os limites serem redefinidos",
   "beef8e501e1ac466": "Opções de adiamento",
   "81cf438219f0a618": "Quebra de linha",
-  "8dc3e3036cfebeaa": "Contexto do editor de mensagens",
   "95be9d8739887c7f": "Estado padrão dos arquivos no diff",
   "04fb467bba7698e2": "Alterações de espaço em branco no diff",
   "71d047b3f6ea9497": "Abrir os painéis de pull requests e alterações proativamente",
@@ -11290,6 +11270,7 @@
   "bc0b409d89ce086e": "beta workflow execuções duráveis automação etapas agendamento webhook pasta",
   "4b2669dcdb7d3776": "workflow histórico retenção excluir antigas execuções ignoradas webhook history retention skipped runs",
   "4a21cf825a2045b0": "beta tab autocompletar prever próxima mensagem claude codex texto fantasma",
+  "64fb7e3e525b166c": "beta compactar compactação contexto janela de contexto resumir pausa codex claude pi",
   "fea2dc36585c4a20": "Hosts de dispositivos Simlock (alfa)",
   "9d834d178130180e": "beta alpha simlock callstack simulador emulador ios android pool lease gateway",
   "bcb520297a9ae143": "beta rápido worktree checkout clonar apfs copy-on-write cache macos velocidade",

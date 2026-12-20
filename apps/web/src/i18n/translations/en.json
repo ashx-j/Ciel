@@ -25,6 +25,7 @@
   "eebc538e25b09fe2": "{organization}'s policy does not allow importing browser cookies.",
   "7642a133db05f164": "{organization}'s policy does not allow opening this machine's local servers on other devices.",
   "e0856d6a402ad821": "{organization}'s policy does not allow project worktree layout commands.",
+  "767baa46791fbdd6": "Prepare context while the agent works with {providers}. In Codex tests, pauses fell from 7–8 seconds to about 20 ms. Codex requires remote compaction v2 and applies changes on the next turn.",
   "39f6771b49f9b3b6": "Use default",
   "45bb0e90e1c42046": "When you return",
   "d8fa0a55446bbb0d": "Before the cache expires (beta)",
@@ -3171,6 +3172,7 @@
   "da13069e7a3a8ffd": "Expand composer",
   "d3356b4524173b25": "Enable a provider in Settings",
   "3d3f30f1a1c4fc52": "Ask anything...",
+  "f6f962de62b3e462": "Ask anything",
   "305d6d72f1220d98": "Finding pull request...",
   "cf855794f7b8ddb5": "Searching workspace skills...",
   "e159e35b83a86404": "Searching workspace files...",
@@ -3673,31 +3675,9 @@
   "9f53a68da14181e5": "Couldn't load work. Click to retry.",
   "2e5c8e3a72fe169b": "Loading work history",
   "70267e0b78c1df51": "Send a message to start the conversation.",
-  "fcb06624d70ce0f1": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    },
-    {
-      "t": "ArrowRightIcon",
-      "i": 3
-    },
-    {
-      "i": 4,
-      "k": "_gt_value_4",
-      "v": "v"
-    },
-    " tokens"
-  ],
-  "2f41c67ef702413b": [
-    "Context compacted ",
+  "34cd7ecdba15034c": "Context compacted",
+  "0ef507551b6c4248": [
+    "(",
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -3712,7 +3692,7 @@
       "k": "_gt_value_3",
       "v": "v"
     },
-    " tokens"
+    " tokens)"
   ],
   "5e304d3afa0b58f1": "Cut off by a steer",
   "60a0764e22592973": "New model",
@@ -3963,6 +3943,9 @@
   ],
   "58ac05b9fbce58ce": "Stopping...",
   "4bf9327818b58241": "Stop",
+  "ca044defb833e55e": "Waiting for",
+  "33e82fd4a68c73ef": "Running",
+  "bc40b89717bf7cb1": "Stop all",
   "8fe132a05b04a8dc": [
     "This thread last ran on ",
     {
@@ -7021,9 +7004,6 @@
   "cda243654f5bf0a7": "Reset panel animations to default",
   "c5e730293c781df4": "Reset environment identification to default",
   "11385321578620f5": "Environment identification",
-  "c9f0ae0132e5debb": "Keep branch and worktree controls below the composer after a thread starts.",
-  "997a837b4d1a3c62": "Reset composer context to default",
-  "170455e28b72bdb0": "Keep composer context visible in active threads",
   "8e944f7583a727fd": "Unarchive",
   "9e4e731164d1d283": "Unarchive {title}",
   "8e4a82fb94d107bb": "Failed to unarchive thread",
@@ -8304,6 +8284,7 @@
   "d52b3d6bf9f2a013": "Mixed",
   "13e86eb5d8287a71": "Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.",
   "d4b2a2ec812aafb0": "Suggest next prompt",
+  "4fd62ecdaafad38f": "Background compaction",
   "298c7150a7621c80": "Simlock device hosts",
   "2e4d7c3e1c44ca09": "On a Mac, clone new worktrees from a checkout cached in the Ciel home folder instead of writing every file. Uses Git’s normal checkout when it can’t. Turning it off deletes the cache.",
   "f9904f78d3003f58": "Fast worktree checkout",
@@ -9544,7 +9525,6 @@
   "20e3a8aab5f9426a": "Snooze until limits reset",
   "beef8e501e1ac466": "Snooze options",
   "81cf438219f0a618": "Word wrap",
-  "8dc3e3036cfebeaa": "Composer context",
   "95be9d8739887c7f": "Default diff file state",
   "04fb467bba7698e2": "Diff whitespace changes",
   "71d047b3f6ea9497": "Open pull requests and changes panels proactively",
@@ -11301,6 +11281,7 @@
   "bc0b409d89ce086e": "beta workflow durable runs automation steps schedule webhook folder",
   "4b2669dcdb7d3776": "workflow history retention delete old skipped runs webhook",
   "4a21cf825a2045b0": "beta tab autocomplete predict next message claude codex ghost text",
+  "64fb7e3e525b166c": "beta compact compaction context window summarize pause codex claude pi",
   "fea2dc36585c4a20": "Simlock device hosts (alpha)",
   "9d834d178130180e": "beta alpha simlock callstack simulator emulator ios android pool lease gateway",
   "bcb520297a9ae143": "beta fast worktree checkout clone apfs copy-on-write cache macos speed",
