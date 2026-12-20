@@ -548,6 +548,7 @@ const resolvePrimaryStartConfig = Effect.fn("desktop.backendConfiguration.resolv
       port: backendExposure.port,
       t3Home: environment.baseDir,
       host: backendExposure.bindHost,
+      ...(backendExposure.bindHost === "0.0.0.0" ? { advertiseOnLan: true } : {}),
       desktopBootstrapToken: input.bootstrapToken,
       desktopBootstrapSecret: input.bootstrapSecret,
       shellEnvironmentPrepared: input.shellEnvironmentPrepared,

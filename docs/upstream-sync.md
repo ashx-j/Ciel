@@ -81,6 +81,7 @@ These upstream commits are in Ciel on top of `v0.1.12`. Nobody could test Antigr
 - In `apps/web/src/components/Sidebar.logic.ts`, dropping a thread on another group's expanded heading from below joins the group too. This makes the heading a drop target in both directions.
 - The thread shell carries `latestRunWorkStartedAt`, so the sidebar timer keeps counting through background waits. Ash wants 1 timer per piece of work. See `ProjectionStore.ts` and `resolveWaitingStartedAt` in `apps/web/src/components/Sidebar.logic.ts`.
 - On Windows the desktop app stops its server through a pipe (`awaitDesktopStop` in `apps/server/src/launcherWatch.ts`), so the server shuts down cleanly and removes `server-runtime.json`. Upstream kills it with `taskkill /T /F`.
+- Ciel advertises the server over mDNS when local network access is on. Only Add environment in the desktop app looks for servers. [Remote access](user/remote-access.md#find-a-ciel-server-on-the-local-network) describes pairing.
 - The SSH launcher waits for a host's server at `/.well-known/t3/environment`, because `/` answers 503.
 - A preview desktop build follows prereleases, so a test build updates to the next one.
 - The `schedule_task` description says this server returns no `webhookUrl`, and thread links always use the thread URL scheme, because Ciel has no T3 Connect or hosted web app.

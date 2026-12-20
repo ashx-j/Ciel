@@ -15,12 +15,6 @@ The server, agent tools, Labs setting, sidebar headings and group menus came fro
 
 macOS uses the id as the name of the background service and of the settings domain. After the first install, a change means migrating both on every Mac that has Ciel. Ciel has no domain yet. Pick one Ash controls before the first macOS install.
 
-## Find Ciel servers on the local network for machines without SSH
-
-Adding a machine over SSH needs an SSH server on that machine. Most Windows PCs have none, so there the user installs the server by hand and pastes a pairing link into Add environment.
-
-Ash wants a button in Add environment that lists the Ciel servers on the same network, so that case needs no pasted link. A server would announce itself over mDNS while Local network access is on, and the app would confirm each answer through the public descriptor at `/.well-known/t3/environment`. Finding a server grants nothing, so the user still proves ownership once per machine. How they prove it is not decided yet. It covers app to server connections only, not links between servers, and it is not part of onboarding.
-
 ## Install the server with one short command
 
 The machines page of the welcome flow shows a command that installs the server on a Linux machine the app cannot reach over SSH. `linuxServerInstallCommand` in `apps/web/src/onboarding/serverInstallCommand.ts` builds it. Ciel has no install script, so the command is the steps of `docs/releasing.md` joined with `&&`, followed by `ciel up --lan` and a loop that retries `ciel pair` for about a minute while the service starts. It is long, it covers 64-bit Linux only, and nobody has run it from start to end.

@@ -90,6 +90,19 @@ opens and approve. The new limit applies the next time you add a machine. If you
 cancel or downgrade T3 Chat, machines you already linked stay linked, but you
 cannot add more until you are under the limit again.
 
+## Find a Ciel server on the local network
+
+Use this on a trusted network. Ciel uses plain HTTP for direct LAN pairing.
+A server with network access enabled announces its port over mDNS on private
+IPv4 networks. Other devices can see the server without a pairing code.
+
+1. On the other machine, enable **Network access** in **Settings → Sharing & access**, or use `ciel up --lan` for the background service. For a foreground server, use `ciel serve --lan`.
+2. In the desktop app, open **Settings → Environments → Add environment** and choose **Find servers on the local network**. Select the server to fill in the host.
+3. On the server, run `ciel pair`. Check that the address in the pairing URL matches the selected host. Enter just the token in **Pairing code** and choose **Add environment**.
+
+The app saves the connection. If the network blocks multicast, paste the full
+pairing URL into the host field instead.
+
 ## Pair over a LAN or private network
 
 Use direct pairing when the other device can reach the host's network address.
