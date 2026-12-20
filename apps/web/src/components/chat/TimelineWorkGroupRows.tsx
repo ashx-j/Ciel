@@ -22,7 +22,6 @@ import { Minimize2Icon } from "lucide-react";
 import { Button } from "../ui/button";
 import { getVirtualizedScrollFadeClassName } from "../ui/scroll-area";
 import {
-  LIVE_ACTIVITY_ROW_ID,
   liveWorkEntryLabel,
   resolveWorkGroupScrollIndex,
   shouldFollowWorkGroupAppend,
@@ -450,17 +449,11 @@ function liveThoughtPreview(row: LiveActivityTimelineRowData): string {
     : "";
 }
 
-function LiveStatus({ row, frozen }: { row: LiveActivityTimelineRowData; frozen: boolean }) {
-  return row.kind === "thinking" ? (
-    <ThinkingStatus row={row} />
-  ) : (
-    <WorkLiveStatus row={row} frozen={frozen} />
-  );
+function LiveStatus({ row }: { row: LiveActivityTimelineRowData }) {
+  return row.kind === "thinking" ? <ThinkingStatus row={row} /> : <WorkLiveStatus row={row} />;
 }
 
-const renderLiveStatus = (row: LiveActivityTimelineRowData, current: boolean) => (
-  <LiveStatus row={row} frozen={!current} />
-);
+const renderLiveStatus = (row: LiveActivityTimelineRowData) => <LiveStatus row={row} />;
 
 /**
  * The live row of a turn. Both row kinds render one tree, so the thought line and the slab stay
@@ -714,7 +707,7 @@ function LiveActivityContent({
   );
 }
 
-function WorkLiveStatus({ row, frozen }: { row: WorkLiveRow; frozen: boolean }) {
+function WorkLiveStatus({ row }: { row: WorkLiveRow }) {
   const ctx = use(TimelineRowCtx);
   const gt = useGT();
   const m = useMessages();
@@ -762,14 +755,7 @@ function WorkLiveStatus({ row, frozen }: { row: WorkLiveRow; frozen: boolean }) 
         failed={failed}
         active={row.active}
       />
-      {row.active && !failed && !reasoning ? (
-        <LiveToolExtras
-          key={row.entry.id}
-          entry={row.entry}
-          showsOutput={row.id === LIVE_ACTIVITY_ROW_ID}
-          frozen={frozen}
-        />
-      ) : null}
+      {row.active && !failed && !reasoning ? <LiveToolExtras entry={row.entry} /> : null}
     </div>
   );
 }

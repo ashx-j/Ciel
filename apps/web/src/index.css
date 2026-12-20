@@ -625,29 +625,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   opacity: 1;
 }
 
-@keyframes live-tool-extras-in {
-  from {
-    opacity: 0;
-  }
-}
-
-@keyframes live-tool-output-in {
-  from {
-    opacity: 0;
-    transform: translateY(0.375rem);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .live-tool-extras {
-    animation: live-tool-extras-in 200ms ease-out both;
-  }
-
-  .live-tool-output {
-    animation: live-tool-output-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  }
-}
-
 /* typedReveal.ts paints the text it has not typed yet with this highlight. */
 ::highlight(typed-reveal-untyped) {
   color: transparent;
