@@ -32,6 +32,12 @@ const state = vi.hoisted(() => ({
   providers: null as unknown,
   config: null as unknown,
   candidates: null as unknown,
+  // Machines besides the primary, each with its own scan result.
+  otherMachines: [] as Array<{
+    environmentId: string;
+    phase: string;
+    candidates: unknown[];
+  }>,
   createProject: vi.fn(),
   importThreads: vi.fn(),
   refreshProviders: vi.fn(),
@@ -65,14 +71,14 @@ vi.mock(import("../../onboarding/firstRun"), async (original) => ({
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
   useEnvironments: (() => ({
-    environments: [
-      {
-        environmentId: "primary",
-        label: "primary",
+    environments: [{ environmentId: "primary", phase: "connected" }, ...state.otherMachines].map(
+      ({ environmentId, phase }) => ({
+        environmentId,
+        label: environmentId,
         serverConfig: null,
-        connection: { phase: "connected", error: null, traceId: null },
-      },
-    ],
+        connection: { phase, error: null, traceId: null },
+      }),
+    ),
   })) as never,
   usePrimaryEnvironmentId: (() => "primary") as never,
 }));
@@ -115,9 +121,12 @@ vi.mock(import("../../onboarding/useProjectScans"), async (original) => {
       );
       return ids.map((environmentId) => {
         state.scan({ environmentId });
+        const machine = state.otherMachines.find((other) => other.environmentId === environmentId);
         return {
           environmentId,
-          data: (state.scanPending ? null : { candidates, truncated: false }) as never,
+          data: (state.scanPending
+            ? null
+            : { candidates: machine?.candidates ?? candidates, truncated: false }) as never,
           isPending: state.scanPending,
           error: state.scanError,
           refresh: state.refreshScan,
@@ -323,6 +332,7 @@ function setup() {
       ),
     );
   }
+  state.otherMachines = [];
   state.projects = Atom.make<ReadonlyArray<Project>>([]).pipe(Atom.keepAlive);
   state.providers = Atom.make<ReadonlyArray<ServerProvider>>([readyClaude]).pipe(Atom.keepAlive);
   state.config = Atom.make(null).pipe(Atom.keepAlive);
@@ -400,6 +410,61 @@ it("adds T3 Code's projects with their folders and imports no history for them",
     input: { workspaceRoot: "/projects/kept", trackedFolders },
   });
   expect(state.importThreads).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
+});
+
+it("imports every connected machine's projects, each on its own machine, counting a repository once", async () => {
+  using _now = setup();
+  const ciel = { remoteKey: "github.com/acme/ciel", repository: "acme/ciel" };
+  const t3Code = {
+    sources: [],
+    threadCount: 0,
+    lastActiveAt: null,
+    t3Code: { archived: false, trackedFolders: [] },
+  };
+  appAtomRegistry.set(candidatesAtom(), [candidate("C:/Users/me/Ciel", { git: ciel })]);
+  state.otherMachines = [
+    {
+      environmentId: "server",
+      phase: "connected",
+      candidates: [
+        candidate("/home/me/Ciel", { ...t3Code, git: ciel }),
+        candidate("/home/me/project-2", { ...t3Code, git: ciel }),
+        candidate("/home/me/notes", { ...t3Code, git: null }),
+      ],
+    },
+    { environmentId: "viewer", phase: "connected", candidates: [candidate("/viewer/app")] },
+    { environmentId: "laptop", phase: "offline", candidates: [candidate("/laptop/app")] },
+  ];
+  for (const [id, scopes] of [
+    ["server", [AuthOrchestrationOperateScope]],
+    ["viewer", []],
+  ] as const) {
+    state.sessions.set(
+      id,
+      Atom.make<SessionResult>(AsyncResult.success(session(scopes))).pipe(Atom.keepAlive),
+    );
+  }
+  await using _screen = await mountWelcomeOnProjects();
+  expect(state.scan.mock.calls.map(([{ environmentId }]) => environmentId)).not.toContain(
+    "laptop",
+  );
+  expect(pageText()).toContain("This connection cannot import projects from viewer.");
+
+  await click("Import 2 projects and start");
+  expect(
+    state.createProject.mock.calls.map(([{ environmentId, input }]: [CreateProjectInput]) => [
+      environmentId,
+      input.workspaceRoot,
+    ]),
+  ).toEqual([
+    ["primary", "C:/Users/me/Ciel"],
+    ["server", "/home/me/Ciel"],
+    ["server", "/home/me/project-2"],
+    ["server", "/home/me/notes"],
+  ]);
+  expect(state.importThreads).toHaveBeenCalledOnce();
+  expect(state.importThreads.mock.calls[0]?.[0]).toMatchObject({ environmentId: "primary" });
   await vi.waitFor(() => expect(state.onDone).toHaveBeenCalledOnce());
 });
 

@@ -143,7 +143,7 @@ export function WelcomePage({
           : machineShape;
   // `ciel` on PATH belongs to the primary computer, so only it offers it.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
-  // Every connected machine offers its projects. This one comes first, so Start lands in its own.
+  // Every connected machine offers its projects, this one first.
   const scans = useProjectScans([
     environmentId,
     ...environments.flatMap((environment) =>
@@ -1554,7 +1554,11 @@ function useProjectImport({
       );
     }
   }
-  const selection = [...picks.values()];
+  // This machine's projects go first, so Start lands in one of them.
+  const isHere = (pick: ImportPick) => pick.environmentId === scans[0]?.environmentId;
+  const selection = [...picks.values()].toSorted(
+    (left, right) => Number(isHere(right)) - Number(isHere(left)),
+  );
   const setSourceChecked = (source: OnboardingImportSource, checked: boolean) =>
     setUncheckedSources((current) => {
       const next = new Set(current);
