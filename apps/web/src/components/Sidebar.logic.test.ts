@@ -1334,6 +1334,31 @@ describe("Working shelf (beta)", () => {
         expect(listed.map(({ key }) => key)).toEqual(target.activeOrder);
       });
 
+      // regression: with the Working shelf on, the leader of a group left it with no key write,
+      // and the group moved to the place of its next member, below H.
+      it("keeps a group in place when its leader leaves for the time-ordered rows", () => {
+        const target = resolveSidebarDropTarget(grouped, "g1", "b")!;
+        expect(target).toMatchObject({ group: null, heir: "g2" });
+        const drop = (reorderableKeys: ReadonlySet<string>) =>
+          planSidebarThreadDrop({
+            activeKey: "g1",
+            activeSection: "active",
+            target,
+            pinnedOrder: [],
+            activeOrder: ["g1", "g2", "h1", "a", "b", "c"],
+            pinnedKeysById: new Map(),
+            activeKeysById: keysById,
+            reorderableKeys,
+            activeTimeOrdered: true,
+          });
+        expect(drop(writable)).toMatchObject({
+          kind: "move-active",
+          assignments: [{ id: "g2", orderKey: "d" }],
+          unpin: false,
+        });
+        expect(drop(new Set(["g1"]))).toEqual({ kind: "none" });
+      });
+
       it("drops at the visible edges of a collapsed group that shows only the open thread", () => {
         const collapsed = (open: string): readonly SidebarListItem[] => [
           marker("pinned-divider"),

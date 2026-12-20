@@ -713,7 +713,7 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
       : active;
   const snoozed: EnvironmentThreadShell[] = [];
   const settled: EnvironmentThreadShell[] = [];
-  const { draggableThreadKeys, activeReorderableThreadKeys } = resolveSidebarReorderableThreadKeys({
+  const { draggableThreadKeys } = resolveSidebarReorderableThreadKeys({
     threads: visible,
     serverConfigs,
     connectedEnvironmentIds: input.connectedEnvironmentIds,
@@ -791,7 +791,6 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
           }),
     ),
     draggableThreadKeys,
-    activeReorderableThreadKeys,
     activeThreads: adjacentGroupMembers(
       optimisticDrop?.section !== "active" || optimisticDrop.order === null
         ? sortedActive
@@ -2416,16 +2415,16 @@ export default function Sidebar({
       return null;
     if (plan.kind === "none") {
       // No plan also means the order could not be written. Only a drop that keeps the order and
-      // leaves the group's first place alone can change the group with no key write.
+      // leaves the group's first place alone can change the group with no key write. Time-ordered
+      // Active rows hold no order to keep.
       const order = target.section === "pinned" ? target.pinnedOrder : target.activeOrder;
       const current = target.section === "pinned" ? pinnedKeys : activeKeys;
       if (
         group === undefined ||
         target.section !== source ||
+        target.heir !== undefined ||
         (!(workingShelfEnabled && target.section === "active" && target.group === null) &&
-          (target.heir !== undefined ||
-            order.length !== current.length ||
-            order.some((key, index) => key !== current[index])))
+          (order.length !== current.length || order.some((key, index) => key !== current[index])))
       )
         return null;
     }

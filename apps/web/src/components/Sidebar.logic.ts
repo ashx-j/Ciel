@@ -706,15 +706,27 @@ export function planSidebarThreadDrop(input: {
   switch (target.section) {
     case "active": {
       if (input.activeTimeOrdered) {
-        return activeSection === "active"
+        if (activeSection !== "active")
+          return {
+            kind: "move-active",
+            order: null,
+            assignments: [],
+            unpin: activePinned,
+            unsettle: activeSettled,
+            unsnooze: activeSection === "snoozed",
+          };
+        // Groups keep their saved order, so a leaving leader's key goes to the next member.
+        const own = activeKeysById.get(activeKey);
+        const writable = activeReorderableKeys ?? reorderableKeys;
+        return target.heir === undefined || own == null || writable?.has(target.heir) === false
           ? { kind: "none" }
           : {
               kind: "move-active",
-              order: null,
-              assignments: [],
-              unpin: activePinned,
-              unsettle: activeSettled,
-              unsnooze: activeSection === "snoozed",
+              order: target.activeOrder,
+              assignments: [{ id: target.heir, orderKey: own }],
+              unpin: false,
+              unsettle: false,
+              unsnooze: false,
             };
       }
       const order = target.activeOrder;
