@@ -1,13 +1,22 @@
-import type { OrchestrationV2PendingBackgroundTask } from "@t3tools/contracts";
+import type {
+  OrchestrationV2PendingBackgroundTask,
+  ThreadPullRequestLink,
+} from "@t3tools/contracts";
 import { presentPendingBackgroundWork } from "@t3tools/client-runtime/state/thread-execution";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
+import {
+  CLAUDE_SCHEDULED_WAKEUP_TASK_ID,
+  isPullRequestWatchTask,
+  pullRequestWatchTaskId,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import { T, useMessages } from "gt-react";
 import {
-  ActivityIcon,
+  AlarmClockIcon,
   BotIcon,
-  CircleDashedIcon,
+  EyeIcon,
+  HourglassIcon,
   SquareIcon,
   TerminalIcon,
   type LucideIcon,
@@ -19,6 +28,7 @@ import { observeResize } from "~/lib/observeResize";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BackgroundWorkDetails } from "./BackgroundWorkDetails";
@@ -27,14 +37,37 @@ import { ActivityShimmerOverlay } from "./TimelineRowParts";
 
 export type BackgroundWork = Parameters<typeof backgroundWorkNowItem>[0];
 
-type WorkKind = OrchestrationV2PendingBackgroundTask["kind"];
+type PullRequestLinks = ReadonlyArray<
+  Pick<ThreadPullRequestLink, "host" | "repository" | "number" | "snapshot">
+>;
 
-const KIND_ICONS: Record<WorkKind, LucideIcon> = {
+const MARK_ICONS = {
   subagent: BotIcon,
   command: TerminalIcon,
-  monitor: ActivityIcon,
-  background_task: CircleDashedIcon,
-};
+  monitor: EyeIcon,
+  background_task: HourglassIcon,
+  wakeup: AlarmClockIcon,
+  pullRequest: PullRequestGlyph.pullRequest,
+  draftPullRequest: PullRequestGlyph.draft,
+  mergedPullRequest: PullRequestGlyph.merged,
+} satisfies Record<OrchestrationV2PendingBackgroundTask["kind"], LucideIcon> &
+  Record<string, LucideIcon>;
+
+type Mark = keyof typeof MARK_ICONS;
+
+// A pull request watch is a monitor task; its icon follows the watched PR's state instead.
+function markOf(
+  task: Pick<OrchestrationV2PendingBackgroundTask, "taskId" | "kind">,
+  pullRequests: PullRequestLinks,
+): Mark {
+  if (task.taskId === CLAUDE_SCHEDULED_WAKEUP_TASK_ID) return "wakeup";
+  if (!isPullRequestWatchTask(task)) return task.kind;
+  const snapshot = pullRequests.find(
+    (link) => pullRequestWatchTaskId(link) === task.taskId,
+  )?.snapshot;
+  if (snapshot?.state === "merged") return "mergedPullRequest";
+  return snapshot?.isDraft ? "draftPullRequest" : "pullRequest";
+}
 
 // Distance from the bar's left edge to the tab, which the popover's left edge matches.
 const TAB_INSET = 26;
@@ -61,20 +94,35 @@ const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)"
  * Pending background work as a tab hanging from the thread's one-row composer bar. Mount it in
  * the row under the bar; it keeps the last work on screen while it animates out.
  */
-export function BackgroundWorkTab({ work }: { readonly work: BackgroundWork | null }) {
+export function BackgroundWorkTab({
+  work,
+  pullRequests = [],
+}: {
+  readonly work: BackgroundWork | null;
+  readonly pullRequests?: PullRequestLinks | undefined;
+}) {
   const [last, setLast] = useState(work);
   if (work !== null && work !== last) setLast(work);
   const shown = work ?? last;
   if (shown === null || shown.tasks.length === 0) return null;
-  return <Tab work={shown} leaving={work === null} onLeft={() => setLast(null)} />;
+  return (
+    <Tab
+      work={shown}
+      pullRequests={pullRequests}
+      leaving={work === null}
+      onLeft={() => setLast(null)}
+    />
+  );
 }
 
 function Tab({
   work,
+  pullRequests,
   leaving,
   onLeft,
 }: {
   readonly work: BackgroundWork;
+  readonly pullRequests: PullRequestLinks;
   readonly leaving: boolean;
   readonly onLeft: () => void;
 }) {
@@ -200,7 +248,13 @@ function Tab({
       (candidate) => (candidate.nativeItemRef?.nativeId || candidate.id) === itemKey,
     );
     const startedAtMs = turnItem?.startedAt ? DateTime.toEpochMillis(turnItem.startedAt) : null;
-    const base = { item, startedAtMs, monoTitle: false, detail: null as string | null };
+    const base = {
+      item,
+      mark: markOf(item, pullRequests),
+      startedAtMs,
+      monoTitle: false,
+      detail: null as string | null,
+    };
     if (item.kind === "subagent") {
       const progress = turnItem?.type === "subagent" ? turnItem.progress : undefined;
       return {
@@ -221,11 +275,11 @@ function Tab({
     return { ...base, title: description, detail: command };
   });
 
-  const kinds: Array<{ kind: WorkKind; count: number }> = [];
-  for (const item of presentation.items) {
-    const group = kinds.find((entry) => entry.kind === item.kind);
+  const marks: Array<{ mark: Mark; count: number }> = [];
+  for (const { mark } of rows) {
+    const group = marks.find((entry) => entry.mark === mark);
     if (group) group.count += 1;
-    else kinds.push({ kind: item.kind, count: 1 });
+    else marks.push({ mark, count: 1 });
   }
 
   const label = presentation.waiting ? (
@@ -296,10 +350,10 @@ function Tab({
                 </span>
               )}
               <span className="inline-flex items-center gap-1.75">
-                {kinds.map(({ kind, count }, index) => (
-                  <KindMark
-                    key={kind}
-                    kind={kind}
+                {marks.map(({ mark, count }, index) => (
+                  <TaskMark
+                    key={mark}
+                    mark={mark}
                     count={count}
                     delayMs={230 + index * 70}
                     appearedAt={appearedAt}
@@ -323,7 +377,7 @@ function Tab({
         >
           <div className="p-1">
             {rows.map((row) => {
-              const Icon = KIND_ICONS[row.item.kind];
+              const Icon = MARK_ICONS[row.mark];
               const childThreadId = row.item.childThreadId;
               return (
                 <button
@@ -387,18 +441,18 @@ function Tab({
   );
 }
 
-function KindMark({
-  kind,
+function TaskMark({
+  mark,
   count,
   delayMs,
   appearedAt,
 }: {
-  readonly kind: WorkKind;
+  readonly mark: Mark;
   readonly count: number;
   readonly delayMs: number;
   readonly appearedAt: number;
 }) {
-  const Icon = KIND_ICONS[kind];
+  const Icon = MARK_ICONS[mark];
   const ref = useRef<HTMLSpanElement>(null);
   // A kind that shows up after the tab has settled pops in at once.
   const [delay] = useState(() => Math.max(0, delayMs - (performance.now() - appearedAt)));

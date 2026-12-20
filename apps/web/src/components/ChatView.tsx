@@ -4027,7 +4027,11 @@ export default function ChatView(props: ChatViewProps) {
                                 inert={queuedRunEdit.isSaving}
                                 className="justify-end overflow-x-visible px-1 pt-2"
                               >
-                                <BackgroundWorkTab key={routeThreadKey} work={backgroundWorkTab} />
+                                <BackgroundWorkTab
+                                  key={routeThreadKey}
+                                  work={backgroundWorkTab}
+                                  pullRequests={(activeThreadShell ?? activeThread)?.pullRequests}
+                                />
                               </ComposerSurface.ContextStrip>
                             ) : null}
                             {showComposerContextStrip && (

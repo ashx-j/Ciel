@@ -6,6 +6,7 @@ import type {
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
   ThreadId,
+  ThreadPullRequestKey,
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { isDelegatedAppThread, isOrchestrationV2WorkActive } from "@t3tools/contracts";
@@ -158,6 +159,14 @@ const PULL_REQUEST_WATCH_TASK_ID = "pull-request-watch:";
 
 export const isPullRequestWatchTask = (task: Pick<PendingBackgroundWorkTask, "taskId">) =>
   task.taskId.startsWith(PULL_REQUEST_WATCH_TASK_ID);
+
+// Links store their normalized identity, and this id only has to be unique within the thread, so
+// it reads those fields instead of parsing the URL.
+export const pullRequestWatchTaskId = (link: ThreadPullRequestKey) =>
+  `${PULL_REQUEST_WATCH_TASK_ID}${link.host.toLowerCase()}/${link.repository.toLowerCase()}#${link.number}`;
+
+// One stable id per native thread: a new Claude ScheduleWakeup replaces the pending one.
+export const CLAUDE_SCHEDULED_WAKEUP_TASK_ID = "claude-scheduled-wakeup";
 
 /**
  * A monitor wakes the agent once per line, so a progress wake run's completion waits for the
@@ -371,9 +380,7 @@ function pullRequestWatchTasks(
       ? []
       : [
           {
-            // Links store their normalized identity, and this id only has to be unique within the
-            // thread, so it reads those fields instead of parsing the URL.
-            taskId: `${PULL_REQUEST_WATCH_TASK_ID}${link.host.toLowerCase()}/${link.repository.toLowerCase()}#${link.number}`,
+            taskId: pullRequestWatchTaskId(link),
             description: `Watching pull request #${link.number}`,
             kind: "monitor" as const,
             // Once every check finished, a person moves the PR next: the watch stays on but holds
