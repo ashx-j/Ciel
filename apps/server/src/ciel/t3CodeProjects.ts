@@ -160,11 +160,9 @@ export const readT3CodeProjects = Effect.fn("t3CodeProjects.read")(function* () 
 });
 
 /**
- * Adds T3 Code's projects to a scan, matched by real path. A new project takes T3 Code's path, the
- * one its folders were checked against; an existing Ciel project keeps its own, and is left out
- * when it has no agent history to import. Of 2 T3 Code projects on 1 folder, the active one wins.
- * A project the scan did not find gets its git identity from `projectGit`, so clients can tell
- * which candidates on different machines are one repository.
+ * Adds T3 Code's projects to a scan, matched by real path. A new project takes T3 Code's path; an
+ * existing Ciel project keeps its own, and is left out with no history to import. Of 2 on 1 folder,
+ * the active one wins. `projectGit` names the repository of each one the scan did not find.
  */
 export const withT3CodeProjects = Effect.fn("t3CodeProjects.merge")(function* (
   scan: AgentSessionScanResult,

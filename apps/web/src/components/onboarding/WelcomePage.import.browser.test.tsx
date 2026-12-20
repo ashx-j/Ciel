@@ -423,6 +423,17 @@ it("imports every connected machine's projects, each on its own machine, countin
     t3Code: { archived: false, trackedFolders: [] },
   };
   appAtomRegistry.set(candidatesAtom(), [candidate("C:/Users/me/Ciel", { git: ciel })]);
+  for (const [id, scopes] of [
+    ["server", [AuthOrchestrationOperateScope]],
+    ["viewer", []],
+  ] as const) {
+    state.sessions.set(
+      id,
+      Atom.make<SessionResult>(AsyncResult.success(session(scopes))).pipe(Atom.keepAlive),
+    );
+  }
+  await using _screen = await mountWelcomeOnProjects();
+  // The machines join once the page is on its projects step, which is all they are mocked for.
   state.otherMachines = [
     {
       environmentId: "server",
@@ -436,26 +447,20 @@ it("imports every connected machine's projects, each on its own machine, countin
     { environmentId: "viewer", phase: "connected", candidates: [candidate("/viewer/app")] },
     { environmentId: "laptop", phase: "offline", candidates: [candidate("/laptop/app")] },
   ];
-  for (const [id, scopes] of [
-    ["server", [AuthOrchestrationOperateScope]],
-    ["viewer", []],
-  ] as const) {
-    state.sessions.set(
-      id,
-      Atom.make<SessionResult>(AsyncResult.success(session(scopes))).pipe(Atom.keepAlive),
-    );
-  }
-  await using _screen = await mountWelcomeOnProjects();
-  expect(state.scan.mock.calls.map(([{ environmentId }]) => environmentId)).not.toContain(
-    "laptop",
+  await act(async () =>
+    appAtomRegistry.set(candidatesAtom(), [...appAtomRegistry.get(candidatesAtom())]),
   );
-  expect(pageText()).toContain("This connection cannot import projects from viewer.");
+  await vi.waitFor(() =>
+    expect(pageText()).toContain("This connection cannot import projects from viewer."),
+  );
+  expect(state.scan).toHaveBeenCalledWith({ environmentId: "server" });
+  expect(state.scan).not.toHaveBeenCalledWith({ environmentId: "laptop" });
 
   await click("Import 2 projects and start");
   expect(
-    state.createProject.mock.calls.map(([{ environmentId, input }]: [CreateProjectInput]) => [
-      environmentId,
-      input.workspaceRoot,
+    state.createProject.mock.calls.map(([call]: ReadonlyArray<CreateProjectInput>) => [
+      call?.environmentId,
+      call?.input.workspaceRoot,
     ]),
   ).toEqual([
     ["primary", "C:/Users/me/Ciel"],
