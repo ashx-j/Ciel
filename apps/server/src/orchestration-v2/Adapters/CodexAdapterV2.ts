@@ -8147,6 +8147,30 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             );
         });
 
+        // Untraced: the run's event stream calls this once per provider event.
+        const hasPendingBackgroundWorkForThread = Effect.fnUntraced(function* (
+          providerThread: OrchestrationV2ProviderThread,
+        ) {
+          const contexts = [
+            ...(yield* Ref.get(activeTurns)).values(),
+            ...(yield* Ref.get(settledTurns)).values(),
+          ];
+          const roots = contexts.filter(
+            (context) => context.providerThread.id === providerThread.id,
+          );
+          for (const context of contexts) {
+            if (!roots.some((root) => context === root || isDescendantCodexTurn(context, root)))
+              continue;
+            if (yield* turnHasRetainedBackgroundWork(context.nativeTurnId)) return true;
+            if (
+              context.subagent !== null &&
+              (yield* Ref.get(activeTurns)).has(context.nativeTurnId)
+            )
+              return true;
+          }
+          return false;
+        });
+
         const startNativeTurn = Effect.fn("CodexAdapterV2.startNativeTurn")(
           function* (
             turnInput: ProviderAdapter.ProviderAdapterV2TurnInput,
@@ -8161,18 +8185,27 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             const mcpSession = yield* mcpSessions.read(turnInput.threadId);
             const models = adapterOptions.models === undefined ? [] : yield* adapterOptions.models;
             yield* applyPluginSkillRoots(turnInput.plugins?.skillFolders ?? []);
-            const configuredReasoningSummary = yield* client
+            const config = yield* client
               .request("config/read", { cwd: turnInput.runtimePolicy.cwd, includeLayers: false })
               .pipe(
-                Effect.map((response) => response.config.model_reasoning_summary ?? undefined),
+                Effect.map((response) => response.config),
                 Effect.catch(() =>
                   Effect.logDebug("Codex config read failed.").pipe(Effect.as(undefined)),
                 ),
                 withAppServerDeadline("config/read"),
               );
+            const configuredReasoningSummary = config?.model_reasoning_summary ?? undefined;
+            const mcpServerNames = config === undefined ? undefined : codexMcpServerNames(config);
             const asyncCompaction = yield* backgroundCompactionEnabled;
             const loadedAsyncCompaction = loadedBackgroundCompaction.get(threadId);
-            if (loadedAsyncCompaction !== undefined && loadedAsyncCompaction !== asyncCompaction) {
+            // Reloading without the workspace config would lose its stdio servers and compact
+            // limit, and unloading kills background commands, so the change waits for a later turn.
+            if (
+              loadedAsyncCompaction !== undefined &&
+              loadedAsyncCompaction !== asyncCompaction &&
+              mcpServerNames !== undefined &&
+              !(yield* hasPendingBackgroundWorkForThread(turnInput.providerThread))
+            ) {
               // Only a fresh load changes async compaction. Like withLoadedThread, resume with the
               // thread's saved model and cwd.
               yield* unsubscribeNativeThread(threadId);
@@ -8184,7 +8217,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
                   lateBackgroundCompaction: supportsCompactionThreshold,
                   threadId: turnInput.threadId,
                   mcpSession,
-                  mcpServerNames: yield* readMcpServerNames(undefined),
+                  mcpServerNames,
                 }),
               }).pipe(withAppServerDeadline("thread/resume"));
             }
@@ -8576,27 +8609,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             }
             return false;
           }),
-          // Untraced: the run's event stream calls this once per provider event.
-          hasPendingBackgroundWorkForThread: Effect.fnUntraced(function* (providerThread) {
-            const contexts = [
-              ...(yield* Ref.get(activeTurns)).values(),
-              ...(yield* Ref.get(settledTurns)).values(),
-            ];
-            const roots = contexts.filter(
-              (context) => context.providerThread.id === providerThread.id,
-            );
-            for (const context of contexts) {
-              if (!roots.some((root) => context === root || isDescendantCodexTurn(context, root)))
-                continue;
-              if (yield* turnHasRetainedBackgroundWork(context.nativeTurnId)) return true;
-              if (
-                context.subagent !== null &&
-                (yield* Ref.get(activeTurns)).has(context.nativeTurnId)
-              )
-                return true;
-            }
-            return false;
-          }),
+          hasPendingBackgroundWorkForThread,
           ensureThread: (threadInput) =>
             rejectIfRetired.pipe(
               Effect.andThen(ensureInitialized),
