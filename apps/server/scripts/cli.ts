@@ -19,12 +19,7 @@ import {
   ServerCliCommandExitError,
   ServerCliExecutableImportError,
 } from "./cliErrors.ts";
-import {
-  cielrReleaseDirFromEnv,
-  lockedCielrPlatform,
-  placeCielrBinary,
-  syncCielr,
-} from "./sync-cielr.ts";
+import { cielrForBuild, cielrReleaseDirFromEnv, placeCielrBinary } from "./sync-cielr.ts";
 
 const RepoRoot = Effect.service(Path.Path).pipe(
   Effect.flatMap((path) => path.fromFileUrl(new URL("../../..", import.meta.url))),
@@ -87,18 +82,16 @@ const buildExeCmd = Command.make(
       const serverDir = path.join(repoRoot, "apps/server");
 
       const target = Option.getOrUndefined(config.target);
-      // Check the locked cielR binaries first, so a missing or changed one, or a target the lock
-      // has no binary for, fails before packing.
-      const { lock: cielrLock } = yield* syncCielr({
+      // Before packing, so a changed binary, or a missing one the build asks for, fails early.
+      const cielr = yield* cielrForBuild({
         serverDir,
         releaseDir: cielrReleaseDirFromEnv(),
-        update: false,
-      });
-      const cielrPlatform = yield* lockedCielrPlatform(
-        cielrLock,
         target,
-        `${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}`,
-      );
+        host: `${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}`,
+      });
+      if (cielr === undefined) {
+        yield* Effect.log("[cli] Building without cielR: `vp run sync:cielr` has not copied it.");
+      }
 
       yield* Effect.log("[cli] Building single-executable...");
       // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
@@ -155,13 +148,15 @@ const buildExeCmd = Command.make(
         });
       }
       // Packing cleans dist-exe/, so cielR goes in after it.
-      yield* placeCielrBinary({
-        serverDir,
-        outDir: path.join(serverDir, "dist-exe"),
-        platform: cielrPlatform,
-      });
+      if (cielr !== undefined) {
+        yield* placeCielrBinary({
+          serverDir,
+          outDir: path.join(serverDir, "dist-exe"),
+          platform: cielr.platform,
+        });
+      }
       yield* Effect.log(
-        `[cli] Built dist-exe/ciel with cielr/ (cielR ${cielrLock.version}) beside it (expects the runtime-external node_modules beside it)`,
+        `[cli] Built dist-exe/ciel${cielr === undefined ? "" : ` with cielr/ (cielR ${cielr.lock.version}) beside it`} (expects the runtime-external node_modules beside it)`,
       );
     }),
 ).pipe(

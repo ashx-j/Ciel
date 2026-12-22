@@ -61,6 +61,25 @@ describe("groupWelcomeAgents", () => {
     expect(groups.readyCount).toBe(2);
   });
 
+  it("leaves out cielR until the user turns it on", () => {
+    const driver = ProviderDriverKind.make("cielrClaude");
+    const cielr = provider("cielR", { driver, installed: false, status: "error" });
+    const listed = (enabled: boolean) =>
+      names(
+        groupWelcomeAgents(
+          [cielr],
+          {
+            providerInstances: { [cielr.instanceId]: { driver, enabled } },
+            projectSettingsOverrides: {},
+          },
+          nameOf,
+          allowAll,
+        ).available,
+      );
+    expect(listed(false)).toEqual([]);
+    expect(listed(true)).toEqual(["cielR"]);
+  });
+
   it("uses this computer's settings and keeps agents that failed to load with the found ones", () => {
     const settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides"> = {
       providerInstances: {
