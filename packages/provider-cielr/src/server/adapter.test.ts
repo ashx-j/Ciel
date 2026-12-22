@@ -62,7 +62,7 @@ const layerTest = Layer.mergeAll(
 );
 
 const instanceId = ProviderInstanceId.make("cielrChatgpt");
-const defaultSettings = Schema.decodeSync(CielrChatgptSettings)({});
+const defaultSettings = Schema.decodeSync(CielrChatgptSettings)({ enabled: true });
 const policy = (
   runtimeMode: RuntimeMode,
   interactionMode: "default" | "plan" = "default",
@@ -361,6 +361,7 @@ const decodeConfigWrite = Schema.decodeUnknownSync(Schema.fromJsonString(ConfigW
 const openSessionWrites = (input: {
   readonly selection: ModelSelection;
   readonly customModels?: ReadonlyArray<string>;
+  readonly enabled?: boolean;
 }) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -374,7 +375,11 @@ const openSessionWrites = (input: {
     const adapter = yield* makeCielrAdapterV2({
       route: "chatgpt",
       instanceId,
-      settings: { ...defaultSettings, customModels: input.customModels ?? [] },
+      settings: {
+        ...defaultSettings,
+        enabled: input.enabled ?? true,
+        customModels: input.customModels ?? [],
+      },
       environment: {},
       selfInvocation: yield* resolveSelfInvocation(),
       spawn: (runtimeInput) => ({
@@ -403,7 +408,7 @@ const openSessionWrites = (input: {
         const { params } = decodeConfigWrite(line);
         return `${params.configId}=${params.value}`;
       });
-    return { opened, writes };
+    return { opened, writes, started: NodeFS.readFileSync(requestLogPath, "utf8") !== "" };
   }).pipe(Effect.scoped, Effect.provide(layerTest));
 
 const select = (model: string, reasoningEffort?: string): ModelSelection => ({
@@ -413,6 +418,24 @@ const select = (model: string, reasoningEffort?: string): ModelSelection => ({
     ? {}
     : { options: [{ id: "reasoningEffort", value: reasoningEffort }] }),
 });
+
+// A rewind opens the thread's session without asking whether its provider is on.
+it.live("starts no cielR for a session while the provider is off, and says why", () =>
+  Effect.gen(function* () {
+    const { opened, started } = yield* openSessionWrites({
+      selection: select("gpt-6-luna"),
+      enabled: false,
+    });
+    assert.isTrue(Result.isFailure(opened));
+    if (Result.isFailure(opened)) {
+      assert.strictEqual(
+        makeProviderFailure({ cause: opened.failure, class: "provider_error" }).message,
+        "ChatGPT (cielR) is turned off. Turn it on in the provider settings.",
+      );
+    }
+    assert.isFalse(started);
+  }),
+);
 
 describe("cielR model selection", () => {
   it.live("sets the model, then an effort the new model offers, then the mode", () =>
