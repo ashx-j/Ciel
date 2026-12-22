@@ -8946,7 +8946,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               if (nativePromptId !== undefined) {
                 const context = yield* Ref.get(activeTurn);
                 if (context !== null && context.nativeThreadId === rawNotification.sessionId) {
-                  context.nativePromptId ??= nativePromptId;
+                  // A run can take in more than one agent turn, and a fork from it needs the last.
+                  context.nativePromptId = nativePromptId;
                 }
               }
               const injectedSteerId = flavor.steering?.injectedSteerId?.(rawNotification);
@@ -11754,6 +11755,23 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           );
         };
 
+        /** The prompt joins the turn the agent has open, so its run shows that turn from the start. */
+        const showJoinedWake = Effect.gen(function* () {
+          const joined = yield* continuationPermit.withPermit(
+            Effect.gen(function* () {
+              const buffered = yield* Ref.get(wakeBuffer);
+              const last = buffered.at(-1);
+              if (last === undefined || flavor.isTurnEndUpdate?.(last) !== false) return [];
+              yield* Ref.set(wakeBuffer, []);
+              yield* Ref.set(wakeReports, noWakeReports);
+              yield* Ref.update(continuationGeneration, (value) => value + 1);
+              yield* Ref.set(continuationRequested, false);
+              return buffered;
+            }),
+          );
+          yield* Effect.forEach(joined, handleSessionUpdate, { discard: true });
+        });
+
         const startTurnUnlocked = Effect.fn("AcpAdapterV2.startTurn")(
           function* (turnInput: ProviderAdapter.ProviderAdapterV2TurnInput) {
             yield* awaitRuntimeTeardown();
@@ -12114,7 +12132,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     context.nativePromptId ??= drained
                       .values()
                       .map((notification) => flavor.forkFromTurn?.nativeTurnId(notification))
-                      .find((turnId) => turnId !== undefined);
+                      .filter((turnId) => turnId !== undefined)
+                      .toArray()
+                      .at(-1);
                   }),
                 ),
               );
@@ -12178,6 +12198,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               }
               return;
             }
+            yield* showJoinedWake;
             const checkPromptOutcome =
               flavor.watchPromptOutcome === undefined
                 ? undefined

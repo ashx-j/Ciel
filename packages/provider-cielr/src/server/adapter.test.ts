@@ -483,6 +483,8 @@ const withSession = (
     ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
     /** Starts the run Ciel opens for a turn cielR started, once the adapter asked for it. */
     readonly startWakeRun: Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
+    /** Waits until the adapter asks for the run of a turn cielR started, and starts none. */
+    readonly wakeAsked: Effect.Effect<void>;
     readonly steer: (
       text: string,
       author?: TurnAuthor,
@@ -652,6 +654,7 @@ const withSession = (
           prompts += 1;
           return startTurn(message(text, author));
         }),
+      wakeAsked: Queue.take(continuations),
       startWakeRun: Queue.take(continuations).pipe(
         Effect.andThen(
           startTurn({
@@ -887,6 +890,52 @@ describe("turns cielR starts itself", () => {
         yield* ended;
         assert.strictEqual(nativeTurnIds().at(-1), "wake");
       }),
+    ),
+  );
+
+  it.live("names the last turn of a run that a second turn joined, so that a fork keeps both", () =>
+    withSession(({ start, startWakeRun, steer, ended, nativeTurnIds, agentSends }) =>
+      Effect.gen(function* () {
+        yield* start("hello");
+        yield* ended;
+        yield* agentSends([
+          { turnId: "wake", update: says("DONE ") },
+          { turnId: "wake", update: usage, turnEnd: true },
+        ]);
+        yield* startWakeRun;
+        // cielR reads this after the wake's end, and starts a new turn for it.
+        yield* steer("Remember 42");
+        assert.deepEqual(yield* ended, { status: "completed", text: "DONE prompt" });
+        const last = nativeTurnIds().at(-1);
+        assert.isString(last);
+        assert.notStrictEqual(last, "wake");
+      }),
+    ),
+  );
+
+  it.live("shows a wake in the run of a message sent before the wake's own run started", () =>
+    withSession(
+      ({ start, wakeAsked, ended, items, nativeTurnIds, continuationAsked, agentSends }) =>
+        Effect.gen(function* () {
+          yield* start("background");
+          yield* ended;
+          yield* agentSends([
+            { turnId: "wake", update: exits("build") },
+            { turnId: "wake", update: says("BUILT ") },
+          ]);
+          yield* wakeAsked;
+          yield* start("Also tell me how long it ran");
+          assert.deepEqual(yield* ended, { status: "completed", text: "BUILT steered" });
+          assert.strictEqual(nativeTurnIds().at(-1), "wake");
+          assert.deepEqual(
+            commands(items()).map(({ input, status }) => [input, status]),
+            [
+              ["npm run dev", "running"],
+              ["npm run build", "completed"],
+            ],
+          );
+          assert.isFalse(yield* continuationAsked);
+        }),
     ),
   );
 

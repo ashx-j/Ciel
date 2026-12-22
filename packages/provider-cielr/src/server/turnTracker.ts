@@ -1,8 +1,8 @@
 /**
  * A turn is a user prompt's turn once a `session/prompt` answer names its id, and a wake before.
- * The shared adapter asks only after its run's last prompt settled. 3 orders still misplace
- * another turn's updates there (`provider-acp` work): a wake read before the settle, a failed
- * steer, and a steer into a wake whose first updates were already buffered.
+ * The shared adapter asks only after its run's last prompt settled. 2 orders still misplace
+ * another turn's updates there (`provider-acp` work): a wake read before the settle, and a
+ * failed steer.
  */
 export function makeCielrTurnTracker() {
   const promptTurns = new Set<string>();
