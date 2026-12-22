@@ -67,6 +67,24 @@ describe("groupProcesses", () => {
       other: { residentBytes: 220_000, cpuPercent: 220, count: 3 },
     });
   });
+
+  it("groups cielR by its whole file name only", () => {
+    const totals = groupProcesses([
+      process(10, 1, "node", "server"),
+      process(20, 10, "cielr"),
+      process(21, 20, "claude"),
+      process(30, 10, "cielr.exe"),
+      process(40, 10, "/opt/tools/cielr"),
+      process(50, 10, "fancielrd"),
+    ]);
+
+    assert.deepStrictEqual(Object.fromEntries(totals), {
+      server: { residentBytes: 10_000, cpuPercent: 10, count: 1 },
+      // The Claude Code that cielR's Claude route starts counts toward cielR.
+      cielr: { residentBytes: 111_000, cpuPercent: 111, count: 4 },
+      other: { residentBytes: 50_000, cpuPercent: 50, count: 1 },
+    });
+  });
 });
 
 describe("ProcessGroupMetrics.layer", () => {

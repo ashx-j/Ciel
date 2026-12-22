@@ -1,6 +1,6 @@
 # Harnesses
 
-Ciel supports 6 harnesses. T3 Code has an adapter for each one. Paths are relative to the T3 Code checkout at the pin in `docs/orchestrator.md`. Line counts exclude tests and are approximate.
+Ciel supports 7 harnesses. T3 Code has an adapter for the first 6, and their paths are relative to the T3 Code checkout at the pin in `docs/orchestrator.md`. cielR is Ciel's own, and its path is in this repo. Line counts exclude tests and are approximate.
 
 | Harness     | Adapter                                                                                                                                                                               | How it talks to the harness                | Size                                        |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------------- |
@@ -10,8 +10,11 @@ Ciel supports 6 harnesses. T3 Code has an adapter for each one. Paths are relati
 | Grok Build  | `packages/provider-grok/`                                                                                                                                                             | ACP through `grok agent stdio`             | 4.1k lines on top of the shared ACP code    |
 | Pi          | `packages/provider-pi/`                                                                                                                                                               | spawns `pi --mode rpc` and exchanges JSONL | 7.9k lines                                  |
 | Muse Code   | `packages/provider-muse/`                                                                                                                                                             | `@muse-code/sdk`                           | 4.7k lines                                  |
+| cielR       | `packages/provider-cielr/`                                                                                                                                                            | ACP through `cielr acp --route <route>`    | 1.8k lines on top of the shared ACP code    |
 
-Antigravity and Grok Build both need the shared ACP code: `packages/provider-acp/` (18k lines) and `packages/effect-acp/`.
+Antigravity, Grok Build, and cielR need the shared ACP code: `packages/provider-acp/` (18k lines) and `packages/effect-acp/`.
+
+cielR is a Rust harness that runs threads on a Claude or ChatGPT subscription. `reference/contract.md` in its repository is the interface. Each route is its own provider in Ciel, `cielrClaude` and `cielrChatgpt`.
 
 ## Removed harnesses
 
@@ -38,7 +41,7 @@ The method lists were read at commit `dd2678d6e8`, 2,630 commits before the pin.
 
 - Muse Code's transport. The adapter calls `spawnMspConnection`, and nobody has traced what that spawns.
 - `packages/provider-pi` imports `@earendil-works/pi-coding-agent`, which no `package.json` in T3 Code declared at commit `dd2678d6e8`. How it resolves is unknown.
-- Whether all 6 adapters are enabled in a default T3 Code build. The list above comes from `builtInDrivers.ts` and the exported drivers.
+- Whether all 6 T3 Code adapters are enabled in a default T3 Code build. The list above comes from `builtInDrivers.ts` and the exported drivers.
 
 - Whether Grok Build stops a background shell after a failed turn. A replay built by hand, not recorded from Grok, starts a background shell (a tool call whose `rawOutput` is `BackgroundTaskStarted` with a `task_id`) and then fails the prompt. Stop never clears the shell, so the thread keeps waiting on it and the provider session is never released. From reading the code, the shared ACP adapter has no `stopTask`, and its `interruptTurn` does nothing when no turn is active. Upstream has no test for this on Grok. Check it with a real Grok session.
 
@@ -49,3 +52,4 @@ The method lists were read at commit `dd2678d6e8`, 2,630 commits before the pin.
 1. Claude Code and Codex. They are the 2 largest adapters and share no code with the others.
 2. Antigravity and Grok Build. They share the ACP adapter.
 3. Pi and Muse Code.
+4. cielR. It uses the ACP adapter, with 1 driver per route.

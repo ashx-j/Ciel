@@ -10,7 +10,7 @@ The code is a copy of T3 Code `v0.1.12`: its server, cut down to what Ciel keeps
 - `docs/stack.md`: the chosen stack and the reason for each choice. Read before adding a package, dependency, or tool.
 - `docs/orchestrator.md`: the T3 Code pin and its reference checkout, how the orchestrator works, and the license duties. Read before changing orchestration, persistence, or MCP tools.
 - `docs/upstream-sync.md`: what Ciel left out of T3 Code, the upstream fixes it ported, and its intended differences from upstream. Read before porting from or syncing with upstream, and when Ciel's behavior differs from upstream's.
-- `docs/harnesses.md`: the 6 supported harnesses, how each adapter talks to its harness, and the build order. Read before working on a provider adapter.
+- `docs/harnesses.md`: the 7 supported harnesses, how each adapter talks to its harness, and the build order. Read before working on a provider adapter.
 - `docs/building.md`: how work lands, how each change gets tested, and how Ciel runs next to a live T3 Code. Read before starting implementation work, running a server, or calling a feature done.
 - `docs/upstream-agents.md`: T3 Code's own agent instructions for this code, copied unchanged. Its conventions for Effect services, tests, and comments apply to copied code. Its sections on web, mobile, T3 Connect, and pull requests do not apply. `vp run check:changed`, `vp run scenarios:prove`, the "Replay (dev)" provider, and the development runbook it mentions do not exist here. `docs/building.md` replaces the runbook. Read before editing copied code.
 - `docs/internals/`: T3 Code's internal docs, copied unchanged. The table in `docs/upstream-agents.md` says which one covers which area. Read the matching one before changing that area.

@@ -1606,9 +1606,11 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const codexHomePath = yield* makeTempDir("t3code-codex-home-");
         const t3CodeWorkspace = yield* makeTempDir("t3code-workspace-t3-");
         const terminalWorkspace = yield* makeTempDir("t3code-workspace-terminal-");
+        const cielrWorkspace = yield* makeTempDir("t3code-workspace-cielr-");
 
         for (const [name, entrypoint, cwd] of [
           ["t3.jsonl", "t3-code", t3CodeWorkspace],
+          ["cielr.jsonl", "cielr", cielrWorkspace],
           ["terminal.jsonl", "sdk-cli", terminalWorkspace],
         ] as const) {
           yield* writeTranscript({

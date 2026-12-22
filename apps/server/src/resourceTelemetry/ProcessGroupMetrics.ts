@@ -27,6 +27,10 @@ const processCount = Metric.gauge("t3_process_group_count", {
 // Each direct child of the server names the group of its whole subtree. A fixed set keeps one
 // series per group per server, however many agents and processes come and go.
 const PROVIDER_GROUPS: ReadonlyArray<readonly [RegExp, string]> = [
+  // The whole file name: `cielr` is a substring of unrelated process names. Only the default
+  // name matches. A cielR run from a custom `binaryPath` under another name falls to the rules
+  // below (`other` unless its name matches one), since this table does not read provider settings.
+  [/(?:^|[\\/])cielr(?:\.exe)?$/, "cielr"],
   [/codex/, "codex"],
   [/claude/, "claude"],
   [/grok/, "grok"],
