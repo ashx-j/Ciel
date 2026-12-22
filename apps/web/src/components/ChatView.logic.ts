@@ -1641,14 +1641,19 @@ export function presentThreadShellFromProjection(
 // Excludes `waiting`: that is post-terminal checkpoint drain, so its agent turn is over.
 const LIVE_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running"]);
 
-/** The running commands whose provider session can stop each of them alone. */
+/** The running commands whose live provider session can stop each of them alone. */
 export function deriveStoppableCommandIds(
   projection: Pick<ThreadStructure, "turnItems" | "providerThreads" | "providerSessions"> | null,
 ): ReadonlySet<TurnItemId> {
   if (projection === null) return new Set();
   const sessionIds = new Set(
     projection.providerSessions
-      .filter((session) => session.capabilities.tools.supportsBackgroundCommandStop === true)
+      .filter(
+        (session) =>
+          session.status !== "stopped" &&
+          session.status !== "error" &&
+          session.capabilities.tools.supportsBackgroundCommandStop === true,
+      )
       .map((session) => session.id),
   );
   const providerThreadIds = new Set(

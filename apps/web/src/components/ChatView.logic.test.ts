@@ -1646,27 +1646,35 @@ describe("deriveThreadPendingBackgroundTasks", () => {
 });
 
 describe("deriveStoppableCommandIds", () => {
-  it("names the running commands of sessions that can stop one alone", () => {
+  it("names the running commands of live sessions that can stop one alone", () => {
     const item = (id: string, thread: string, type = "command_execution", status = "running") => ({
       id: TurnItemId.make(id),
       type,
       status,
       providerThreadId: `thread-${thread}`,
     });
-    const session = (id: string, supportsBackgroundCommandStop?: true) => ({
+    const session = (id: string, supportsBackgroundCommandStop?: true, status = "ready") => ({
       id: `session-${id}`,
+      status,
       capabilities: { tools: { supportsBackgroundCommandStop } },
     });
     const thread = (id: string) => ({ id: `thread-${id}`, providerSessionId: `session-${id}` });
     const stoppable = deriveStoppableCommandIds({
       ...makeThreadProjectionFixture(),
-      providerSessions: [session("cielr", true), session("grok")],
-      providerThreads: [thread("cielr"), thread("grok")],
+      providerSessions: [
+        session("cielr", true),
+        session("grok"),
+        session("gone", true, "stopped"),
+        session("broken", true, "error"),
+      ],
+      providerThreads: ["cielr", "grok", "gone", "broken"].map(thread),
       turnItems: [
         item("dev", "cielr"),
         item("ended", "cielr", "command_execution", "completed"),
         item("child", "cielr", "subagent"),
         item("other", "grok"),
+        item("left", "gone"),
+        item("lost", "broken"),
       ],
     } as unknown as ReturnType<typeof makeThreadProjectionFixture>);
     expect([...stoppable]).toEqual(["dev"]);
