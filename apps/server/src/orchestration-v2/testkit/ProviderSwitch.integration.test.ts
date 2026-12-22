@@ -2722,6 +2722,18 @@ describe("orchestration v2 provider switching", () => {
       withholds: ["favourite colour is teal", "favourite animal is an otter"],
     },
     {
+      name: "an ACP rollback that forks before a handoff a slash command put off",
+      instanceId: GROK_MODEL_SELECTION.instanceId,
+      driver: GROK_DRIVER,
+      capabilities: AcpProviderCapabilitiesV2,
+      modelSelection: GROK_MODEL_SELECTION,
+      rollback: "forks_native_thread",
+      failResumeAfterRollback: false,
+      history: "after_other_provider",
+      delivers: ["favourite colour is teal"],
+      withholds: ["favourite animal is an otter"],
+    },
+    {
       name: "an ACP rollback where no attempt recorded its native session",
       instanceId: GROK_MODEL_SELECTION.instanceId,
       driver: GROK_DRIVER,
@@ -2768,7 +2780,16 @@ describe("orchestration v2 provider switching", () => {
           const injectedHistory = yield* Ref.make<ReadonlyArray<unknown>>([]);
           const failResumeOnce = yield* Ref.make(false);
           const nativeThreadGeneration = yield* Ref.make(0);
+          const switchesProvider = scenario.history === "after_other_provider";
           const layerRegistry = ProviderAdapterRegistry.layerFromAdapters([
+            makeTestAdapter({
+              instanceId: CODEX_MODEL_SELECTION.instanceId,
+              driver: CODEX_DRIVER,
+              capabilities: CodexProviderCapabilitiesV2,
+              modelSelection: CODEX_MODEL_SELECTION,
+              responseByRunOrdinal: { 1: "noted" },
+              capturedTurns,
+            }),
             makeTestAdapter({
               instanceId: scenario.instanceId,
               driver: scenario.driver,
@@ -2776,7 +2797,8 @@ describe("orchestration v2 provider switching", () => {
               modelSelection: scenario.modelSelection,
               responseByRunOrdinal: { 1: "noted", 2: "noted", 3: "noted" },
               capturedTurns,
-              injectedHistory,
+              // Without it a handoff travels in a prompt, which a slash command cannot carry.
+              ...(switchesProvider ? {} : { injectedHistory }),
               failResumeOnce,
               nativeThreadGeneration,
               rollback: scenario.rollback,
@@ -2790,6 +2812,7 @@ describe("orchestration v2 provider switching", () => {
               text: string,
               thread: ThreadId = threadId,
               freshContext = false,
+              modelSelection: ModelSelection = scenario.modelSelection,
             ) {
               yield* orchestrator.dispatch({
                 type: "message.dispatch",
@@ -2800,7 +2823,7 @@ describe("orchestration v2 provider switching", () => {
                 creationSource: "web",
                 text,
                 attachments: [],
-                modelSelection: scenario.modelSelection,
+                modelSelection,
                 ...(freshContext ? { freshContext: true } : {}),
                 dispatchMode: { type: "start_immediately" },
               });
@@ -2855,15 +2878,20 @@ describe("orchestration v2 provider switching", () => {
               yield* createThread(threadId);
             }
             // Runs before a fresh-context run never reach a provider again.
-            const first = scenario.history === "after_fresh_context" ? 2 : 1;
-            if (first === 2) {
+            const freshContext = scenario.history === "after_fresh_context";
+            const first = freshContext || switchesProvider ? 2 : 1;
+            const teal = "My favourite colour is teal. Reply with only the word: noted";
+            if (freshContext) {
               yield* runToCompletion(1, "My home town is Oslo. Reply with only the word: noted");
+            }
+            if (switchesProvider) {
+              yield* runToCompletion(1, teal, threadId, false, CODEX_MODEL_SELECTION);
             }
             yield* runToCompletion(
               first,
-              "My favourite colour is teal. Reply with only the word: noted",
+              switchesProvider ? "/status" : teal,
               threadId,
-              first === 2,
+              freshContext,
             );
             yield* runToCompletion(
               first + 1,
