@@ -348,6 +348,8 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const token = parseBearerToken(request) ?? "";
     const invocation =
       (yield* registry.resolve(token)) ??
+      // After its token was replaced, a client may still end a session whose id it holds.
+      (request.method === "DELETE" ? yield* registry.resolveRevoked(token) : undefined) ??
       (Option.isSome(clients) && token.length > 0
         ? yield* clients.value.authenticate(request)
         : undefined);
