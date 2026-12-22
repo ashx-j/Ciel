@@ -1696,8 +1696,6 @@ export const layer: Layer.Layer<
             .hasPendingBackgroundWorkForThread(yield* Ref.get(latestProviderThread))
             .pipe(Effect.catchCause(() => Effect.succeed(false)));
         });
-        const commandsLeftRunning =
-          input.session.runningBackgroundCommandItems ?? Effect.succeed(new Set<string>());
         const shouldStopProviderEventIngestion = Effect.gen(function* () {
           if (!(yield* agentTurnsSettled)) {
             return false;
@@ -1708,8 +1706,14 @@ export const layer: Layer.Layer<
             terminal.status !== "completed" &&
             !childTurnsContinue(terminal)
           ) {
+            // The session drops an ended command before this stream took in its last update.
+            if (
+              input.session.runningBackgroundCommandItems !== undefined &&
+              (yield* Ref.get(activeBackgroundTurnItems)).size > 0
+            ) {
+              return false;
+            }
             if (yield* Ref.get(providerThreadOwnerLost)) return true;
-            if ((yield* commandsLeftRunning).size > 0) return false;
             // A failed turn can leave background work running in a live provider process.
             return terminal.status !== "failed" || !(yield* threadHasPendingBackgroundWork);
           }

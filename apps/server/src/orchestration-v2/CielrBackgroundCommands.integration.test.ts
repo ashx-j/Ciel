@@ -58,78 +58,127 @@ const commands = (projection: OrchestrationV2ThreadProjection) =>
     item.type === "command_execution" ? [[item.input, item.status]] : [],
   );
 
+/** The updates of a turn cielR starts by itself when a command ends. */
+const wake = (task: string) => [
+  {
+    turnId: `wake-${task}`,
+    update: {
+      sessionUpdate: "tool_call_update",
+      toolCallId: `tool-${task}`,
+      status: "completed",
+      rawOutput: { type: "background_exited", taskId: `task-${task}`, exitCode: 0 },
+    },
+  },
+  {
+    turnId: `wake-${task}`,
+    update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ENDED" } },
+  },
+  {
+    turnId: `wake-${task}`,
+    turnEnd: true,
+    update: { sessionUpdate: "usage_update", used: 100, size: 1000 },
+  },
+];
+
+/** Runs `body` on a thread whose open turn started 2 background commands. */
+const withRunningCommands = <E>(
+  body: (input: {
+    /** Makes the fake agent send these updates by itself. */
+    readonly agentSends: (steps: ReadonlyArray<object>) => void;
+    readonly stop: (id: string) => ReturnType<Orchestrator.OrchestratorV2["Service"]["dispatch"]>;
+  }) => Effect.Effect<void, E, EventSink.EventSinkV2 | Orchestrator.OrchestratorV2>,
+) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const cwd = yield* checkpointWorkspace("cielr-background-commands");
+    const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "ciel-cielr-stop-" });
+    const scriptPath = path.join(directory, "script.ndjson");
+    yield* fileSystem.writeFileString(scriptPath, "");
+    const agentPath = yield* path.fromFileUrl(cielrFakeAgentUrl);
+    const registry = ProviderAdapterRegistry.layerFromAdaptersEffect(
+      Effect.gen(function* () {
+        const adapter = yield* makeCielrAdapterV2({
+          route: "chatgpt",
+          instanceId,
+          settings,
+          environment: {},
+          selfInvocation: yield* resolveSelfInvocation(),
+          spawn: (input) => ({
+            command: process.execPath,
+            args: [agentPath],
+            cwd: input.cwd,
+            env: { T3_ACP_SCRIPT_PATH: scriptPath },
+          }),
+          continuationRequests: yield* ProviderContinuationRequests.ProviderContinuationRequests,
+        });
+        return [adapter];
+      }),
+    ).pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          TestProviderHost.layer().pipe(
+            Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+          ),
+          NodeServices.layer,
+          NodeCrypto.layer,
+          IdAllocator.layer,
+        ),
+      ),
+    );
+    yield* Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const stop = (id: string) =>
+        orchestrator.dispatch({ type: "thread.stop", commandId: CommandId.make(id), threadId });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        threadId,
+        projectId: ProjectId.make("project:cielr-background-commands"),
+        title: "Background commands",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: cwd,
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make("start"),
+        threadId,
+        messageId: MessageId.make("message:start"),
+        text: "background-open",
+        attachments: [],
+        modelSelection,
+        dispatchMode: { type: "start_immediately" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      yield* projectionOnce((projection) => commands(projection).length === 2);
+      yield* body({
+        stop,
+        agentSends: (steps) =>
+          NodeFS.appendFileSync(
+            scriptPath,
+            steps.map((step) => `${JSON.stringify({ ...step, afterPrompts: 1 })}\n`).join(""),
+          ),
+      });
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry({ name: "cielr-background-commands" }, registry, {
+          runContinuationWorker: true,
+        }),
+      ),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
 it.live(
   "shows cielR's commands as running after a Stop, until they end or a Stop between turns",
   () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const cwd = yield* checkpointWorkspace("cielr-background-commands");
-      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "ciel-cielr-stop-" });
-      const scriptPath = path.join(directory, "script.ndjson");
-      yield* fileSystem.writeFileString(scriptPath, "");
-      const agentPath = yield* path.fromFileUrl(cielrFakeAgentUrl);
-      const registry = ProviderAdapterRegistry.layerFromAdaptersEffect(
-        Effect.gen(function* () {
-          const adapter = yield* makeCielrAdapterV2({
-            route: "chatgpt",
-            instanceId,
-            settings,
-            environment: {},
-            selfInvocation: yield* resolveSelfInvocation(),
-            spawn: (input) => ({
-              command: process.execPath,
-              args: [agentPath],
-              cwd: input.cwd,
-              env: { T3_ACP_SCRIPT_PATH: scriptPath },
-            }),
-            continuationRequests: yield* ProviderContinuationRequests.ProviderContinuationRequests,
-          });
-          return [adapter];
-        }),
-      ).pipe(
-        Layer.provide(
-          Layer.mergeAll(
-            TestProviderHost.layer().pipe(
-              Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
-            ),
-            NodeServices.layer,
-            NodeCrypto.layer,
-            IdAllocator.layer,
-          ),
-        ),
-      );
-      yield* Effect.gen(function* () {
-        const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const stop = (id: string) =>
-          orchestrator.dispatch({ type: "thread.stop", commandId: CommandId.make(id), threadId });
-        yield* orchestrator.dispatch({
-          type: "thread.create",
-          commandId: CommandId.make("create"),
-          threadId,
-          projectId: ProjectId.make("project:cielr-background-commands"),
-          title: "Background commands",
-          modelSelection,
-          runtimeMode: "full-access",
-          interactionMode: "default",
-          branch: null,
-          worktreePath: cwd,
-          createdBy: "user",
-          creationSource: "web",
-        });
-        yield* orchestrator.dispatch({
-          type: "message.dispatch",
-          commandId: CommandId.make("start"),
-          threadId,
-          messageId: MessageId.make("message:start"),
-          text: "background-open",
-          attachments: [],
-          modelSelection,
-          dispatchMode: { type: "start_immediately" },
-          createdBy: "user",
-          creationSource: "web",
-        });
-        yield* projectionOnce((projection) => commands(projection).length === 2);
+    withRunningCommands(({ agentSends, stop }) =>
+      Effect.gen(function* () {
         yield* stop("stop-turn");
         const stopped = yield* projectionOnce(
           (projection) => projection.runs[0]?.status === "interrupted",
@@ -139,33 +188,7 @@ it.live(
           ["npm run build", "running"],
         ]);
 
-        const wake = [
-          {
-            turnId: "wake",
-            update: {
-              sessionUpdate: "tool_call_update",
-              toolCallId: "tool-build",
-              status: "completed",
-              rawOutput: { type: "background_exited", taskId: "task-build", exitCode: 0 },
-            },
-          },
-          {
-            turnId: "wake",
-            update: {
-              sessionUpdate: "agent_message_chunk",
-              content: { type: "text", text: "BUILT" },
-            },
-          },
-          {
-            turnId: "wake",
-            turnEnd: true,
-            update: { sessionUpdate: "usage_update", used: 100, size: 1000 },
-          },
-        ];
-        NodeFS.appendFileSync(
-          scriptPath,
-          wake.map((step) => `${JSON.stringify({ ...step, afterPrompts: 1 })}\n`).join(""),
-        );
+        agentSends(wake("build"));
         const woken = yield* projectionOnce(
           (projection) => projection.runs[1]?.status === "completed",
         );
@@ -182,12 +205,24 @@ it.live(
           ["npm run dev", "interrupted"],
           ["npm run build", "completed"],
         ]);
-      }).pipe(
-        Effect.provide(
-          ProviderReplayHarness.layerWithRegistry({ name: "cielr-background-commands" }, registry, {
-            runContinuationWorker: true,
-          }),
-        ),
+      }),
+    ),
+);
+
+it.live("shows the end of commands a Stop left running, when none runs on", () =>
+  withRunningCommands(({ agentSends, stop }) =>
+    Effect.gen(function* () {
+      yield* stop("stop-turn");
+      yield* projectionOnce((projection) => projection.runs[0]?.status === "interrupted");
+      const [devExit] = wake("dev");
+      agentSends([{ ...devExit, turnId: "wake-build" }, ...wake("build")]);
+      const ended = yield* projectionOnce(
+        (projection) => projection.runs[1]?.status === "completed",
       );
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+      assert.deepEqual(commands(ended), [
+        ["npm run dev", "completed"],
+        ["npm run build", "completed"],
+      ]);
+    }),
+  ),
 );
