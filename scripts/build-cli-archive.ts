@@ -18,7 +18,6 @@ import { fromYaml } from "@t3tools/shared/schemaYaml";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
-import { cielrBinaryName } from "../apps/server/scripts/sync-cielr.ts";
 
 import {
   createStagePatchedDependencies,
@@ -354,8 +353,10 @@ export const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
 
   yield* Effect.log(`[cli-archive] Staging ${stem}...`);
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
-  const cielrPlatform = `${input.platform === "win" ? "win32" : input.platform}-${input.arch}`;
-  const cielrFile = path.join("cielr", cielrPlatform, cielrBinaryName(cielrPlatform));
+  const cielrFile =
+    input.platform === "win"
+      ? path.join("cielr", `win32-${input.arch}`, "cielr.exe")
+      : path.join("cielr", `${input.platform}-${input.arch}`, "cielr");
   const builtCielr = path.join(serverDir, "dist-exe", cielrFile);
   yield* requireInput(builtCielr, "`build-exe` places the locked cielR binary there.");
   yield* fs.makeDirectory(path.dirname(path.join(contentDir, cielrFile)), { recursive: true });
