@@ -220,8 +220,8 @@ it.layer(NodeServices.layer)("sync-cielr", (it) => {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const { serverDir, releaseDir } = yield* setup({ lock: lockFor() });
-      const build = (releaseDir?: string) =>
-        cielrForBuild({ serverDir, releaseDir, target: undefined, host: "linux-x64" });
+      const build = (releaseDir?: string, target?: string) =>
+        cielrForBuild({ serverDir, releaseDir, target, host: "linux-x64" });
       assert.isUndefined(yield* build());
 
       const linux = path.join(releaseDir, LINUX.path);
@@ -231,6 +231,14 @@ it.layer(NodeServices.layer)("sync-cielr", (it) => {
       yield* fs.rename(`${linux}.away`, linux);
       assert.strictEqual((yield* build(releaseDir))?.platform, "linux-x64");
       assert.strictEqual((yield* build())?.platform, "linux-x64");
+
+      const windows = path.join(serverDir, "cielr", WINDOWS.path);
+      yield* fs.rename(windows, `${windows}.away`);
+      for (const target of ["win-x64", undefined]) {
+        assert.include((yield* Effect.flip(build(undefined, target))).message, "is missing");
+      }
+      yield* fs.rename(`${windows}.away`, windows);
+
       yield* fs.writeFileString(path.join(serverDir, "cielr", LINUX.path), "changed");
       assert.include((yield* Effect.flip(build())).message, "expected");
     }).pipe(Effect.scoped),
