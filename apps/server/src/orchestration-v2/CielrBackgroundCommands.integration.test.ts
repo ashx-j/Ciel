@@ -19,6 +19,7 @@ import * as ProviderContinuationRequests from "@t3tools/provider-core/server/Pro
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as TestProviderHost from "@t3tools/provider-testing/TestProviderHost";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -32,7 +33,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 
-const settings = Schema.decodeSync(CielrChatgptSettings)({});
+const settings = Schema.decodeSync(CielrChatgptSettings)({ enabled: true });
 const instanceId = ProviderInstanceId.make("cielrChatgpt");
 const modelSelection = { instanceId, model: "gpt-6-astra" };
 const threadId = ThreadId.make("thread:cielr-background-commands");
@@ -80,13 +81,19 @@ const wake = (task: string) => [
   },
 ];
 
-/** Runs `body` on a thread whose open turn started 2 background commands. */
+/**
+ * Runs `body` on a thread whose first turn started 2 background commands. That turn stays open
+ * for the text "background-open" and ends for "background".
+ */
 const withRunningCommands = <E>(
   body: (input: {
     /** Makes the fake agent send these updates by itself. */
     readonly agentSends: (steps: ReadonlyArray<object>) => void;
     readonly stop: (id: string) => ReturnType<Orchestrator.OrchestratorV2["Service"]["dispatch"]>;
+    /** Retires the adapter, as the registry does when the user turns the provider off. */
+    readonly turnOff: Effect.Effect<unknown>;
   }) => Effect.Effect<void, E, EventSink.EventSinkV2 | Orchestrator.OrchestratorV2>,
+  text: "background-open" | "background" = "background-open",
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -96,6 +103,7 @@ const withRunningCommands = <E>(
     const scriptPath = path.join(directory, "script.ndjson");
     yield* fileSystem.writeFileString(scriptPath, "");
     const agentPath = yield* path.fromFileUrl(cielrFakeAgentUrl);
+    const retired = yield* Deferred.make<void>();
     const registry = ProviderAdapterRegistry.layerFromAdaptersEffect(
       Effect.gen(function* () {
         const adapter = yield* makeCielrAdapterV2({
@@ -112,7 +120,7 @@ const withRunningCommands = <E>(
           }),
           continuationRequests: yield* ProviderContinuationRequests.ProviderContinuationRequests,
         });
-        return [adapter];
+        return [{ ...adapter, retired: Deferred.await(retired) }];
       }),
     ).pipe(
       Layer.provide(
@@ -149,16 +157,20 @@ const withRunningCommands = <E>(
         commandId: CommandId.make("start"),
         threadId,
         messageId: MessageId.make("message:start"),
-        text: "background-open",
+        text,
         attachments: [],
         modelSelection,
         dispatchMode: { type: "start_immediately" },
         createdBy: "user",
         creationSource: "web",
       });
-      yield* projectionOnce((projection) => commands(projection).length === 2);
+      yield* projectionOnce(
+        (projection) =>
+          commands(projection).filter(([, status]) => status === "running").length === 2,
+      );
       yield* body({
         stop,
+        turnOff: Deferred.succeed(retired, undefined),
         agentSends: (steps) =>
           NodeFS.appendFileSync(
             scriptPath,
@@ -224,5 +236,44 @@ it.live("shows the end of commands a Stop left running, when none runs on", () =
         ["npm run build", "completed"],
       ]);
     }),
+  ),
+);
+
+it.live("ends the running commands when the provider is turned off during a turn", () =>
+  withRunningCommands(({ turnOff }) =>
+    Effect.gen(function* () {
+      yield* turnOff;
+      const ended = yield* projectionOnce((projection) =>
+        commands(projection).every(([, status]) => status !== "running"),
+      );
+      assert.deepEqual(commands(ended), [
+        ["npm run dev", "interrupted"],
+        ["npm run build", "interrupted"],
+      ]);
+    }),
+  ),
+);
+
+it.live("ends the running commands when the provider is turned off between turns", () =>
+  withRunningCommands(
+    ({ turnOff }) =>
+      Effect.gen(function* () {
+        const idle = yield* projectionOnce(
+          (projection) => projection.runs[0]?.status === "completed",
+        );
+        assert.deepEqual(commands(idle), [
+          ["npm run dev", "running"],
+          ["npm run build", "running"],
+        ]);
+        yield* turnOff;
+        const ended = yield* projectionOnce((projection) =>
+          commands(projection).every(([, status]) => status !== "running"),
+        );
+        assert.deepEqual(commands(ended), [
+          ["npm run dev", "interrupted"],
+          ["npm run build", "interrupted"],
+        ]);
+      }),
+    "background",
   ),
 );
