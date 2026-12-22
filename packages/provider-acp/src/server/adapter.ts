@@ -12813,6 +12813,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 ),
           ...(flavor.backgroundCommandsOutliveCancel === true
             ? {
+                backgroundTasksEndWithProcess: true as const,
                 runningBackgroundCommandItems: Effect.gen(function* () {
                   const running = yield* Ref.get(runningBackgroundTaskIds);
                   return new Set(
