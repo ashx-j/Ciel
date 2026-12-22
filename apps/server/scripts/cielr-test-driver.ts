@@ -565,6 +565,44 @@ const rollbackCommand = Command.make(
     ),
 ).pipe(Command.withDescription("Roll the thread back to the end of a turn, as rewind does."));
 
+const sendCommand = Command.make(
+  "send",
+  {
+    ...connectionFlags,
+    thread: threadArgument,
+    text: Argument.String("text").pipe(Argument.withDescription("What the user typed.")),
+  },
+  (input) =>
+    withThread(input, (client, threadId) =>
+      Effect.gen(function* () {
+        const { thread } = yield* projectionOf(client, threadId);
+        const messageId = MessageId.make(yield* newId);
+        yield* dispatch(
+          client,
+          {
+            type: "message.dispatch",
+            commandId: CommandId.make(yield* newId),
+            createdBy: "user",
+            creationSource: "web",
+            typedByUser: {},
+            threadId,
+            messageId,
+            text: input.text,
+            attachments: [],
+            modelSelection: thread.modelSelection,
+            deliveryIntent: "auto",
+            dispatchMode: { type: "start_immediately" },
+          },
+          { messageId },
+        );
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Send a message marked as typed by the user, which `ciel thread send` never marks. It steers a running turn.",
+  ),
+);
+
 const compactCommand = Command.make(
   "compact",
   { ...connectionFlags, thread: threadArgument },
@@ -659,6 +697,7 @@ From apps/server, against a server started as docs/building.md says:
     listCommand,
     showCommand,
     waitCommand,
+    sendCommand,
     approveCommand,
     answerCommand,
     dismissCommand,
