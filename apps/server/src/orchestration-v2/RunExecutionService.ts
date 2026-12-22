@@ -1696,6 +1696,8 @@ export const layer: Layer.Layer<
             .hasPendingBackgroundWorkForThread(yield* Ref.get(latestProviderThread))
             .pipe(Effect.catchCause(() => Effect.succeed(false)));
         });
+        const commandsLeftRunning =
+          input.session.runningBackgroundCommandItems ?? Effect.succeed(new Set<string>());
         const shouldStopProviderEventIngestion = Effect.gen(function* () {
           if (!(yield* agentTurnsSettled)) {
             return false;
@@ -1706,12 +1708,10 @@ export const layer: Layer.Layer<
             terminal.status !== "completed" &&
             !childTurnsContinue(terminal)
           ) {
+            if (yield* Ref.get(providerThreadOwnerLost)) return true;
+            if ((yield* commandsLeftRunning).size > 0) return false;
             // A failed turn can leave background work running in a live provider process.
-            return (
-              terminal.status !== "failed" ||
-              (yield* Ref.get(providerThreadOwnerLost)) ||
-              !(yield* threadHasPendingBackgroundWork)
-            );
+            return terminal.status !== "failed" || !(yield* threadHasPendingBackgroundWork);
           }
           // Newly owned items depend on adapters emitting a non-terminal event before the root
           // terminal. Owner loss (a newer run claimed lastRunOrdinal) must not close this stream

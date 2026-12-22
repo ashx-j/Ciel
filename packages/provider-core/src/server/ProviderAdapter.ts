@@ -817,6 +817,11 @@ export interface ProviderAdapterV2SessionRuntime {
     options?: { readonly includeSubagents?: boolean },
   ) => Effect.Effect<boolean>;
   /**
+   * The native item ids of ended turns' commands that still run. Set only by an adapter whose Stop
+   * leaves them running: Stop then keeps their rows, and their run keeps taking in updates.
+   */
+  readonly runningBackgroundCommandItems?: Effect.Effect<ReadonlySet<string>>;
+  /**
    * Set only if all session background tasks and tool calls end with its process. Releasing the
    * session then clears its task roster and interrupts its open tool calls; otherwise threads
    * must keep Waiting.

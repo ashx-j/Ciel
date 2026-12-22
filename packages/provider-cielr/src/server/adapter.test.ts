@@ -559,6 +559,12 @@ const withSession = (
     /** The latest state of every item of the session's turns, by id. */
     readonly items: () => ReadonlyArray<OrchestrationV2TurnItem>;
     readonly received: () => ReadonlyArray<typeof WireLine.Type>;
+    /** The items as soon as they satisfy `ready`. */
+    readonly itemsOnce: (
+      ready: (items: ReadonlyArray<OrchestrationV2TurnItem>) => boolean,
+    ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>>;
+    /** The commands the adapter says still run after their turn. */
+    readonly runningCommands: Effect.Effect<ReadonlySet<string>>;
     /** Makes the agent send these once it has every prompt, with no prompt behind them. */
     readonly agentSends: (steps: ReadonlyArray<AgentStep>) => Effect.Effect<void>;
   }) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>,
@@ -609,6 +615,7 @@ const withSession = (
     let prompts = 0;
     const assistantTexts = new Map<string, string>();
     const items = new Map<string, OrchestrationV2TurnItem>();
+    const itemUpdates = yield* Queue.unbounded<void>();
     const nativeTurnIds: Array<string | null | undefined> = [];
     const endedTurns = new Map<string, OrchestrationV2ProviderTurn>();
     const turns = yield* Queue.unbounded<ProviderTurnId>();
@@ -636,7 +643,7 @@ const withSession = (
               : Effect.void;
           case "turn_item.updated":
             items.set(event.turnItem.id, event.turnItem);
-            return Effect.void;
+            return Queue.offer(itemUpdates, undefined);
           case "message.updated":
             if (event.message.role === "assistant") {
               assistantTexts.set(event.message.id, event.message.text);
@@ -769,6 +776,12 @@ const withSession = (
       continuationAsked: Queue.size(continuations).pipe(Effect.map((size) => size > 0)),
       nativeTurnIds: () => nativeTurnIds,
       items: () => [...items.values()],
+      itemsOnce: (ready) =>
+        Effect.gen(function* () {
+          while (!ready([...items.values()])) yield* Queue.take(itemUpdates);
+          return [...items.values()];
+        }),
+      runningCommands: runtime.runningBackgroundCommandItems ?? Effect.succeed(new Set<string>()),
       received: () =>
         NodeFS.readFileSync(requestLogPath, "utf8")
           .split("\n")
@@ -1145,6 +1158,40 @@ describe("turns cielR starts itself", () => {
         yield* startWakeRun;
         assert.deepEqual(yield* ended, { status: "completed", text: "BUILT" });
       }),
+    ),
+  );
+
+  it.live("keeps a stopped turn's commands running until they end, or a Stop between turns", () =>
+    withSession(
+      ({ start, startWakeRun, stop, ended, items, itemsOnce, runningCommands, agentSends }) =>
+        Effect.gen(function* () {
+          const rows = (current: ReadonlyArray<OrchestrationV2TurnItem>) =>
+            commands(current).map(({ input, status }) => [input, status]);
+          yield* start("background-open");
+          yield* itemsOnce((current) => rows(current).length === 2);
+          yield* stop;
+          assert.strictEqual((yield* ended).status, "interrupted");
+          assert.deepEqual(rows(items()), [
+            ["npm run dev", "running"],
+            ["npm run build", "running"],
+          ]);
+          assert.deepEqual([...(yield* runningCommands)], ["tool-dev", "tool-build"]);
+          yield* agentSends([
+            { turnId: "wake", update: exits("build") },
+            { turnId: "wake", update: says("BUILT") },
+            { turnId: "wake", update: usage, turnEnd: true },
+          ]);
+          yield* startWakeRun;
+          assert.deepEqual(yield* ended, { status: "completed", text: "BUILT" });
+          assert.deepEqual([...(yield* runningCommands)], ["tool-dev"]);
+          yield* stop;
+          assert.deepEqual([...(yield* runningCommands)], []);
+          const stopped = yield* itemsOnce((current) => rows(current)[0]?.[1] !== "running");
+          assert.deepEqual(rows(stopped), [
+            ["npm run dev", "interrupted"],
+            ["npm run build", "completed"],
+          ]);
+        }),
     ),
   );
 

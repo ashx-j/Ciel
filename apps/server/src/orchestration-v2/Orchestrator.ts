@@ -14030,10 +14030,34 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           .pipe(Effect.catchCause(() => Effect.succeed(true)))
       );
     });
+    // Force stop also ends the provider session, and every command with it.
+    const forced =
+      input.command.type === "thread.background-work.settle" && input.command.reason !== undefined;
+    const stoppedSessionId = input.projection.providerThreads.find(
+      (candidate) => candidate.id === input.stoppedProviderThreadId,
+    )?.providerSessionId;
+    const stoppedSession =
+      forced || stoppedSessionId == null
+        ? Option.none()
+        : yield* providerSessions
+            .get(stoppedSessionId)
+            .pipe(Effect.orElseSucceed(() => Option.none()));
+    const commandsLeftRunning = Option.isSome(stoppedSession)
+      ? yield* (
+          stoppedSession.value.runningBackgroundCommandItems ?? Effect.succeed(new Set<string>())
+        )
+      : new Set<string>();
     for (const item of pendingBackgroundTurnItems({
       turnItems: input.projection.turnItems,
       runs: input.projection.runs,
     })) {
+      if (
+        item.providerThreadId === input.stoppedProviderThreadId &&
+        item.nativeItemRef?.nativeId != null &&
+        commandsLeftRunning.has(item.nativeItemRef.nativeId)
+      ) {
+        continue;
+      }
       const itemRunOrdinal = item.runId === null ? undefined : runOrdinals.get(item.runId);
       if (itemRunOrdinal !== undefined && itemRunOrdinal > input.throughRunOrdinal) continue;
       const providerThreadId = item.providerThreadId ?? null;
