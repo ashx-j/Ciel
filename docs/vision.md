@@ -42,7 +42,7 @@ Later:
 Not planned:
 
 - A web app. Ash may revisit this much later.
-- A hosted relay or user accounts. Machines connect over SSH and direct websocket.
+- A hosted relay or user accounts for anything in this repository. Machines connect over SSH and direct websocket. Paid features are the one exception, see below.
 
 ## Design phase
 
@@ -58,7 +58,7 @@ Requirements Ash has already set for the UI and the multi-machine workflow:
 
 ## Open source and paid features
 
-The code in this repository is open source under the MIT license. Ash plans paid features on a backend that stays closed source and lives outside this repository. None of it is planned work yet. The example so far is integrated disposable cloud VMs. Other ideas would be tools developers use daily.
+The code in this repository is open source under the MIT license. Paid features may come later on a closed source backend outside this repository, which would hold their accounts and billing. None are planned.
 
 ## Visibility
 
