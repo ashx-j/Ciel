@@ -3582,8 +3582,17 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           for (const [toolCallId, owner] of owners) {
             const tool = owner.tools.get(toolCallId);
             const status = tool === undefined ? undefined : toolStatus(tool.status);
-            if (tool !== undefined && (status === "pending" || status === "running"))
-              yield* emitTool(owner, tool, terminalStatus);
+            if (tool === undefined || (status !== "pending" && status !== "running")) continue;
+            // A command that ended before its prompt settled still waits here with its result.
+            const completion =
+              tool.backgroundCommandTaskId === undefined
+                ? undefined
+                : owner.backgroundCommands.get(tool.backgroundCommandTaskId);
+            yield* emitTool(
+              owner,
+              completion?.output === undefined ? tool : setToolOutputText(tool, completion.output),
+              completion?.status ?? terminalStatus,
+            );
           }
         });
         const clearTerminatedBackgroundWork = Effect.fnUntraced(function* () {

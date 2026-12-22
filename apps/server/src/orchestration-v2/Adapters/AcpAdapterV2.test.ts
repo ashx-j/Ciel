@@ -12756,6 +12756,17 @@ describe("AcpAdapterV2", () => {
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 
+  it.effect("keeps the result of a Grok background shell that ended before its agent's exit", () =>
+    Effect.gen(function* () {
+      const harness = yield* startGrokBackgroundShellTurn("grok-dev-server-end-then-exit");
+      yield* harness.startDevServer;
+      yield* harness.complete("call-dev-server", { output: "done\n", exit_code: 0 });
+      const row = (yield* harness.exit).rows.at(-1);
+      assert.equal(row?.status, "completed");
+      assert.equal(row?.type === "command_execution" ? row.output : undefined, "done\n");
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
+  );
+
   it.effect("keeps a streaming Grok background shell running on its run after settling", () =>
     Effect.gen(function* () {
       const harness = yield* startGrokBackgroundShellTurn("grok-dev-server-progress");
