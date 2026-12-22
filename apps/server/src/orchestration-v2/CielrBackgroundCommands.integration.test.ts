@@ -11,6 +11,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import { CielrChatgptSettings } from "@t3tools/provider-cielr/settings";
 import { cielrFakeAgentUrl, makeCielrAdapterV2 } from "@t3tools/provider-cielr/testing";
@@ -272,6 +273,10 @@ it.live("stops a thread's commands one by one", () =>
       ]);
       // A second stop, for example from another client, finds it ended.
       yield* threads.stopBackgroundCommand({ threadId, itemId: build.id });
+      const unknown = yield* Effect.flip(
+        threads.stopBackgroundCommand({ threadId, itemId: TurnItemId.make("None") }),
+      );
+      assert.strictEqual(unknown.reason, "not-found");
 
       const dev = turnItems.find(
         (item) => item.type === "command_execution" && item.input === "npm run dev",

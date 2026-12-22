@@ -4723,12 +4723,14 @@ export class OrchestrationV2StopBackgroundCommandError extends Schema.TaggedErro
   {
     threadId: ThreadId,
     itemId: TurnItemId,
-    reason: Schema.Literals(["unsupported", "unavailable", "stop-failed"]),
+    reason: Schema.Literals(["not-found", "unsupported", "unavailable", "stop-failed"]),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
     switch (this.reason) {
+      case "not-found":
+        return "This thread has no such command.";
       case "unsupported":
         return "This provider cannot stop one background command.";
       case "unavailable":

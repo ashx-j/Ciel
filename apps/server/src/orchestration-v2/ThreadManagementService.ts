@@ -1793,17 +1793,17 @@ const make = Effect.gen(function* () {
         reason,
         ...(cause === undefined ? {} : { cause }),
       });
-    const records = yield* orchestrator
-      .getThreadRecords(input.threadId, ["turnItems", "providerThreads"], {
-        turnItemTypes: ["command_execution"],
-        turnItemStatuses: ["pending", "running", "waiting"],
-      })
+    const item = yield* orchestrator
+      .getTurnItem(input)
       .pipe(Effect.mapError((cause) => refuse("unavailable", cause)));
-    const item = records.turnItems.find((candidate) => candidate.id === input.itemId);
+    if (item?.type !== "command_execution") return yield* refuse("not-found");
     // It has ended since the user saw it running, or another client stopped it.
-    if (item === undefined) return;
+    if (!isOrchestrationV2WorkActive(item.status)) return;
+    const { providerThreads } = yield* orchestrator
+      .getThreadRecords(input.threadId, ["providerThreads"])
+      .pipe(Effect.mapError((cause) => refuse("unavailable", cause)));
     const nativeItemId = item.nativeItemRef?.nativeId;
-    const providerThread = records.providerThreads.find(
+    const providerThread = providerThreads.find(
       (candidate) => candidate.id === item.providerThreadId,
     );
     if (nativeItemId == null || providerThread?.providerSessionId == null) {
