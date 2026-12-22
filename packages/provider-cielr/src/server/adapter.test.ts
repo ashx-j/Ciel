@@ -7,6 +7,7 @@ import {
   MessageId,
   type ModelSelection,
   NodeId,
+  type OrchestrationV2TurnItem,
   ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
@@ -449,39 +450,74 @@ const WireLine = Schema.fromJsonString(
   Schema.Struct({
     id: Schema.optional(Schema.Union([Schema.String, Schema.Number])),
     method: Schema.optional(Schema.String),
-    params: Schema.optional(Schema.Struct({ _meta: Schema.optional(Schema.Json) })),
+    params: Schema.optional(
+      Schema.Struct({
+        _meta: Schema.optional(Schema.Json),
+        prompt: Schema.optional(
+          Schema.Array(Schema.Struct({ text: Schema.optional(Schema.String) })),
+        ),
+      }),
+    ),
     result: Schema.optional(Schema.Json),
   }),
 );
 const decodeWireLine = Schema.decodeUnknownSync(WireLine);
+
+/** One thing the fake agent does by itself, see `T3_ACP_SCRIPT_PATH` in its source. */
+type AgentStep =
+  | {
+      readonly turnId: string;
+      readonly update: EffectAcpSchema.SessionUpdate;
+      readonly turnEnd?: true;
+    }
+  | { readonly message: Schema.Json };
+
+type TurnAuthor = ProviderAdapter.ProviderAdapterV2TurnMessage["author"];
 
 /** Runs `body` on a session of the fake agent, with everything the agent received so far. */
 const withSession = (
   body: (session: {
     readonly start: (
       text: string,
-      author?: ProviderAdapter.ProviderAdapterV2TurnMessage["author"],
+      author?: TurnAuthor,
     ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
+    /** Starts the run Ciel opens for a turn cielR started, once the adapter asked for it. */
+    readonly startWakeRun: Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
     readonly steer: (
       text: string,
-      author?: ProviderAdapter.ProviderAdapterV2TurnMessage["author"],
+      author?: TurnAuthor,
     ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
+    /** Stops the running turn as the user's Stop does. */
+    readonly stop: Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
     readonly respond: (
       answer: Omit<ProviderAdapter.ProviderAdapterV2RuntimeRequestResponseInput, "requestId">,
     ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
-    readonly ended: Effect.Effect<void>;
+    /** The next turn's end: its status and the assistant text sent since the last end. */
+    readonly ended: Effect.Effect<{ readonly status: string; readonly text: string }>;
+    /** Whether the adapter asked for another wake run that has not started. */
+    readonly continuationAsked: Effect.Effect<boolean>;
+    /** The id each ended turn has in cielR. */
+    readonly nativeTurnIds: () => ReadonlyArray<string | null | undefined>;
+    /** The latest state of every item of the session's turns, by id. */
+    readonly items: () => ReadonlyArray<OrchestrationV2TurnItem>;
     readonly received: () => ReadonlyArray<typeof WireLine.Type>;
+    /** Makes the agent send these once it has every prompt, with no prompt behind them. */
+    readonly agentSends: (steps: ReadonlyArray<AgentStep>) => Effect.Effect<void>;
   }) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>,
+  runtimeMode: RuntimeMode = "approval-required",
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "ciel-cielr-author-" });
+    const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "ciel-cielr-session-" });
     const requestLogPath = path.join(directory, "requests.ndjson");
+    const scriptPath = path.join(directory, "script.ndjson");
     yield* fileSystem.writeFileString(requestLogPath, "");
+    yield* fileSystem.writeFileString(scriptPath, "");
     const agentPath = yield* path.fromFileUrl(
       new URL("./testFixtures/cielr-acp-agent.mjs", import.meta.url),
     );
+    const continuations = yield* Queue.unbounded<void>();
     const adapter = yield* makeCielrAdapterV2({
       route: "chatgpt",
       instanceId,
@@ -492,43 +528,72 @@ const withSession = (
         command: process.execPath,
         args: [agentPath],
         cwd: runtimeInput.cwd,
-        env: { T3_ACP_REQUEST_LOG_PATH: requestLogPath },
+        env: { T3_ACP_REQUEST_LOG_PATH: requestLogPath, T3_ACP_SCRIPT_PATH: scriptPath },
       }),
+      continuationRequests: { offer: () => Queue.offer(continuations, undefined) },
     });
-    const threadId = ThreadId.make("cielr-author-thread");
+    const threadId = ThreadId.make("cielr-session-thread");
     const modelSelection = select("gpt-6-astra");
     const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-      runtimeMode: "full-access",
+      runtimeMode,
       interactionMode: "default",
       cwd: directory,
     });
     const runtime = yield* adapter.openSession({
       threadId,
-      providerSessionId: ProviderSessionId.make("cielr-author-session"),
+      providerSessionId: ProviderSessionId.make("cielr-session"),
       modelSelection,
       runtimePolicy,
     });
     const providerThread = yield* runtime.ensureThread({ threadId, modelSelection, runtimePolicy });
     const now = yield* DateTime.now;
-    const runId = RunId.make("run");
+    let ordinal = 0;
+    let prompts = 0;
+    const assistantTexts = new Map<string, string>();
+    const items = new Map<string, OrchestrationV2TurnItem>();
+    const nativeTurnIds: Array<string | null | undefined> = [];
     const turns = yield* Queue.unbounded<ProviderTurnId>();
     const requests = yield* Queue.unbounded<RuntimeRequestId>();
-    const ends = yield* Queue.unbounded<void>();
+    const ends = yield* Queue.unbounded<{ readonly status: string; readonly text: string }>();
     yield* runtime.events.pipe(
       Stream.runForEach((event) => {
-        if (event.type === "provider_turn.updated" && event.providerTurn.status === "running") {
-          return Queue.offer(turns, event.providerTurn.id);
+        switch (event.type) {
+          case "provider_turn.updated":
+            if (event.providerTurn.status === "running") {
+              return Queue.offer(turns, event.providerTurn.id);
+            }
+            nativeTurnIds.push(
+              event.providerTurn.nativeTurnRef?.strength === "strong"
+                ? event.providerTurn.nativeTurnRef.nativeId
+                : undefined,
+            );
+            return Effect.void;
+          case "runtime_request.updated":
+            return event.runtimeRequest.status === "pending"
+              ? Queue.offer(requests, event.runtimeRequest.id)
+              : Effect.void;
+          case "turn_item.updated":
+            items.set(event.turnItem.id, event.turnItem);
+            return Effect.void;
+          case "message.updated":
+            if (event.message.role === "assistant") {
+              assistantTexts.set(event.message.id, event.message.text);
+            }
+            return Effect.void;
+          case "turn.terminal": {
+            const text = [...assistantTexts.values()].join("");
+            assistantTexts.clear();
+            return Queue.offer(ends, { status: event.status, text });
+          }
+          default:
+            return Effect.void;
         }
-        if (event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending") {
-          return Queue.offer(requests, event.runtimeRequest.id);
-        }
-        return event.type === "turn.terminal" ? Queue.offer(ends, undefined) : Effect.void;
       }),
       Effect.forkScoped,
     );
     const message = (
       text: string,
-      author: ProviderAdapter.ProviderAdapterV2TurnMessage["author"],
+      author: TurnAuthor,
     ): ProviderAdapter.ProviderAdapterV2TurnMessage => ({
       createdBy: "user",
       creationSource: "web",
@@ -537,18 +602,19 @@ const withSession = (
       attachments: [],
       ...(author === undefined ? {} : { author }),
     });
-    yield* body({
-      start: (text, author) =>
-        runtime.startTurn({
+    const startTurn = (turnMessage: ProviderAdapter.ProviderAdapterV2TurnMessage) =>
+      Effect.suspend(() => {
+        ordinal += 1;
+        return runtime.startTurn({
           appThread: {
             createdBy: "user",
             creationSource: "web",
             id: threadId,
-            projectId: ProjectId.make("cielr-author-project"),
-            title: "cielR authors",
+            projectId: ProjectId.make("cielr-session-project"),
+            title: "cielR session",
             providerInstanceId: instanceId,
             modelSelection,
-            runtimeMode: "full-access",
+            runtimeMode: runtimePolicy.runtimeMode,
             interactionMode: "default",
             branch: null,
             worktreePath: null,
@@ -564,26 +630,54 @@ const withSession = (
             deletedAt: null,
           },
           threadId,
-          runId,
-          runOrdinal: 1,
-          providerTurnOrdinal: 1,
-          attemptId: RunAttemptId.make("attempt"),
-          rootNodeId: NodeId.make("node"),
+          runId: RunId.make(`run-${ordinal}`),
+          runOrdinal: ordinal,
+          providerTurnOrdinal: ordinal,
+          attemptId: RunAttemptId.make(`attempt-${ordinal}`),
+          rootNodeId: NodeId.make(`node-${ordinal}`),
           providerThread,
-          message: message(text, author),
+          message: turnMessage,
           modelSelection,
           runtimePolicy,
+        });
+      });
+    const turnIds = new Set<ProviderTurnId>();
+    const runningTurn = Effect.gen(function* () {
+      while (turnIds.size < ordinal) turnIds.add(yield* Queue.take(turns));
+      return [...turnIds].at(-1)!;
+    });
+    yield* body({
+      start: (text, author) =>
+        Effect.suspend(() => {
+          prompts += 1;
+          return startTurn(message(text, author));
         }),
+      startWakeRun: Queue.take(continuations).pipe(
+        Effect.andThen(
+          startTurn({
+            ...message("Background command ended.", undefined),
+            createdBy: "agent",
+            creationSource: "provider",
+          }),
+        ),
+      ),
       steer: (text, author) =>
         Effect.gen(function* () {
           yield* runtime.steerTurn({
             threadId,
-            runId,
+            runId: RunId.make(`run-${ordinal}`),
             providerThread,
-            providerTurnId: yield* Queue.take(turns),
+            providerTurnId: yield* runningTurn,
             message: message(text, author),
           });
         }),
+      stop: Effect.gen(function* () {
+        yield* runtime.interruptTurn({
+          providerThread,
+          providerTurnId: yield* runningTurn,
+          requestRuntimeRestart: true,
+        });
+      }),
       respond: (answer) =>
         Effect.gen(function* () {
           yield* runtime.respondToRuntimeRequest({
@@ -592,11 +686,21 @@ const withSession = (
           });
         }),
       ended: Queue.take(ends),
+      continuationAsked: Queue.size(continuations).pipe(Effect.map((size) => size > 0)),
+      nativeTurnIds: () => nativeTurnIds,
+      items: () => [...items.values()],
       received: () =>
         NodeFS.readFileSync(requestLogPath, "utf8")
           .split("\n")
           .filter((line) => line.length > 0)
           .map((line) => decodeWireLine(line)),
+      agentSends: (steps) =>
+        Effect.sync(() =>
+          NodeFS.appendFileSync(
+            scriptPath,
+            steps.map((step) => `${JSON.stringify({ ...step, afterPrompts: prompts })}\n`).join(""),
+          ),
+        ),
     });
   }).pipe(Effect.scoped, Effect.provide(layerTest));
 
@@ -660,5 +764,230 @@ describe("who wrote what cielR gets", () => {
         assert.deepEqual(received().find(({ method }) => method === undefined)?.result, result);
       }),
     ),
+  );
+
+  it.live("asks the user a form in full access too", () =>
+    withSession(
+      ({ start, respond, ended, received }) =>
+        Effect.gen(function* () {
+          yield* start("question");
+          yield* respond({ answers: { q1: "Yes" }, answeredByUser: true });
+          yield* ended;
+          assert.deepEqual(received().find(({ method }) => method === undefined)?.result, {
+            action: "accept",
+            content: { q1: "Yes" },
+            _meta: { cielr: { answer: { from: "user" } } },
+          });
+        }),
+      "full-access",
+    ),
+  );
+});
+
+describe("instructions cielR kept", () => {
+  it.live.each([
+    { name: "a cancelled prompt cielR kept", first: "cancelled-kept", resent: false },
+    { name: "a failed prompt cielR kept", first: "rate-limit", resent: false },
+    { name: "an ended prompt cielR did not keep", first: "not-kept", resent: true },
+  ])("after $name, the next prompt sends the instructions again: $resent", ({ first, resent }) =>
+    withSession(({ start, ended, received }) =>
+      Effect.gen(function* () {
+        yield* start(first);
+        yield* ended;
+        yield* start("next");
+        yield* ended;
+        assert.deepEqual(
+          received()
+            .filter(({ method }) => method === "session/prompt")
+            .map(({ params }) =>
+              (params?.prompt ?? []).some(({ text }) => text?.includes("_instructions>") === true),
+            ),
+          [true, resent],
+        );
+      }),
+    ),
+  );
+});
+
+/** The fake agent's only session. */
+const AGENT_SESSION = "6f1c1a52-2d0c-4d55-9a53-0d6c3f0b6a11";
+
+describe("turns cielR starts itself", () => {
+  const says = (text: string) =>
+    ({
+      sessionUpdate: "agent_message_chunk",
+      content: { type: "text", text },
+    }) satisfies EffectAcpSchema.SessionUpdate;
+  const usage = { sessionUpdate: "usage_update", used: 100, size: 1000 } as const;
+  const exits = (task: string) =>
+    ({
+      sessionUpdate: "tool_call_update",
+      toolCallId: `tool-${task}`,
+      status: "completed",
+      content: [{ type: "content", content: { type: "text", text: `${task} output` } }],
+      rawOutput: { type: "background_exited", taskId: `task-${task}`, exitCode: 0 },
+    }) satisfies EffectAcpSchema.SessionUpdate;
+  const commands = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>
+    items.flatMap((item) => (item.type === "command_execution" ? [item] : []));
+
+  it.live("shows a wake while another background command still runs, to its marked end", () =>
+    withSession(({ start, startWakeRun, ended, items, agentSends }) =>
+      Effect.gen(function* () {
+        yield* start("background");
+        assert.deepEqual(yield* ended, { status: "completed", text: "STARTED" });
+        yield* agentSends([
+          { turnId: "wake", update: exits("build") },
+          { turnId: "wake", update: says("BUILT ") },
+          // A model request's usage, before the turn's last request.
+          { turnId: "wake", update: usage },
+        ]);
+        yield* startWakeRun;
+        yield* agentSends([
+          { turnId: "wake", update: says("AND_CHECKED") },
+          { turnId: "wake", update: usage, turnEnd: true },
+        ]);
+        assert.deepEqual(yield* ended, { status: "completed", text: "BUILT AND_CHECKED" });
+        assert.deepEqual(
+          commands(items()).map(({ input, status }) => [input, status]),
+          [
+            ["npm run dev", "running"],
+            ["npm run build", "completed"],
+          ],
+        );
+      }),
+    ),
+  );
+
+  it.live("keeps the order of a wake's text that streams while its run starts", () =>
+    withSession(({ start, startWakeRun, ended, agentSends }) =>
+      Effect.gen(function* () {
+        const words = Array.from({ length: 400 }, (_, index) => `${index} `);
+        yield* start("hello");
+        yield* ended;
+        yield* agentSends([
+          ...words.map((word) => ({ turnId: "wake", update: says(word) })),
+          { turnId: "wake", update: usage, turnEnd: true },
+        ]);
+        yield* startWakeRun;
+        assert.deepEqual(yield* ended, { status: "completed", text: words.join("") });
+      }),
+    ),
+  );
+
+  it.live("names the wake's turn on its run, so that the user can fork from it", () =>
+    withSession(({ start, startWakeRun, ended, nativeTurnIds, agentSends }) =>
+      Effect.gen(function* () {
+        yield* start("hello");
+        yield* ended;
+        yield* agentSends([
+          { turnId: "wake", update: says("DONE") },
+          { turnId: "wake", update: usage, turnEnd: true },
+        ]);
+        yield* startWakeRun;
+        yield* ended;
+        assert.strictEqual(nativeTurnIds().at(-1), "wake");
+      }),
+    ),
+  );
+
+  it.live("asks the user for a permission a wake needs, and lets a prompt join the wake", () =>
+    withSession(({ start, startWakeRun, steer, respond, ended, received, agentSends }) =>
+      Effect.gen(function* () {
+        yield* start("background");
+        yield* ended;
+        yield* agentSends([
+          { turnId: "wake", update: exits("build") },
+          { turnId: "wake", update: says("ASKING ") },
+          {
+            message: {
+              jsonrpc: "2.0",
+              id: 7,
+              method: "session/request_permission",
+              params: {
+                sessionId: AGENT_SESSION,
+                toolCall: { toolCallId: "push", title: "git push", kind: "execute" },
+                options: [{ optionId: "allow_once", name: "Allow once", kind: "allow_once" }],
+              },
+            },
+          },
+        ]);
+        yield* startWakeRun;
+        yield* respond({ decision: "accept" });
+        yield* steer("Also tell me how long it ran");
+        assert.deepEqual(yield* ended, { status: "completed", text: "ASKING steered" });
+        assert.deepEqual(received().find(({ id, method }) => id === 7 && !method)?.result, {
+          outcome: { outcome: "selected", optionId: "allow_once" },
+        });
+      }),
+    ),
+  );
+
+  it.live("shows a wake after the user stopped the turn, and nothing more of that turn", () =>
+    withSession(({ start, startWakeRun, stop, ended, agentSends }) =>
+      Effect.gen(function* () {
+        yield* start("background");
+        yield* ended;
+        yield* start("stoppable");
+        yield* stop;
+        assert.strictEqual((yield* ended).status, "interrupted");
+        yield* agentSends([
+          { turnId: "stoppable", update: says("LATE") },
+          { turnId: "wake", update: exits("build") },
+          { turnId: "wake", update: says("BUILT") },
+          { turnId: "wake", update: usage, turnEnd: true },
+        ]);
+        yield* startWakeRun;
+        assert.deepEqual(yield* ended, { status: "completed", text: "BUILT" });
+      }),
+    ),
+  );
+
+  it.live("shows a stopped wake as stopped, and starts no run for what it still sends", () =>
+    withSession(({ start, startWakeRun, stop, ended, continuationAsked, agentSends }) =>
+      Effect.gen(function* () {
+        yield* start("hello");
+        yield* ended;
+        yield* agentSends([{ turnId: "wake", update: says("WORKING") }]);
+        yield* startWakeRun;
+        yield* stop;
+        assert.deepEqual(yield* ended, { status: "interrupted", text: "WORKING" });
+        yield* agentSends([
+          { turnId: "wake", update: exits("build") },
+          { turnId: "wake", update: usage, turnEnd: true },
+        ]);
+        yield* start("hello");
+        assert.deepEqual(yield* ended, { status: "completed", text: "prompt" });
+        assert.isFalse(yield* continuationAsked);
+      }),
+    ),
+  );
+
+  it.live.each([{ inWake: false }, { inWake: true }])(
+    "shows cielR's notice about paid usage, in a wake: $inWake",
+    ({ inWake }) =>
+      withSession(({ start, startWakeRun, ended, items, agentSends }) =>
+        Effect.gen(function* () {
+          const notice = {
+            sessionUpdate: "notice",
+            severity: "warning",
+            title: "Extra usage",
+            description: "This turn is billed on top of the plan.",
+          } as const;
+          yield* start(inWake ? "hello" : "open");
+          if (inWake) yield* ended;
+          yield* agentSends([
+            { turnId: inWake ? "wake" : "open", update: notice },
+            { turnId: inWake ? "wake" : "open", update: usage, turnEnd: true },
+          ]);
+          if (inWake) yield* startWakeRun;
+          assert.strictEqual((yield* ended).status, "completed");
+          assert.deepEqual(
+            items().flatMap((item) =>
+              item.type === "system_notice" ? [[item.level, item.title, item.message]] : [],
+            ),
+            [["warning", "Extra usage", "Extra usage\n\nThis turn is billed on top of the plan."]],
+          );
+        }),
+      ),
   );
 });

@@ -1,7 +1,7 @@
 // A cielR ACP agent with the ChatGPT route's options from reference/wire/set-config-option.ndjson.
-// An option value not offered fails with -32602. T3_ACP_REQUEST_LOG_PATH records every request.
-// A prompt runs 1 turn and answers naming it, as in reference/wire. A prompt sent while a turn is
-// open joins it as a steer (steer.ndjson). The prompt texts in `session/prompt` run other cases.
+// T3_ACP_REQUEST_LOG_PATH records every request. The prompt texts in `session/prompt` pick a case.
+// A line appended to T3_ACP_SCRIPT_PATH makes the agent act by itself once it got `afterPrompts`
+// prompts: `{ turnId, update, turnEnd? }` sends an update, and `{ message }` sends any message.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeReadline from "node:readline";
@@ -82,6 +82,30 @@ const runTurn = (session, text) => {
   return turnId;
 };
 
+/** Starts 1 background command: its call stays in progress, with the task id as raw output. */
+const startBackground = (session, turnId, task) => {
+  const send = (update) =>
+    write({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: { sessionId: session, update, _meta: { cielr: { turnId } } },
+    });
+  send({
+    sessionUpdate: "tool_call",
+    toolCallId: `tool-${task}`,
+    title: `npm run ${task}`,
+    kind: "execute",
+    status: "pending",
+    rawInput: { command: `npm run ${task}`, background: true },
+  });
+  send({
+    sessionUpdate: "tool_call_update",
+    toolCallId: `tool-${task}`,
+    status: "in_progress",
+    rawOutput: { type: "background_started", taskId: `task-${task}` },
+  });
+};
+
 const answer = (id, stopReason, cielr) =>
   write({ jsonrpc: "2.0", id, result: { stopReason, _meta: { cielr } } });
 
@@ -92,13 +116,48 @@ const fail = (id, data) =>
 let openTurn;
 let heldPrompt;
 
+const scriptPath = process.env.T3_ACP_SCRIPT_PATH;
+let prompts = 0;
+let played = 0;
+const playScript = () => {
+  if (!scriptPath) return;
+  const lines = NodeFS.readFileSync(scriptPath, "utf8").split("\n").slice(0, -1);
+  for (const line of lines.slice(played)) {
+    const { afterPrompts, turnId, update, turnEnd, message } = JSON.parse(line);
+    if (prompts < afterPrompts) return;
+    played += 1;
+    if (message !== undefined) {
+      write(message);
+      continue;
+    }
+    openTurn = turnEnd ? undefined : turnId;
+    const cielr = turnEnd ? { turnId, turnEnd } : { turnId };
+    write({
+      jsonrpc: "2.0",
+      method: "session/update",
+      params: { sessionId, update, _meta: { cielr } },
+    });
+    if (turnEnd && heldPrompt !== undefined) {
+      answer(heldPrompt, "end_turn", { kept: true, turnId });
+      heldPrompt = undefined;
+    }
+  }
+};
+setInterval(playScript, 5).unref();
+
 for await (const line of NodeReadline.createInterface({ input: process.stdin })) {
   const request = JSON.parse(line);
   if (process.env.T3_ACP_REQUEST_LOG_PATH) {
     NodeFS.appendFileSync(process.env.T3_ACP_REQUEST_LOG_PATH, `${line}\n`);
   }
+  if (request.method === "session/cancel" && heldPrompt !== undefined) {
+    answer(heldPrompt, "cancelled", { kept: true, turnId: openTurn });
+    openTurn = undefined;
+    heldPrompt = undefined;
+  }
   if (request.id === undefined) continue;
   if (request.method === undefined) {
+    if (heldPrompt === undefined) continue;
     sendUpdate(sessionId, openTurn, "prompt", true);
     answer(heldPrompt, "end_turn", { kept: true, turnId: openTurn });
     openTurn = undefined;
@@ -141,6 +200,9 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
       break;
     }
     case "session/prompt": {
+      // What the test sent before this prompt goes out before its answer.
+      playScript();
+      prompts += 1;
       const session = request.params.sessionId;
       const sent = request.params.prompt.map((block) => block.text ?? "").join("");
       const text = /<user_request>\n([^]*)\n<\/user_request>/.exec(sent)?.[1] ?? sent;
@@ -154,6 +216,22 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
             kept: false,
           });
           continue;
+        // Cancelled after its message was kept, or refused before it was.
+        case "cancelled-kept":
+          answer(request.id, "cancelled", { kept: true, turnId: runTurn(session, "prompt") });
+          continue;
+        case "not-kept":
+          answer(request.id, "end_turn", { kept: false, turnId: runTurn(session, "prompt") });
+          continue;
+        // Starts 2 background commands that outlive the turn (background.ndjson).
+        case "background": {
+          const turnId = NodeCrypto.randomUUID();
+          for (const task of ["dev", "build"]) startBackground(session, turnId, task);
+          sendUpdate(session, turnId, "STARTED");
+          sendUpdate(session, turnId, "", true);
+          answer(request.id, "end_turn", { kept: true, turnId });
+          continue;
+        }
         // Cancelled before any turn, then a wake turn.
         case "cancel":
           answer(request.id, "cancelled", { kept: false });
@@ -200,6 +278,12 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
           }
           heldPrompt = request.id;
           sendUpdate(session, openTurn, "prompt");
+          continue;
+        // Starts a turn named by its text, which a cancel or `T3_ACP_SCRIPT_PATH` ends.
+        case "open":
+        case "stoppable":
+          openTurn = text;
+          heldPrompt = request.id;
           continue;
         // Fails without joining the open turn, which then ends.
         case "busy":

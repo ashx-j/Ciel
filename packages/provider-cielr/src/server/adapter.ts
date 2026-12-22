@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import type * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import type * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
 
 import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
@@ -68,15 +69,22 @@ const CielrProviderCapabilitiesV2 = {
   },
 } satisfies OrchestrationV2ProviderCapabilities;
 
-const CielrTurnMeta = Schema.Struct({
-  cielr: Schema.Struct({ turnId: Schema.optional(Schema.String) }),
+const CielrMeta = Schema.Struct({
+  cielr: Schema.Struct({
+    turnId: Schema.optional(Schema.String),
+    turnEnd: Schema.optional(Schema.Boolean),
+    kept: Schema.optional(Schema.Boolean),
+  }),
 });
-const decodeCielrTurnMeta = Schema.decodeUnknownOption(CielrTurnMeta);
+const decodeCielrMeta = Schema.decodeUnknownOption(CielrMeta);
 
-/** The turn id in `_meta.cielr`, on an update's params or a prompt's result. */
-function cielrTurnId(meta: unknown): string | undefined {
-  return Option.getOrUndefined(decodeCielrTurnMeta(meta))?.cielr.turnId;
+/** `_meta.cielr` on an update's params or a prompt's result. */
+function cielrMeta(meta: unknown) {
+  return Option.getOrUndefined(decodeCielrMeta(meta))?.cielr;
 }
+
+const cielrUpdateTurnId = (notification: EffectAcpSchema.SessionNotification) =>
+  cielrMeta(notification._meta)?.turnId;
 
 /** cielR's Auto reviewer takes only the text of a `user` request for the user's words. */
 function cielrRequestMeta(author: ProviderAdapter.ProviderAdapterV2TurnMessage["author"]) {
@@ -134,6 +142,7 @@ const CielrErrorData = Schema.Struct({
   retryable: Schema.optional(Schema.Boolean),
   resetAt: Schema.optional(Schema.String),
   turnId: Schema.optional(Schema.String),
+  kept: Schema.optional(Schema.Boolean),
 });
 const decodeCielrErrorData = Schema.decodeUnknownOption(CielrErrorData);
 const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
@@ -159,7 +168,7 @@ function findAcpRequestError(cause: unknown): EffectAcpErrors.AcpRequestError | 
   return undefined;
 }
 
-/** cielR's error data on a failed request: its class, and on a prompt the turn it named. */
+/** cielR's error data on a failed request: its class, and on a prompt its turn and `kept`. */
 function cielrErrorData(cause: unknown) {
   const error = findAcpRequestError(cause);
   return error === undefined ? undefined : Option.getOrUndefined(decodeCielrErrorData(error.data));
@@ -205,25 +214,6 @@ function backgroundTaskId(
   return output?.type === type && typeof output.taskId === "string" && output.taskId.length > 0
     ? output.taskId
     : undefined;
-}
-
-function toolContentText(toolCall: AcpToolCallState): string {
-  const content = toolCall.data.content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .flatMap((entry: unknown) => {
-      if (typeof entry !== "object" || entry === null || !("content" in entry)) return [];
-      const block = entry.content;
-      return typeof block === "object" &&
-        block !== null &&
-        "type" in block &&
-        block.type === "text" &&
-        "text" in block &&
-        typeof block.text === "string"
-        ? [block.text]
-        : [];
-    })
-    .join("");
 }
 
 function customModelSlugs(customModels: ReadonlyArray<CustomModelSetting>): ReadonlyArray<string> {
@@ -328,6 +318,7 @@ const makeCielrAcpRuntime = Effect.fn("makeCielrAcpRuntime")(function* (
       ownDescendantProcessGroups: processGroupPlatform === "linux",
       ownDetachedProcessGroup: true,
       processGroupPlatform,
+      turnIdOf: cielrUpdateTurnId,
     }),
   );
   return yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
@@ -362,7 +353,7 @@ export function makeCielrAcpAdapterFlavor(options: CielrAdapterV2Options): AcpAd
             )
             .pipe(
               Effect.tap((response) =>
-                Effect.sync(() => turns.answered(cielrTurnId(response._meta))),
+                Effect.sync(() => turns.answered(cielrMeta(response._meta)?.turnId)),
               ),
               Effect.tapError((error) => {
                 const data = cielrErrorData(error);
@@ -374,7 +365,7 @@ export function makeCielrAcpAdapterFlavor(options: CielrAdapterV2Options): AcpAd
             ),
         handleSessionUpdate: (handler) =>
           runtime.handleSessionUpdate((notification) => {
-            if (cielrTurnId(notification._meta) !== undefined) {
+            if (cielrUpdateTurnId(notification) !== undefined) {
               sessions.add(notification.sessionId);
               turnsBySession.set(notification.sessionId, turns);
             }
@@ -401,7 +392,7 @@ export function makeCielrAcpAdapterFlavor(options: CielrAdapterV2Options): AcpAd
     }),
     forkFromTurn: {
       supported: () => true,
-      nativeTurnId: (notification) => cielrTurnId(notification._meta),
+      nativeTurnId: cielrUpdateTurnId,
       forkMeta: (turnId) => ({ cielr: { turnId } }),
     },
     customModels,
@@ -416,10 +407,15 @@ export function makeCielrAcpAdapterFlavor(options: CielrAdapterV2Options): AcpAd
     runtimeModeForSessionMode: cielrRuntimeModeForSessionMode,
     permissionDisposition: cielrPermissionDisposition,
     promptFailure: cielrPromptFailure,
+    promptKept: (outcome) =>
+      "result" in outcome
+        ? cielrMeta(outcome.result._meta)?.kept
+        : cielrErrorData(outcome.error)?.kept,
     // No `requiresSignIn`: the shared adapter reads it only when activation fails, and cielR's
     // activation fails only with `session_missing`. A signed-out route fails `session/prompt`
     // with `auth` instead, and `onAuthFailure` rechecks the provider's status then.
     replyEndsWithUsageUpdate: true,
+    isTurnEndUpdate: (notification) => cielrMeta(notification._meta)?.turnEnd === true,
     reportsPerTurnPromptUsage: true,
     // A background command's tool call stays in progress while it runs and ends on a late update.
     isBackgroundCommandTool: (toolCall) =>
@@ -428,20 +424,8 @@ export function makeCielrAcpAdapterFlavor(options: CielrAdapterV2Options): AcpAd
     extractBackgroundTaskId: (toolCall) =>
       backgroundTaskId(toolCall, "background_started") ??
       backgroundTaskId(toolCall, "background_exited"),
-    extractBackgroundTaskCompletion: (toolCall) => {
-      const taskId = backgroundTaskId(toolCall, "background_exited");
-      return taskId === undefined
-        ? []
-        : [
-            {
-              taskId,
-              status: toolCall.status === "failed" ? "failed" : "completed",
-              appendOutput: toolContentText(toolCall),
-            },
-          ];
-    },
     isProviderWakeNotification: (notification) => {
-      const turnId = cielrTurnId(notification._meta);
+      const turnId = cielrUpdateTurnId(notification);
       const turns = turnsBySession.get(notification.sessionId);
       return turnId !== undefined && turns !== undefined && turns.isWake(turnId);
     },
