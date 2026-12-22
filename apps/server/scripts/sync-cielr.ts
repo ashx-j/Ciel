@@ -221,22 +221,44 @@ export const syncCielr = Effect.fn("syncCielr")(function* (options: CielrSyncOpt
   return { lock, copied: true };
 });
 
-/**
- * The lock's platform key for a `build-exe` target, failing when the lock pins no binary for it.
- * The host is `<process.platform>-<arch>`. `--target` uses nodejs.org names, which spell Windows `win`.
- */
+/** The host is `<process.platform>-<arch>`. `--target` uses nodejs.org names, which spell Windows `win`. */
+const cielrPlatform = (target: string | undefined, host: string) =>
+  target === undefined ? host : target.replace(/^win-/, "win32-");
+
+/** The lock's platform key for a `build-exe` target, failing when the lock pins no binary for it. */
 export const lockedCielrPlatform = Effect.fn("lockedCielrPlatform")(function* (
   lock: CielrLock,
   target: string | undefined,
   host: string,
 ) {
-  const platform = target === undefined ? host : target.replace(/^win-/, "win32-");
+  const platform = cielrPlatform(target, host);
   if (lock.platforms[platform] === undefined) {
     return yield* new CielrSyncError({
       message: `cielr.lock.json pins no cielR binary for ${platform}, so this build would ship without one.`,
     });
   }
   return platform;
+});
+
+/**
+ * The cielR a `build-exe` ships: the lock and its platform, or undefined to build without cielR.
+ * A release folder asks for cielR, so the build then fails without it. Without one, a binary that
+ * was never synced is left out, and one that was must match the lock.
+ */
+export const cielrForBuild = Effect.fn("cielrForBuild")(function* (options: {
+  readonly serverDir: string;
+  readonly releaseDir: string | undefined;
+  readonly target: string | undefined;
+  readonly host: string;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const { serverDir, releaseDir, target, host } = options;
+  const wanted = cielrPlatform(target, host);
+  const synced = path.join(serverDir, "cielr", wanted, cielrBinaryName(wanted));
+  if (releaseDir === undefined && !(yield* fs.exists(synced))) return undefined;
+  const { lock } = yield* syncCielr({ serverDir, releaseDir, update: false });
+  return { lock, platform: yield* lockedCielrPlatform(lock, target, host) };
 });
 
 /** Copies one platform's locked binary from `apps/server/cielr/` to `<outDir>/cielr/<platform>/`. */

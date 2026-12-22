@@ -363,6 +363,8 @@ describe("provider enabled defaults", () => {
     const codex = ProviderDriverKind.make("codex");
     expect(resolveProviderInstanceEnabled({ driver: grok, config: {} })).toBe(false);
     expect(resolveProviderInstanceEnabled({ driver: codex, config: {} })).toBe(true);
+    const cielr = ProviderDriverKind.make("cielrClaude");
+    expect(resolveProviderInstanceEnabled({ driver: cielr, config: {} })).toBe(false);
     expect(
       resolveProviderInstanceEnabled({ driver: ProviderDriverKind.make("ollama"), config: {} }),
     ).toBe(true);
