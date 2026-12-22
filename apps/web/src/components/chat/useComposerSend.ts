@@ -155,6 +155,7 @@ import type { useQueuedRunEdit } from "./useQueuedRunEdit";
 import type { useTimelineFollow } from "./useTimelineFollow";
 import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
 import type { useWorktreeSetup } from "./useWorktreeSetup";
+import { outsideTextOfPrompt, typedByUserMark } from "../../composerOutsideText";
 
 const ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE = 3;
 
@@ -658,6 +659,10 @@ export function useComposerSend(input: ComposerSendInput) {
       const snapshot = snapshotComposerSend({
         ...sendCtx,
         prompt,
+        outsideText: outsideTextOfPrompt(
+          promptAtSend,
+          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+        ),
         sendableTerminalContexts,
         replyTo,
       });
@@ -690,6 +695,7 @@ export function useComposerSend(input: ComposerSendInput) {
         const attachmentIds = boundAttachmentIds(attachments, snapshot.attachments);
         return onSideChat({
           attachments,
+          ...typedByUserMark(snapshot.messageText, snapshot.outsideText),
           ...withMessageContext({
             text: snapshot.messageText || ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
             context: buildMessageContext({
@@ -829,6 +835,10 @@ export function useComposerSend(input: ComposerSendInput) {
     const replyTo =
       useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.replyTo ?? null;
     const promptForSend = withReplyReference(draftPrompt, replyTo);
+    const outsideText = outsideTextOfPrompt(
+      promptAtSend,
+      useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
+    );
     if (warnStrandedThreadContext(promptForSend, composerThreadContexts)) return;
     if (queuedRunEdit.isEditing) {
       // A queued message stays in its thread, so saving `/side` would send it to main.
@@ -850,6 +860,7 @@ export function useComposerSend(input: ComposerSendInput) {
         {
           modelSelection: ctxSelectedModelSelection,
           prompt: promptForSend,
+          outsideText,
           images: composerImages,
           files: composerFiles,
           terminalContexts: composerTerminalContexts,
@@ -990,6 +1001,7 @@ export function useComposerSend(input: ComposerSendInput) {
     const threadIdForSend = activeThread.id;
     const sendSnapshot = snapshotComposerSend({
       prompt: promptForSend,
+      outsideText,
       images: composerImages,
       files: composerFiles,
       terminalContexts: composerTerminalContexts,
@@ -1587,6 +1599,7 @@ export function useComposerSend(input: ComposerSendInput) {
             messageId: messageIdForSend,
             role: "user",
             attachments: turnAttachmentsResult.value,
+            ...typedByUserMark(messageTextForSend, sendSnapshot.outsideText),
             ...withMessageContext({
               text: outgoingMessageText,
               context: buildOutgoingMessageContext(

@@ -179,7 +179,7 @@ function returnUnsentAnswersToThreadDraft(
     }
   }
   if (prompt !== currentPrompt) {
-    store.setPrompt(target, prompt);
+    store.setPrompt(target, prompt, "edited");
     store.addThreadContexts(target, threadContexts, { appendReference: false });
   }
 

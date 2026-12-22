@@ -98,6 +98,13 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
     NodeFS.appendFileSync(process.env.T3_ACP_REQUEST_LOG_PATH, `${line}\n`);
   }
   if (request.id === undefined) continue;
+  if (request.method === undefined) {
+    sendUpdate(sessionId, openTurn, "prompt", true);
+    answer(heldPrompt, "end_turn", { kept: true, turnId: openTurn });
+    openTurn = undefined;
+    heldPrompt = undefined;
+    continue;
+  }
   let result;
   switch (request.method) {
     case "initialize":
@@ -135,7 +142,8 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
     }
     case "session/prompt": {
       const session = request.params.sessionId;
-      const text = request.params.prompt.map((block) => block.text ?? "").join("");
+      const sent = request.params.prompt.map((block) => block.text ?? "").join("");
+      const text = /<user_request>\n([^]*)\n<\/user_request>/.exec(sent)?.[1] ?? sent;
       switch (text) {
         // Fails before any turn.
         case "auth":
@@ -163,6 +171,27 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
           });
           continue;
         }
+        // Asks a form in a turn that ends once the client answered it (question.ndjson).
+        case "question":
+          openTurn = NodeCrypto.randomUUID();
+          heldPrompt = request.id;
+          write({
+            jsonrpc: "2.0",
+            id: 0,
+            method: "elicitation/create",
+            params: {
+              mode: "form",
+              sessionId: session,
+              toolCallId: "ask",
+              message: "Push?",
+              requestedSchema: {
+                type: "object",
+                properties: { q1: { type: "string", title: "Push", description: "Push?" } },
+                required: ["q1"],
+              },
+            },
+          });
+          continue;
         // Starts a turn, or joins the open one and answers its held prompt early, and stays open.
         case "hold":
           if (openTurn === undefined) openTurn = NodeCrypto.randomUUID();

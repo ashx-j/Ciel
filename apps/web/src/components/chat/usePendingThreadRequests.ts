@@ -63,6 +63,7 @@ import { readEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
+import { answeredByUserMark } from "../../composerOutsideText";
 import { toastManager } from "../ui/toast";
 
 import type { ChatComposerHandle } from "./ChatComposer";
@@ -278,7 +279,11 @@ export function usePendingThreadRequests(input: {
   readonly serverProjection: ThreadStructure | null;
   readonly supportsQuestionAttachments: boolean;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
-  readonly setComposerDraftPrompt: (target: ScopedThreadRef | DraftId, prompt: string) => void;
+  readonly setComposerDraftPrompt: (
+    target: ScopedThreadRef | DraftId,
+    prompt: string,
+    source: "edited",
+  ) => void;
   readonly promptRef: { current: string };
   readonly composerRef: RefObject<ChatComposerHandle | null>;
   readonly setThreadError: (threadId: ThreadId, error: string | null) => void;
@@ -479,6 +484,7 @@ export function usePendingThreadRequests(input: {
           threadId: activeThreadId,
           requestId,
           answers: providerAnswers,
+          ...answeredByUserMark(answers, providerAnswers),
           ...(attachmentsByQuestionId.size > 0
             ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
             : {}),
@@ -543,7 +549,7 @@ export function usePendingThreadRequests(input: {
       useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ?? "";
     const nextPrompt = carryDisplacedCustomAnswerIntoPrompt(currentPrompt, displacedAnswer);
     if (nextPrompt !== currentPrompt) {
-      setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+      setComposerDraftPrompt(composerDraftTarget, nextPrompt, "edited");
       displacedAnswers.current.push({
         draft: displacedDraftKey,
         key: `${activePendingRequestKey}:${questionId}`,
@@ -625,7 +631,8 @@ export function usePendingThreadRequests(input: {
       displaced.text,
       later,
     );
-    if (nextPrompt !== currentPrompt) setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+    if (nextPrompt !== currentPrompt)
+      setComposerDraftPrompt(composerDraftTarget, nextPrompt, "edited");
   });
   const onChangeActivePendingUserInputCustomAnswer = makePendingCustomAnswerSetter({
     activePendingUserInput,

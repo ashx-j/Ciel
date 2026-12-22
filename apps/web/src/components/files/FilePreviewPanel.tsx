@@ -937,9 +937,8 @@ function EditableFileSurface({
     for (const annotation of remapped) {
       for (const entry of annotation.metadata.entries) {
         if (entry.kind !== "comment" || !promptCommentIds.has(entry.id)) continue;
-        addReviewComment(
-          composerDraftTarget,
-          buildFileReviewComment({
+        addReviewComment(composerDraftTarget, {
+          ...buildFileReviewComment({
             id: entry.id,
             filePath: relativePath,
             startLine: entry.startLine,
@@ -947,7 +946,8 @@ function EditableFileSurface({
             text: entry.text,
             contents: file.contents,
           }),
-        );
+          typedByUser: true,
+        });
       }
     }
   };
@@ -969,9 +969,8 @@ function EditableFileSurface({
       .flatMap((annotation) => annotation.metadata.entries)
       .find((candidate) => candidate.id === entryId);
     if (entry) {
-      addReviewComment(
-        composerDraftTarget,
-        buildFileReviewComment({
+      addReviewComment(composerDraftTarget, {
+        ...buildFileReviewComment({
           id: entry.id,
           filePath: relativePath,
           startLine: entry.startLine,
@@ -979,7 +978,8 @@ function EditableFileSurface({
           text,
           contents,
         }),
-      );
+        typedByUser: true,
+      });
     }
     setLineAnnotations((current) =>
       current.map((annotation) => ({

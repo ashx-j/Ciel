@@ -166,7 +166,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     const seedPrompt = (draftId: DraftId) => {
       if (options?.prompt === undefined) return;
       if (composerDraftHasUserContent(getComposerDraft(draftId))) return;
-      setPrompt(draftId, options.prompt);
+      setPrompt(draftId, options.prompt, [options.prompt]);
     };
     const currentRouteTarget = getCurrentRouteTarget();
     const carrySourceShell =

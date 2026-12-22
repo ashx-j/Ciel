@@ -1,5 +1,6 @@
 import { classifyCodexManagedError } from "../provider/CodexManagedErrors.ts";
 import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { messageAuthor } from "@t3tools/shared/messageAuthor";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
@@ -2808,6 +2809,7 @@ export const layer: Layer.Layer<
           ...(message.senderThreadId === undefined
             ? {}
             : { senderThreadId: message.senderThreadId }),
+          author: messageAuthor(providerMessage),
         },
         modelSelection: run.modelSelection,
         runtimePolicy: resolvedRuntimePolicy,

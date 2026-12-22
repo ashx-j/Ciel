@@ -20,6 +20,7 @@ const remoteThread = threadContextRecord(scopeThreadRef(remote, ThreadId.make("b
 
 it("detects draft edits during upload preparation without treating upload metadata as an edit", () => {
   const draft: ComposerThreadDraftState = {
+    outsideText: null,
     prompt: "before",
     images: [],
     files: [

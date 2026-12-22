@@ -85,6 +85,13 @@ export const ProviderAdapterV2TurnMessage = Schema.Struct({
   creationSource: OrchestrationV2ConversationMessage.fields.creationSource,
   scheduledTaskId: OrchestrationV2ConversationMessage.fields.scheduledTaskId,
   senderThreadId: OrchestrationV2ConversationMessage.fields.senderThreadId,
+  /** `messageAuthor` of the stored message. Without it nobody knows, so it is not the user's. */
+  author: Schema.optional(
+    Schema.Struct({
+      from: Schema.Literals(["user", "other"]),
+      text: Schema.optional(Schema.String),
+    }),
+  ),
 });
 export type ProviderAdapterV2TurnMessage = typeof ProviderAdapterV2TurnMessage.Type;
 
@@ -661,6 +668,8 @@ export interface ProviderAdapterV2RuntimeRequestResponseInput {
   readonly decision?: ProviderApprovalDecision;
   readonly feedback?: string;
   readonly answers?: ProviderUserInputAnswers;
+  /** A person gave every answer. Without it, an agent or a plugin may have. */
+  readonly answeredByUser?: true;
 }
 
 export interface ProviderAdapterV2ThreadSnapshot {

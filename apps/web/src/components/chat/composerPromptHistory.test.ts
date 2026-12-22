@@ -131,6 +131,7 @@ describe("buildComposerPromptHistoryEntries", () => {
       id: "m1",
       prompt: `Agent in ${threadChip} finished on ${machineChip}. See`,
       mentions: { threadContexts: [thread], environmentContexts: [machine] },
+      outsideText: null,
     });
     const recalled = stepComposerPromptHistory({
       direction: "backward",
@@ -177,6 +178,7 @@ describe("stepComposerPromptHistory", () => {
       position: null,
       prompt: "",
       mentions: { threadContexts: [], environmentContexts: [] },
+      outsideText: [],
     });
   });
 

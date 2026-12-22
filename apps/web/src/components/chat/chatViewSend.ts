@@ -49,6 +49,7 @@ import {
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
 import { recallComposerMessage } from "./composerPromptHistory";
+import { joinOutsideText, outsideTextOf } from "../../composerOutsideText";
 
 // Kept per route so a send in flight, and the multiple-model selections, survive
 // ChatView remounting while the user navigates.
@@ -249,15 +250,20 @@ export async function rewindToMessage(input: {
         ),
       });
     }
-    const currentPrompt = store.getComposerDraft(draftTarget)?.prompt ?? "";
-    const { prompt: restoredPrompt, mentions } = recallComposerMessage(message);
+    const currentDraft = store.getComposerDraft(draftTarget);
+    const currentPrompt = currentDraft?.prompt ?? "";
+    const { prompt: restoredPrompt, mentions, outsideText } = recallComposerMessage(message);
     const nextPrompt =
       restoredPrompt.length === 0
         ? currentPrompt
         : currentPrompt.length > 0
           ? `${currentPrompt}\n\n${restoredPrompt}`
           : restoredPrompt;
-    store.setPrompt(draftTarget, nextPrompt);
+    store.setPrompt(
+      draftTarget,
+      nextPrompt,
+      joinOutsideText(outsideTextOf(currentDraft), outsideText),
+    );
     // The restored prompt already carries the chips; these add only their records.
     store.addThreadContexts(draftTarget, mentions.threadContexts, { appendReference: false });
     store.addEnvironmentContexts(draftTarget, mentions.environmentContexts, {
@@ -313,6 +319,7 @@ export function restoreComposerDraft(
   store.setPrompt(
     draftTarget,
     current?.prompt.trim() ? `${current.prompt}\n\n${snapshot.draftText}` : snapshot.draftText,
+    joinOutsideText(outsideTextOf(current), snapshot.outsideText),
   );
   store.setReplyTo(draftTarget, current?.replyTo ?? snapshot.replyTo);
   store.addImages(draftTarget, images);

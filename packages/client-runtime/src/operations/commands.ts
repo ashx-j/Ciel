@@ -208,6 +208,8 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
     readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
     readonly context?: import("@t3tools/contracts").OrchestrationMessageContext;
     readonly idleCompaction?: import("@t3tools/contracts").OrchestrationV2IdleCompaction;
+    /** Only for the composer's own sends of words the user typed. */
+    readonly typedByUser?: import("@t3tools/contracts").OrchestrationV2TypedByUser;
   };
   readonly modelSelection?: ModelSelection;
   readonly titleSeed?: string;
@@ -238,6 +240,8 @@ export interface RespondToThreadUserInputInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
   readonly answers: ProviderUserInputAnswers;
   readonly attachmentsByQuestionId?: import("@t3tools/contracts").UserInputAttachments;
+  /** The user gave every answer in the client's form. */
+  readonly answeredByUser?: true;
 }
 
 export interface DismissThreadUserInputInput extends ThreadCommandInput {
@@ -293,6 +297,8 @@ export interface EditQueuedRunInput extends ThreadCommandInput {
   readonly modelSelection?: ModelSelection;
   readonly runId: RunId;
   readonly text: string;
+  /** Only when the user typed the whole new text; the queued message's own mark is dropped. */
+  readonly typedByUser?: import("@t3tools/contracts").OrchestrationV2TypedByUser;
   /**
    * Full replacement attachment list for the queued message. Omitted =
    * text-only edit that leaves attachments untouched.
@@ -862,6 +868,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       initialMessage: {
         messageId: input.message.messageId,
         text: input.message.text,
+        ...(input.message.typedByUser === undefined
+          ? {}
+          : { typedByUser: input.message.typedByUser }),
         ...(context ? { context } : {}),
         attachments,
       },
@@ -889,6 +898,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
             ? MANUAL_CONTINUATION_FALLBACK_TEXT
             : input.message.text,
         ...(context ? { context } : {}),
+        ...(input.message.typedByUser === undefined
+          ? {}
+          : { typedByUser: input.message.typedByUser }),
         ...(input.message.idleCompaction === undefined
           ? {}
           : { idleCompaction: input.message.idleCompaction }),
@@ -918,6 +930,9 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
       messageId: input.message.messageId,
       text: input.message.text,
       ...(context ? { context } : {}),
+      ...(input.message.typedByUser === undefined
+        ? {}
+        : { typedByUser: input.message.typedByUser }),
       ...(input.message.idleCompaction === undefined
         ? {}
         : { idleCompaction: input.message.idleCompaction }),
@@ -1051,6 +1066,7 @@ export const respondToThreadUserInput = Effect.fn("EnvironmentCommands.respondTo
       threadId: input.threadId,
       requestId: input.requestId,
       answers: input.answers,
+      ...(input.answeredByUser === true ? { answeredByUser: true } : {}),
       ...(input.attachmentsByQuestionId === undefined
         ? {}
         : { attachmentsByQuestionId: input.attachmentsByQuestionId }),
@@ -1248,6 +1264,7 @@ export const editQueuedRun = Effect.fn("EnvironmentCommands.editQueuedRun")(func
     threadId: input.threadId,
     runId: input.runId,
     text: input.text,
+    ...(input.typedByUser === undefined ? {} : { typedByUser: input.typedByUser }),
     ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
     ...(attachments === undefined ? {} : { attachments }),
     ...(input.edit?.context && attachments

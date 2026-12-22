@@ -18,7 +18,11 @@ export function insertAttachmentReferencesForDraft(input: {
     // The shared editor now belongs to another draft or question.
     const store = useComposerDraftStore.getState();
     const prompt = store.getComposerDraft(input.target)?.prompt ?? "";
-    store.setPrompt(input.target, ensureInlineContextReferences(prompt, input.references));
+    store.setPrompt(
+      input.target,
+      ensureInlineContextReferences(prompt, input.references),
+      "edited",
+    );
     return true;
   }
   return input.insertReferences();

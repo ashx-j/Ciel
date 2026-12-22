@@ -139,7 +139,7 @@ export function recoverQueuedMessageEdit(input: {
   });
   if (recovery === "kept") {
     if (draft && strippedPrompt !== undefined && strippedPrompt !== draft.prompt) {
-      store.setPrompt(input.editTarget, strippedPrompt);
+      store.setPrompt(input.editTarget, strippedPrompt, "edited");
     }
     store.moveComposerContent(input.editTarget, input.threadTarget);
     if (modelChanged)

@@ -26,6 +26,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
+import * as Schema from "effect/Schema";
 import * as SqlError from "effect/sql/SqlError";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
@@ -300,6 +301,39 @@ it.effect.each([
       yield* Effect.flip(executor.execute(rollback, { willRetry: false }));
     }).pipe(Effect.provide(layer));
     assert.deepEqual(yield* Ref.get(failures), [message]);
+  }),
+);
+
+const decodeEffectRequest = Schema.decodeUnknownSync(EffectOutbox.OrchestrationEffectRequestV2);
+
+it.effect("tells the provider whether the user answered, from the stored effect", () =>
+  Effect.gen(function* () {
+    const now = yield* DateTime.now;
+    const answered = yield* Ref.make<ReadonlyArray<true | undefined>>([]);
+    const layer = layerExecutorFor({
+      events: yield* Ref.make<ReadonlyArray<string>>([]),
+      respond: ({ answeredByUser }) =>
+        Ref.update(answered, (previous) => [...previous, answeredByUser]),
+    });
+    yield* Effect.gen(function* () {
+      const executor = yield* EffectWorker.OrchestrationEffectExecutorV2;
+      for (const mark of [{ answeredByUser: true }, {}]) {
+        yield* executor.execute(
+          {
+            ...restartEffect(now, { type: "detach" }),
+            request: decodeEffectRequest({
+              type: "runtime-request.respond",
+              providerSessionId: oldSessionId,
+              requestId: "runtime-request:effect-worker-answered",
+              answers: { next: "Ship it" },
+              ...mark,
+            }),
+          },
+          { willRetry: false },
+        );
+      }
+    }).pipe(Effect.provide(layer));
+    assert.deepEqual(yield* Ref.get(answered), [true, undefined]);
   }),
 );
 

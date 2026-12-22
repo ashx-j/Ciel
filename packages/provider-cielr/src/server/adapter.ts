@@ -78,6 +78,12 @@ function cielrTurnId(meta: unknown): string | undefined {
   return Option.getOrUndefined(decodeCielrTurnMeta(meta))?.cielr.turnId;
 }
 
+/** cielR's Auto reviewer takes only the text of a `user` request for the user's words. */
+function cielrRequestMeta(author: ProviderAdapter.ProviderAdapterV2TurnMessage["author"]) {
+  const { from, text } = author ?? { from: "other" };
+  return { cielr: { request: text === undefined ? { from } : { from, text } } };
+}
+
 /** cielR's mode for a policy: plan mode, else the runtime mode as a permission level. */
 export function cielrSessionMode(
   policy: Pick<ProviderAdapter.ProviderAdapterV2RuntimePolicy, "runtimeMode" | "interactionMode">,
@@ -347,19 +353,25 @@ export function makeCielrAcpAdapterFlavor(options: CielrAdapterV2Options): AcpAd
       );
       return {
         ...runtime,
+        // Without a request cielR reads the user's words out of the prompt's text.
         prompt: (payload, promptOptions) =>
-          runtime.prompt(payload, promptOptions).pipe(
-            Effect.tap((response) =>
-              Effect.sync(() => turns.answered(cielrTurnId(response._meta))),
+          runtime
+            .prompt(
+              { ...payload, _meta: { ...cielrRequestMeta(undefined), ...payload._meta } },
+              promptOptions,
+            )
+            .pipe(
+              Effect.tap((response) =>
+                Effect.sync(() => turns.answered(cielrTurnId(response._meta))),
+              ),
+              Effect.tapError((error) => {
+                const data = cielrErrorData(error);
+                turns.answered(data?.turnId);
+                return data?.class === "auth" && options.onAuthFailure !== undefined
+                  ? options.onAuthFailure
+                  : Effect.void;
+              }),
             ),
-            Effect.tapError((error) => {
-              const data = cielrErrorData(error);
-              turns.answered(data?.turnId);
-              return data?.class === "auth" && options.onAuthFailure !== undefined
-                ? options.onAuthFailure
-                : Effect.void;
-            }),
-          ),
         handleSessionUpdate: (handler) =>
           runtime.handleSessionUpdate((notification) => {
             if (cielrTurnId(notification._meta) !== undefined) {
@@ -383,6 +395,10 @@ export function makeCielrAcpAdapterFlavor(options: CielrAdapterV2Options): AcpAd
     supportsCompaction: true,
     // cielR answers a running prompt `end_turn` once a second prompt's message is kept.
     steersWithPrompt: () => true,
+    promptMeta: (message) => cielrRequestMeta(message.author),
+    formAnswerMeta: ({ answeredByUser }) => ({
+      cielr: { answer: { from: answeredByUser ? "user" : "other" } },
+    }),
     forkFromTurn: {
       supported: () => true,
       nativeTurnId: (notification) => cielrTurnId(notification._meta),

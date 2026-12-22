@@ -303,6 +303,10 @@
       "types": "./src/threadLinks.ts",
       "import": "./src/threadLinks.ts"
     },
+    "./messageAuthor": {
+      "types": "./src/messageAuthor.ts",
+      "import": "./src/messageAuthor.ts"
+    },
     "./composerContextReferences": {
       "types": "./src/composerContextReferences.ts",
       "import": "./src/composerContextReferences.ts"

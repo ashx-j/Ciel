@@ -427,6 +427,9 @@ export const layerExecutor: Layer.Layer<
                         ...(message.linkedSender === undefined
                           ? {}
                           : { linkedSender: message.linkedSender }),
+                        ...(message.typedByUser === undefined
+                          ? {}
+                          : { typedByUser: message.typedByUser }),
                       })
                       .pipe(
                         // A disabled instance cannot retry this completed turn; its result stands.
@@ -514,6 +517,7 @@ export const layerExecutor: Layer.Layer<
                 ...(effect.request.answers === undefined
                   ? {}
                   : { answers: effect.request.answers }),
+                ...(effect.request.answeredByUser === true ? { answeredByUser: true } : {}),
               })
               .pipe(
                 Effect.tapCause((cause) =>

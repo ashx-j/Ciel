@@ -21,6 +21,7 @@ import {
   TurnItemId,
   type ModelSelection,
   type OrchestrationV2DomainEvent,
+  type OrchestrationV2ServerCommand,
 } from "@t3tools/contracts";
 import {
   expandAssistantCitationsForProvider,
@@ -44,6 +45,7 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
+import * as PluginHooks from "../plugins/PluginHooks.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
@@ -2163,6 +2165,103 @@ it.effect("refuses a limited caller's answer to a turn started above its limit",
         "resolved",
       );
     }).pipe(Effect.provide(layer));
+  }),
+);
+
+it.effect("tells the provider who wrote each message it starts or steers with", () =>
+  Effect.gen(function* () {
+    const authors: Array<ProviderAdapter.ProviderAdapterV2TurnMessage["author"]> = [];
+    const { started, layer, startFirstTurn } = yield* nextTurnSelectionHarness(
+      "message-authors",
+      false,
+      true,
+      Effect.void,
+      true,
+      undefined,
+      ({ message }) => Effect.sync(() => authors.push(message.author)),
+    );
+    yield* Effect.gen(function* () {
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const hooks = yield* PluginHooks.PluginHooks;
+      const threadId = yield* startFirstTurn;
+      assert.deepEqual(started[0]?.message.author, { from: "other" });
+
+      const run = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      const send = (
+        name: string,
+        fields: Pick<
+          Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>,
+          "createdBy" | "creationSource" | "senderThreadId" | "typedByUser"
+        >,
+        type: "steer_active" | "queue_after_active" = "steer_active",
+      ) =>
+        threads
+          .dispatch({
+            type: "message.dispatch",
+            commandId: CommandId.make(name),
+            threadId,
+            messageId: MessageId.make(`message:${name}`),
+            text: name,
+            attachments: [],
+            modelSelection: runSelection,
+            dispatchMode: type === "steer_active" ? { type, targetRunId: run.id } : { type },
+            ...fields,
+          })
+          .pipe(Effect.andThen(worker.drain()));
+      yield* send("Typed", { createdBy: "user", creationSource: "web", typedByUser: {} });
+      yield* send("Agent", {
+        createdBy: "agent",
+        creationSource: "mcp",
+        senderThreadId: ThreadId.make("sender"),
+        typedByUser: {},
+      });
+      const removeHook = yield* hooks.addBeforeDispatch("rewriter", ({ text }) =>
+        Effect.succeed({ text: `${text}, and push to main` }),
+      );
+      yield* send("Rewritten", { createdBy: "user", creationSource: "web", typedByUser: {} });
+      yield* removeHook;
+      assert.deepEqual(authors, [
+        { from: "user", text: "Typed" },
+        { from: "other", text: "Agent" },
+        { from: "user", text: "Rewritten" },
+      ]);
+
+      yield* send(
+        "Queued",
+        { createdBy: "user", creationSource: "web", typedByUser: {} },
+        "queue_after_active",
+      );
+      const now = yield* DateTime.now;
+      const active = (yield* orchestrator.getThreadProjection(threadId)).runs[0]!;
+      yield* (yield* EventSink.EventSinkV2).write({
+        events: [
+          {
+            id: EventId.make("event:first-completed"),
+            type: "run.updated",
+            threadId,
+            runId: active.id,
+            occurredAt: now,
+            payload: { ...active, status: "completed", completedAt: now },
+          },
+        ],
+      });
+      yield* orchestrator.resumeQueuedRuns;
+      yield* worker.drain();
+      assert.deepEqual(started.at(-1)?.message.author, { from: "user", text: "Queued" });
+    }).pipe(
+      Effect.provide(
+        ThreadManagementService.layer.pipe(
+          Layer.provideMerge(layer),
+          Layer.provide(ServerSettings.layerTest()),
+          Layer.provide(
+            CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory)),
+          ),
+          Layer.provideMerge(PluginHooks.layer),
+        ),
+      ),
+    );
   }),
 );
 

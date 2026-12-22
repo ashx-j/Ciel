@@ -336,7 +336,10 @@ describe("PreviewView", () => {
     expect(mocks.setAnnotationSendEnabled).toHaveBeenLastCalledWith(TEST_RUNTIME_TAB_ID, false);
     await act(async () => submitPick!());
     await vi.waitFor(() =>
-      expect(mocks.addPreviewAnnotation).toHaveBeenCalledWith(TEST_THREAD_REF, picked),
+      expect(mocks.addPreviewAnnotation).toHaveBeenCalledWith(TEST_THREAD_REF, {
+        ...picked,
+        typedByUser: true,
+      }),
     );
     expect(onSendAnnotation).not.toHaveBeenCalled();
 
@@ -344,7 +347,9 @@ describe("PreviewView", () => {
     mocks.pickElement.mockResolvedValue({ annotation: picked, submission: "send" });
     await screen.rerender(view(onSendAnnotation));
     await userEvent.click(page.getByRole("button", { name: "Annotate preview" }));
-    await vi.waitFor(() => expect(onSendAnnotation).toHaveBeenCalledWith(picked, null));
+    await vi.waitFor(() =>
+      expect(onSendAnnotation).toHaveBeenCalledWith({ ...picked, typedByUser: true }, null),
+    );
     expect(mocks.setAnnotationSendEnabled).toHaveBeenLastCalledWith(TEST_RUNTIME_TAB_ID, true);
   });
 
@@ -361,7 +366,7 @@ describe("PreviewView", () => {
     await using _screen = await render(view(onSendAnnotation));
     await userEvent.click(page.getByRole("button", { name: "Annotate preview" }));
 
-    const sent = { ...picked, screenshot: null };
+    const sent = { ...picked, screenshot: null, typedByUser: true };
     await vi.waitFor(() => expect(onSendAnnotation).toHaveBeenCalledWith(sent, null));
     expect(mocks.addPreviewAnnotation).toHaveBeenCalledWith(TEST_THREAD_REF, sent);
     expect(mocks.addImage).not.toHaveBeenCalled();
