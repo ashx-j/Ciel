@@ -140,6 +140,32 @@ export const cielrPermissionDisposition: NonNullable<
     ? "ask"
     : acpPermissionDisposition(policy, request);
 
+/**
+ * Why cielR asks, which it puts behind the call's own title in ` (…)` parts. The card shows only
+ * the command or the path, and an allow can also accept a file's content. A title this cannot
+ * split shows whole, so that nothing cielR says gets lost.
+ */
+function cielrApprovalReason(
+  { toolCall }: EffectAcpSchema.RequestPermissionRequest,
+  prompt: string | undefined,
+): string | undefined {
+  const { title, rawInput } = toolCall;
+  if (title == null || title === prompt) return undefined;
+  const { command, path } = isRecord(rawInput) ? rawInput : {};
+  const ownTitle = [command, `Write ${path}`, `Edit ${path}`].find(
+    (candidate): candidate is string =>
+      typeof candidate === "string" && title.startsWith(candidate),
+  );
+  if (title === ownTitle) return undefined;
+  const parts = /^ \((.*)\)$/s.exec(title.slice(ownTitle?.length ?? 0))?.[1];
+  return ownTitle === undefined || parts === undefined
+    ? title
+    : parts
+        .split(/\) \((?=an allow also accepts |not approved by the reviewer: )/)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(". ");
+}
+
 const CielrErrorData = Schema.Struct({
   class: Schema.String,
   message: Schema.optional(Schema.String),
@@ -419,6 +445,10 @@ export function makeCielrAcpAdapterFlavor(options: CielrAdapterV2Options): AcpAd
     sessionModeForPolicy: cielrSessionMode,
     runtimeModeForSessionMode: cielrRuntimeModeForSessionMode,
     permissionDisposition: cielrPermissionDisposition,
+    approvalPresentation: (request, { detail }) => {
+      const reason = cielrApprovalReason(request, detail);
+      return reason === undefined ? undefined : { reason };
+    },
     promptFailure: cielrPromptFailure,
     promptKept: (outcome) =>
       "result" in outcome

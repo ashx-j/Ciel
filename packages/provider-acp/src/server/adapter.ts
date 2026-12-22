@@ -457,6 +457,8 @@ type AcpPromptOutcomeCheck = (
 export interface AcpApprovalPresentation {
   readonly requestKind?: ProviderRequestKind;
   readonly prompt?: string;
+  /** Why the agent asks, shown under the prompt. */
+  readonly reason?: string;
 }
 
 export interface AcpAdapterV2Flavor {
@@ -633,7 +635,7 @@ export interface AcpAdapterV2Flavor {
   readonly approvalOptions?: (
     request: EffectAcpSchema.RequestPermissionRequest,
   ) => ReadonlyArray<ProviderApprovalOption>;
-  /** Overrides card kind or prompt from vendor-specific permission fields without altering policy grants. */
+  /** Sets card kind, prompt or reason from vendor-specific permission fields without altering policy grants. */
   readonly approvalPresentation?: (
     request: EffectAcpSchema.RequestPermissionRequest,
     parsed: AcpPermissionRequest,
@@ -8301,6 +8303,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             requestId,
             requestKind,
             ...(prompt === undefined ? {} : { prompt }),
+            ...(presentation?.reason === undefined ? {} : { reason: presentation.reason }),
             ...(approvalOptions === undefined ? {} : { options: approvalOptions }),
           };
           yield* Ref.update(pendingRuntimeRequests, (current) => {
