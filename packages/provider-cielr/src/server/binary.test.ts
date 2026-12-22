@@ -83,21 +83,28 @@ describe("resolveCielrBinary", () => {
 });
 
 describe("bundledCielrCandidates", () => {
-  it.effect("looks beside the running module, beside dist/, and in a source checkout", () =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      // `apps/server/dist/bin.mjs` finds the sync script's `apps/server/cielr/`.
-      const dist = path.resolve("/opt/ciel/apps/server/dist");
-      assert.deepEqual(bundledCielrCandidates(path, "linux", "x64", dist).slice(0, 2), [
-        path.resolve(dist, "cielr/linux-x64/cielr"),
-        path.resolve(dist, "../cielr/linux-x64/cielr"),
-      ]);
-      const source = path.resolve("/opt/ciel/packages/provider-cielr/src/server");
-      assert.strictEqual(
-        bundledCielrCandidates(path, "linux", "x64", source)[2],
-        path.resolve("/opt/ciel/apps/server/cielr/linux-x64/cielr"),
-      );
-    }).pipe(Effect.provide(NodeServices.layer)),
+  it.effect(
+    "looks beside the running module, beside dist/, in a source checkout and in the desktop app",
+    () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        // `apps/server/dist/bin.mjs` finds the sync script's `apps/server/cielr/`.
+        const dist = path.resolve("/opt/ciel/apps/server/dist");
+        assert.deepEqual(bundledCielrCandidates(path, "linux", "x64", dist).slice(0, 2), [
+          path.resolve(dist, "cielr/linux-x64/cielr"),
+          path.resolve(dist, "../cielr/linux-x64/cielr"),
+        ]);
+        const source = path.resolve("/opt/ciel/packages/provider-cielr/src/server");
+        assert.strictEqual(
+          bundledCielrCandidates(path, "linux", "x64", source)[2],
+          path.resolve("/opt/ciel/apps/server/cielr/linux-x64/cielr"),
+        );
+        const desktop = path.resolve("/opt/ciel/resources/server.asar/apps/server/dist");
+        assert.strictEqual(
+          bundledCielrCandidates(path, "win32", "x64", desktop)[2],
+          path.resolve("/opt/ciel/resources/apps/server/cielr/win32-x64/cielr.exe"),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("names cielr.exe on Windows", () =>

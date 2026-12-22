@@ -21,6 +21,11 @@ import rootPackageJson from "../package.json" with { type: "json" };
 import desktopPackageJson from "../apps/desktop/package.json" with { type: "json" };
 import gnomeCaptureBundle from "../apps/desktop/gnome-extension/bundle.json" with { type: "json" };
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
+import {
+  cielrBinaryName,
+  cielrForBuild,
+  cielrReleaseDirFromEnv,
+} from "../apps/server/scripts/sync-cielr.ts";
 
 import {
   ReleasePackageManifestError,
@@ -1647,9 +1652,12 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
   platform: typeof BuildPlatform.Type,
   target: string,
   version: string,
+  cielrPlatform?: string,
 ) {
   const path = yield* Path.Path;
   const repoRoot = yield* RepoRoot;
+  const cielrPath =
+    cielrPlatform && `apps/server/cielr/${cielrPlatform}/${cielrBinaryName(cielrPlatform)}`;
   const buildConfig: Record<string, unknown> = {
     afterPack: path.join(repoRoot, "scripts/prepare-server-compile-cache.cjs"),
     appId: CIEL_BUNDLE_ID,
@@ -1670,6 +1678,8 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
       ...(platform === "linux" ? LINUX_CAPTURE_EXTRA_RESOURCES : []),
       ...(platform === "linux" ? LINUX_BROWSER_SECRET_EXTRA_RESOURCES : []),
       ...(platform === "win" ? WINDOWS_SERVER_EXTRA_RESOURCES : []),
+      // Outside the asar, since nothing can run a file inside one. The server looks here for it.
+      ...(cielrPath ? [{ from: path.join(repoRoot, cielrPath), to: cielrPath }] : []),
     ],
     publish: [resolveGitHubPublishConfig(version)],
   };
@@ -2252,6 +2262,19 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
   };
   const bundledClientEntry = path.join(distDirs.webDist, "index.html");
 
+  // Before building, so a changed binary, or a missing one the build asks for, fails early.
+  const cielr = yield* cielrForBuild({
+    serverDir: path.join(repoRoot, "apps/server"),
+    releaseDir: cielrReleaseDirFromEnv(),
+    target: `${options.platform}-${options.arch}`,
+    host: `${hostPlatform}-${options.arch}`,
+  });
+  if (cielr === undefined) {
+    yield* Effect.log(
+      "[desktop-artifact] Building without cielR: `vp run sync:cielr` has not copied it.",
+    );
+  }
+
   if (!options.skipBuild) {
     yield* Effect.log("[desktop-artifact] Building desktop/server/web artifacts...");
     yield* buildDesktopBundlesUnlocked(repoRoot, appVersion, options.verbose);
@@ -2403,7 +2426,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
     homepage: `https://github.com/${DESKTOP_UPDATE_REPOSITORY.owner}/${DESKTOP_UPDATE_REPOSITORY.repo}`,
     author: "Ciel",
     main: "apps/desktop/dist-electron/boot.cjs",
-    build: yield* createBuildConfig(options.platform, options.target, appVersion),
+    build: yield* createBuildConfig(options.platform, options.target, appVersion, cielr?.platform),
     dependencies: stageDependencies,
     devDependencies: {
       electron: electronVersion,
