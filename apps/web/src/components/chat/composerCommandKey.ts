@@ -17,7 +17,6 @@ import {
   collapseExpandedComposerCursor,
   composerSubmissionIntentForKey,
 } from "../../composer-logic";
-import { type OutsideText } from "../../composerOutsideText";
 import { type PendingUserInput } from "../../session-logic";
 import { promptSuggestionToAccept } from "./usePromptSuggestion";
 import {
@@ -69,7 +68,6 @@ export function composerCommandKeyHandler(input: {
   readonly setComposerDraftPrompt: (
     target: ChatComposerProps["composerDraftTarget"],
     prompt: string,
-    outsideText: OutsideText,
   ) => void;
   readonly setComposerDraftThreadContexts: (
     target: ChatComposerProps["composerDraftTarget"],
@@ -150,10 +148,9 @@ export function composerCommandKeyHandler(input: {
   const replacePromptFromHistory = (
     nextPrompt: string,
     mentions: ComposerPromptHistoryMentions,
-    outsideText: OutsideText,
   ) => {
     promptRef.current = nextPrompt;
-    setComposerDraftPrompt(composerDraftTarget, nextPrompt, outsideText);
+    setComposerDraftPrompt(composerDraftTarget, nextPrompt);
     setComposerDraftThreadContexts(composerDraftTarget, mentions.threadContexts);
     setComposerDraftEnvironmentContexts(composerDraftTarget, mentions.environmentContexts);
     setComposerCursor(collapseExpandedComposerCursor(nextPrompt, nextPrompt.length));
@@ -200,7 +197,7 @@ export function composerCommandKeyHandler(input: {
     promptHistoryPositionRef.current = step.position
       ? { targetKey: promptHistoryTargetKey, position: step.position }
       : null;
-    replacePromptFromHistory(step.prompt, step.mentions, step.outsideText);
+    replacePromptFromHistory(step.prompt, step.mentions);
     return true;
   };
 

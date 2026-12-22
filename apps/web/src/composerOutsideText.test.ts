@@ -58,6 +58,17 @@ describe("a draft's typed words", () => {
     expect(mark()).toEqual({ typedByUser: {} });
   });
 
+  it("are unknown after an undo brings text back, until the user clears the prompt", () => {
+    setPrompt(threadRef, HANDOFF, [HANDOFF]);
+    setPrompt(threadRef, "", "edited");
+    setPrompt(threadRef, HANDOFF, null);
+    setPrompt(threadRef, `${HANDOFF} Go on.`, "edited");
+    expect(mark()).toEqual({});
+    setPrompt(threadRef, "", "edited");
+    setPrompt(threadRef, "Run the tests", "edited");
+    expect(mark()).toEqual({ typedByUser: {} });
+  });
+
   it("survive a reload, and a draft saved without them is not the user's", () => {
     setPrompt(threadRef, "Run the tests", "edited");
     const saved = structuredClone(
@@ -72,7 +83,7 @@ describe("a draft's typed words", () => {
   });
 });
 
-describe("a sent message put back into a draft", () => {
+describe("a queued message put back into a draft", () => {
   it("is the user's only when they typed all of it", () => {
     expect(sentOutsideText({ typedByUser: {} })).toEqual([]);
     expect(sentOutsideText({ typedByUser: { text: "Fix this" } })).toBeNull();
@@ -91,6 +102,12 @@ describe("a form's answers", () => {
     expect(answeredByUserMark(answers, { ...answers, packages: ["server", "web"] })).toEqual({
       answeredByUser: true,
     });
+  });
+
+  it("are not when one of them holds text that an undo brought back", () => {
+    const answers = { notes: HANDOFF };
+    const drafts = { notes: { customAnswer: HANDOFF, notTyped: true } } as const;
+    expect(answeredByUserMark(answers, answers, drafts)).toEqual({});
   });
 
   it("are not when an attached excerpt or a quote is in one of them", () => {

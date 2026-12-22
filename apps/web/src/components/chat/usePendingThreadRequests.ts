@@ -247,7 +247,14 @@ function makePendingCustomAnswerSetter(input: {
     update: SetStateAction<Record<string, Record<string, PendingUserInputDraftAnswer>>>,
   ) => void;
 }) {
-  return (questionId: string, value: string) => {
+  return (
+    questionId: string,
+    value: string,
+    _nextCursor?: number,
+    _expandedCursor?: number,
+    _cursorAdjacentToMention?: boolean,
+    notTyped = false,
+  ) => {
     const { activePendingUserInput, activePendingRequestKey } = input;
     if (!activePendingUserInput) {
       return;
@@ -258,17 +265,20 @@ function makePendingCustomAnswerSetter(input: {
     }
     input.writePrompt(value);
     input.withdrawRestoredAnswer(questionId, value);
-    input.setPendingUserInputAnswersByRequestId((existing) => ({
-      ...existing,
-      [activePendingRequestKey]: {
-        ...existing[activePendingRequestKey],
-        [questionId]: setPendingUserInputCustomAnswer(
-          question,
-          existing[activePendingRequestKey]?.[questionId],
-          value,
-        ),
-      },
-    }));
+    input.setPendingUserInputAnswersByRequestId((existing) => {
+      const previous = existing[activePendingRequestKey]?.[questionId];
+      const staysNotTyped = (notTyped || previous?.notTyped === true) && value.trim().length > 0;
+      return {
+        ...existing,
+        [activePendingRequestKey]: {
+          ...existing[activePendingRequestKey],
+          [questionId]: {
+            ...setPendingUserInputCustomAnswer(question, previous, value),
+            ...(staysNotTyped ? { notTyped: true } : {}),
+          },
+        },
+      };
+    });
     // Resetting selection before rendering can re-enter Lexical with stale skill-token offsets.
   };
 }
@@ -282,7 +292,7 @@ export function usePendingThreadRequests(input: {
   readonly setComposerDraftPrompt: (
     target: ScopedThreadRef | DraftId,
     prompt: string,
-    source: "edited",
+    source: "edited" | null,
   ) => void;
   readonly promptRef: { current: string };
   readonly composerRef: RefObject<ChatComposerHandle | null>;
@@ -484,7 +494,7 @@ export function usePendingThreadRequests(input: {
           threadId: activeThreadId,
           requestId,
           answers: providerAnswers,
-          ...answeredByUserMark(answers, providerAnswers),
+          ...answeredByUserMark(answers, providerAnswers, answerDraftBeforePreparation),
           ...(attachmentsByQuestionId.size > 0
             ? { attachmentsByQuestionId: Object.fromEntries(attachmentsByQuestionId) }
             : {}),
@@ -543,13 +553,19 @@ export function usePendingThreadRequests(input: {
     }
     // The option replaces the custom answer. Anything typed there is the
     // user's text, so it goes back to the thread draft instead of vanishing.
-    const displacedAnswer =
-      readPendingUserInputDraft(draftScope).activePendingDraftAnswers[questionId]?.customAnswer;
+    const displacedDraft =
+      readPendingUserInputDraft(draftScope).activePendingDraftAnswers[questionId];
+    const displacedAnswer = displacedDraft?.customAnswer;
+    // The agent wrote a suggested answer.
+    const displacedIsTyped =
+      displacedDraft?.notTyped !== true &&
+      activePendingUserInput.questions.find(({ id }) => id === questionId)?.initialAnswer ===
+        undefined;
     const currentPrompt =
       useComposerDraftStore.getState().getComposerDraft(composerDraftTarget)?.prompt ?? "";
     const nextPrompt = carryDisplacedCustomAnswerIntoPrompt(currentPrompt, displacedAnswer);
     if (nextPrompt !== currentPrompt) {
-      setComposerDraftPrompt(composerDraftTarget, nextPrompt, "edited");
+      setComposerDraftPrompt(composerDraftTarget, nextPrompt, displacedIsTyped ? "edited" : null);
       displacedAnswers.current.push({
         draft: displacedDraftKey,
         key: `${activePendingRequestKey}:${questionId}`,

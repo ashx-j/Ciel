@@ -2368,13 +2368,18 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
+  type SeededOption = {
+    readonly label: string;
+    readonly description: string;
+    readonly value?: string;
+  };
   const seedPendingQuestion = Effect.fnUntraced(function* (
     threadId: ThreadId,
     runId: RunId | null,
     responseCapability: OrchestrationV2RuntimeRequest["responseCapability"],
     options: {
-      readonly color: ReadonlyArray<{ readonly label: string; readonly description: string }>;
-      readonly sizes: ReadonlyArray<{ readonly label: string; readonly description: string }>;
+      readonly color: ReadonlyArray<SeededOption>;
+      readonly sizes: ReadonlyArray<SeededOption>;
     } = { color: [], sizes: [] },
   ) {
     const eventSink = yield* EventSink.EventSinkV2;
@@ -2947,7 +2952,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
           threadId,
           null,
           { type: "message" },
-          { color: [option("Red")], sizes: [option("Small")] },
+          { color: [option("Red")], sizes: [{ ...option("S"), value: " Small " }] },
         );
         yield* orchestrator.dispatch({
           type: "runtime-request.respond",

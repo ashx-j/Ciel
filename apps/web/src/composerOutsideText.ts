@@ -1,3 +1,4 @@
+import type { PendingUserInputDraftAnswer } from "@t3tools/client-runtime/state/pending-user-input";
 import type { OrchestrationV2TypedByUser } from "@t3tools/contracts";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import * as Equal from "effect/Equal";
@@ -35,7 +36,7 @@ export function joinOutsideText(...parts: ReadonlyArray<OutsideText>): OutsideTe
   return parts.some((part) => part === null) ? null : parts.flatMap((part) => part ?? []);
 }
 
-/** The outside text of a sent message that goes back into a draft. */
+/** The outside text of a queued message that goes back into a draft for an edit. */
 export function sentOutsideText(message: {
   readonly typedByUser?: OrchestrationV2TypedByUser | undefined;
 }): OutsideText {
@@ -63,14 +64,16 @@ export function typedByUserMark(
 
 /**
  * Marks a form's answers as the user's. A quote in an answer, or a chip that `sentAnswers`
- * replaced with its content, is someone else's text.
+ * replaced with its content, is someone else's text, and `drafts` knows of other such text.
  */
 export function answeredByUserMark(
   answers: Readonly<Record<string, unknown>>,
   sentAnswers: Readonly<Record<string, unknown>>,
+  drafts: Readonly<Record<string, PendingUserInputDraftAnswer>> = {},
 ): { readonly answeredByUser?: true } {
   const quotes = Object.values(answers).some(
     (answer) => typeof answer === "string" && collectAssistantCitations(answer).length > 0,
   );
-  return !quotes && Equal.equals(answers, sentAnswers) ? { answeredByUser: true } : {};
+  const typed = Object.values(drafts).every(({ notTyped }) => notTyped !== true);
+  return typed && !quotes && Equal.equals(answers, sentAnswers) ? { answeredByUser: true } : {};
 }

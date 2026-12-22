@@ -250,20 +250,15 @@ export async function rewindToMessage(input: {
         ),
       });
     }
-    const currentDraft = store.getComposerDraft(draftTarget);
-    const currentPrompt = currentDraft?.prompt ?? "";
-    const { prompt: restoredPrompt, mentions, outsideText } = recallComposerMessage(message);
+    const currentPrompt = store.getComposerDraft(draftTarget)?.prompt ?? "";
+    const { prompt: restoredPrompt, mentions } = recallComposerMessage(message);
     const nextPrompt =
       restoredPrompt.length === 0
         ? currentPrompt
         : currentPrompt.length > 0
           ? `${currentPrompt}\n\n${restoredPrompt}`
           : restoredPrompt;
-    store.setPrompt(
-      draftTarget,
-      nextPrompt,
-      joinOutsideText(outsideTextOf(currentDraft), outsideText),
-    );
+    store.setPrompt(draftTarget, nextPrompt);
     // The restored prompt already carries the chips; these add only their records.
     store.addThreadContexts(draftTarget, mentions.threadContexts, { appendReference: false });
     store.addEnvironmentContexts(draftTarget, mentions.environmentContexts, {

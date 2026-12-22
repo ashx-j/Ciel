@@ -12,6 +12,8 @@ export interface PendingUserInputQuestion {
 export interface PendingUserInputDraftAnswer {
   readonly selectedOptionValues?: ReadonlyArray<string>;
   readonly customAnswer?: string;
+  /** `customAnswer` holds text that the user did not type, or may not have. */
+  readonly notTyped?: true;
   readonly attachmentCount?: number;
   readonly attachmentsBlocked?: boolean;
 }

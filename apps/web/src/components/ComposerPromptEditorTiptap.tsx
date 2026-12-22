@@ -859,11 +859,17 @@ function installSteadyIdleCaret(editor: TiptapEditor) {
 
 const SILENT_SELECTION_META = "composerSilentSelection";
 
+/** Marks the change that completes an undo or redo as one of theirs. */
+const COMPLETES_HISTORY_META = "completesHistory";
+
 function replaceSkillChips(
   editor: TiptapEditor,
   replacements: ReturnType<typeof skillChipReplacements>,
+  completesHistory = false,
 ): void {
-  const transaction = editor.state.tr.setMeta("addToHistory", false);
+  const transaction = editor.state.tr
+    .setMeta("addToHistory", false)
+    .setMeta(COMPLETES_HISTORY_META, completesHistory);
   for (const { from, to, node } of replacements) transaction.replaceWith(from, to, node);
   editor.view.dispatch(transaction);
 }
@@ -1198,7 +1204,7 @@ function ComposerPromptEditorTiptapInner(
       suppressTrigger,
       contextIds,
       previousSnapshot.value !== nextValue,
-      isHistoryTransaction(transaction),
+      isHistoryTransaction(transaction) || transaction.getMeta(COMPLETES_HISTORY_META) === true,
     );
   };
 
@@ -1672,7 +1678,7 @@ function ComposerPromptEditorTiptapInner(
             isKnownModel,
           ).filter(({ node }) => node.isText);
           if (stale.length > 0) {
-            replaceSkillChips(updated, stale);
+            replaceSkillChips(updated, stale, true);
             return;
           }
         }

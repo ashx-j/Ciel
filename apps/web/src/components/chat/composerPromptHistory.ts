@@ -2,7 +2,6 @@ import { resolveUserMessagePresentation } from "@t3tools/client-runtime/user-mes
 import {
   EnvironmentContextRecord,
   type OrchestrationMessageContext,
-  type OrchestrationV2TypedByUser,
   ThreadContextRecord,
 } from "@t3tools/contracts";
 import {
@@ -11,7 +10,6 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { Schema } from "effect";
 import { PLAN_IMPLEMENTATION_PROMPT_PREFIX } from "../../proposedPlan";
-import { type OutsideText, sentOutsideText } from "../../composerOutsideText";
 
 const CLAUDE_ULTRATHINK_PREFIX = "Ultrathink:\n";
 const REVIEW_COMMENT_BLOCK_PATTERN = /<review_comment\b[^>]*>[\s\S]*?<\/review_comment>/g;
@@ -24,7 +22,6 @@ const isEnvironmentContextRecord = Schema.is(EnvironmentContextRecord);
 type ComposerPromptHistoryMessage = Parameters<typeof resolveUserMessagePresentation>[0] & {
   readonly id: string;
   readonly context?: OrchestrationMessageContext | undefined;
-  readonly typedByUser?: OrchestrationV2TypedByUser | undefined;
 };
 
 /** Thread and machine mentions; the draft holds these records, so recall can restore their chips. */
@@ -39,7 +36,6 @@ interface ComposerPromptHistoryEntry {
   readonly id: string;
   readonly prompt: string;
   readonly mentions: ComposerPromptHistoryMentions;
-  readonly outsideText: OutsideText;
 }
 
 export interface ComposerPromptHistoryPosition {
@@ -60,7 +56,6 @@ interface ComposerPromptHistoryStep {
   readonly position: ComposerPromptHistoryPosition | null;
   readonly prompt: string;
   readonly mentions: ComposerPromptHistoryMentions;
-  readonly outsideText: OutsideText;
 }
 
 function stripTrailingReviewComments(prompt: string): string {
@@ -148,8 +143,8 @@ export function recallableComposerPrompt(
 
 /** A sent message's text as the composer can hold it, with the mention records its chips need. */
 export function recallComposerMessage(
-  message: Pick<ComposerPromptHistoryMessage, "text" | "context" | "typedByUser">,
-): Pick<ComposerPromptHistoryEntry, "prompt" | "mentions" | "outsideText"> {
+  message: Pick<ComposerPromptHistoryMessage, "text" | "context">,
+): Pick<ComposerPromptHistoryEntry, "prompt" | "mentions"> {
   const records = message.context?.records ?? [];
   const threadRecords = records.filter(isThreadContextRecord);
   const environmentRecords = records.filter(isEnvironmentContextRecord);
@@ -167,7 +162,6 @@ export function recallComposerMessage(
       threadContexts: threadRecords.filter((record) => referenced.has(record.contextId)),
       environmentContexts: environmentRecords.filter((record) => referenced.has(record.contextId)),
     },
-    outsideText: sentOutsideText(message),
   };
 }
 
@@ -179,9 +173,9 @@ export function buildComposerPromptHistoryEntries(
     if (message.role !== "user") continue;
     // Automations and other agents send user-role messages; recall only what the user typed.
     if (resolveUserMessagePresentation(message).attribution !== null) continue;
-    const { prompt, mentions, outsideText } = recallComposerMessage(message);
+    const { prompt, mentions } = recallComposerMessage(message);
     if (prompt.length === 0) continue;
-    const entry = { id: message.id, prompt, mentions, outsideText };
+    const entry = { id: message.id, prompt, mentions };
     const previous = entries[entries.length - 1];
     if (previous && previous.prompt === prompt) {
       entries[entries.length - 1] = entry;
@@ -197,7 +191,6 @@ function recall(entry: ComposerPromptHistoryEntry): ComposerPromptHistoryStep {
     position: { entryId: entry.id, recalled: entry.prompt },
     prompt: entry.prompt,
     mentions: entry.mentions,
-    outsideText: entry.outsideText,
   };
 }
 
@@ -220,6 +213,6 @@ export function stepComposerPromptHistory(input: {
 
   if (activeIndex < 0) return null;
   const entry = entries[activeIndex + 1];
-  if (!entry) return { position: null, prompt: "", mentions: NO_MENTIONS, outsideText: [] };
+  if (!entry) return { position: null, prompt: "", mentions: NO_MENTIONS };
   return recall(entry);
 }

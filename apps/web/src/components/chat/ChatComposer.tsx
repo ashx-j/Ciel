@@ -523,6 +523,7 @@ export interface ChatComposerProps {
     nextCursor: number,
     expandedCursor: number,
     cursorAdjacentToMention: boolean,
+    notTyped: boolean,
   ) => void;
 
   onProviderModelSelect: (
@@ -1788,12 +1789,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         nextCursor,
         expandedCursor,
         cursorAdjacentToMention,
+        fromHistory,
       );
       return;
     }
     onTypingGuardDraftChange();
     promptRef.current = nextPrompt;
-    setPrompt(nextPrompt);
+    // Undo and redo can bring back text from a link or a handoff.
+    setComposerDraftPrompt(composerDraftTarget, nextPrompt, fromHistory ? null : "edited");
     if (promptHistoryPositionRef.current?.position.recalled !== nextPrompt) {
       promptHistoryPositionRef.current = null;
     }
@@ -1932,7 +1935,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       expectedText?: string;
       expandedCursorAfterReplace?: number;
       focusEditorAfterReplace?: boolean;
-      /** The user did not write `replacement`. An answer to a question never takes such text. */
+      /** The user did not write `replacement`. */
       outsideText?: boolean;
       citationComment?: {
         start: number;
@@ -1943,8 +1946,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   ): boolean => {
     if (
       activePendingUserInput &&
-      (activePendingProgress?.activeQuestion?.allowCustomAnswer === false ||
-        (options?.outsideText === true && activePendingProgress?.activeQuestion !== undefined))
+      activePendingProgress?.activeQuestion?.allowCustomAnswer === false
     ) {
       return false;
     }
@@ -1986,6 +1988,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         nextCursor,
         nextExpandedCursor,
         isLiteralPendingAnswer,
+        options?.outsideText === true,
       );
     } else {
       setComposerDraftPrompt(
