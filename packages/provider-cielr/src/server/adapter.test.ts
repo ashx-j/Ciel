@@ -8,6 +8,7 @@ import {
   MessageId,
   type ModelSelection,
   NodeId,
+  type OrchestrationV2ProviderFailure,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2TurnItem,
@@ -462,38 +463,56 @@ describe("cielR model selection", () => {
 });
 
 describe("cielR wire version", () => {
-  it.live("starts no session on a cielr with another wire version, and tells the user why", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "ciel-cielr-wire-" });
-      const binaryPath = path.join(directory, "cielr");
-      yield* fileSystem.writeFileString(
-        binaryPath,
-        `#!/bin/sh\n[ "$1" = status ] && echo '{"name":"cielr","wireVersion":2}' || touch '${directory}/started'\n`,
-      );
-      yield* fileSystem.chmod(binaryPath, 0o755);
-      const adapter = yield* makeCielrAdapterV2({
-        route: "chatgpt",
-        instanceId,
-        settings: { ...defaultSettings, binaryPath },
-        environment: {},
-        selfInvocation: yield* resolveSelfInvocation(),
-      });
-      const error = yield* Effect.flip(
-        adapter.openSession({
-          threadId: ThreadId.make("cielr-wire-thread"),
-          providerSessionId: ProviderSessionId.make("cielr-wire"),
-          modelSelection: select("gpt-6-astra"),
-          runtimePolicy: policy("full-access"),
-        }),
-      );
-      assert.strictEqual(
-        makeProviderFailure({ cause: error, class: "provider_error" }).message,
-        `${cielrWireMismatch(2, "setting")} Runs ${binaryPath}, from the provider's binary path setting.`,
-      );
-      assert.isFalse(yield* fileSystem.exists(path.join(directory, "started")));
-    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  it.live.each([
+    { names: "its answer to initialize", initialize: "2", status: "1", asksStatus: false },
+    { names: "only its status", initialize: "", status: "2", asksStatus: true },
+  ])(
+    "starts no session on a cielR with another version, named in $names, and tells the user why",
+    ({ initialize, status, asksStatus }) =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "ciel-cielr-wire-" });
+        const binaryPath = path.join(directory, "cielr");
+        const agentPath = yield* path.fromFileUrl(
+          new URL("./testFixtures/cielr-acp-agent.mjs", import.meta.url),
+        );
+        yield* fileSystem.writeFileString(
+          binaryPath,
+          [
+            "#!/bin/sh",
+            `if [ "$1" = status ]; then touch '${directory}/asked'; echo '{"name":"cielr","wireVersion":${status}}'; exit; fi`,
+            `export T3_ACP_WIRE_VERSION='${initialize}' T3_ACP_REQUEST_LOG_PATH='${directory}/requests'`,
+            `exec '${process.execPath}' '${agentPath}'`,
+            "",
+          ].join("\n"),
+        );
+        yield* fileSystem.chmod(binaryPath, 0o755);
+        const adapter = yield* makeCielrAdapterV2({
+          route: "chatgpt",
+          instanceId,
+          settings: { ...defaultSettings, binaryPath },
+          environment: {},
+          selfInvocation: yield* resolveSelfInvocation(),
+        });
+        const error = yield* Effect.flip(
+          adapter.openSession({
+            threadId: ThreadId.make("cielr-wire-thread"),
+            providerSessionId: ProviderSessionId.make("cielr-wire"),
+            modelSelection: select("gpt-6-astra"),
+            runtimePolicy: { ...policy("full-access"), cwd: directory },
+          }),
+        );
+        assert.strictEqual(
+          makeProviderFailure({ cause: error, class: "provider_error" }).message,
+          `${cielrWireMismatch(2, "setting")} Runs ${binaryPath}, from the provider's binary path setting.`,
+        );
+        assert.strictEqual(yield* fileSystem.exists(path.join(directory, "asked")), asksStatus);
+        assert.notInclude(
+          yield* fileSystem.readFileString(path.join(directory, "requests")),
+          "session/new",
+        );
+      }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 });
 
@@ -521,6 +540,7 @@ type AgentStep =
       readonly turnId: string;
       readonly update: EffectAcpSchema.SessionUpdate;
       readonly turnEnd?: true;
+      readonly error?: Schema.Json;
     }
   | { readonly message: Schema.Json };
 
@@ -552,6 +572,8 @@ const withSession = (
     ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapter.ProviderAdapterV2Error>;
     /** The next turn's end: its status and the assistant text sent since the last end. */
     readonly ended: Effect.Effect<{ readonly status: string; readonly text: string }>;
+    /** Why the last failed turn failed. */
+    readonly failure: () => OrchestrationV2ProviderFailure | undefined;
     /** Whether the adapter asked for another wake run that has not started. */
     readonly continuationAsked: Effect.Effect<boolean>;
     /** The id each ended turn has in cielR. */
@@ -563,6 +585,10 @@ const withSession = (
     readonly itemsOnce: (
       ready: (items: ReadonlyArray<OrchestrationV2TurnItem>) => boolean,
     ) => Effect.Effect<ReadonlyArray<OrchestrationV2TurnItem>>;
+    /** Stops 1 command by its row, as the background work tab does. */
+    readonly stopCommand: (
+      nativeItemId: string,
+    ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
     /** The commands the adapter says still run after their turn. */
     readonly runningCommands: Effect.Effect<ReadonlySet<string>>;
     /** Makes the agent send these once it has every prompt, with no prompt behind them. */
@@ -620,6 +646,7 @@ const withSession = (
     const endedTurns = new Map<string, OrchestrationV2ProviderTurn>();
     const turns = yield* Queue.unbounded<ProviderTurnId>();
     const requests = yield* Queue.unbounded<RuntimeRequestId>();
+    let failure: OrchestrationV2ProviderFailure | undefined;
     const ends = yield* Queue.unbounded<{ readonly status: string; readonly text: string }>();
     yield* runtime.events.pipe(
       Stream.runForEach((event) => {
@@ -652,6 +679,7 @@ const withSession = (
           case "turn.terminal": {
             const text = [...assistantTexts.values()].join("");
             assistantTexts.clear();
+            if (event.status === "failed") failure = event.failure;
             return Queue.offer(ends, { status: event.status, text });
           }
           default:
@@ -773,6 +801,7 @@ const withSession = (
           return providerThread;
         }),
       ended: Queue.take(ends),
+      failure: () => failure,
       continuationAsked: Queue.size(continuations).pipe(Effect.map((size) => size > 0)),
       nativeTurnIds: () => nativeTurnIds,
       items: () => [...items.values()],
@@ -781,6 +810,9 @@ const withSession = (
           while (!ready([...items.values()])) yield* Queue.take(itemUpdates);
           return [...items.values()];
         }),
+      stopCommand: (nativeItemId) =>
+        runtime.stopBackgroundCommand?.({ providerThread, nativeItemId }) ??
+        Effect.die("This session stops no single command."),
       runningCommands: runtime.runningBackgroundCommandItems ?? Effect.succeed(new Set<string>()),
       received: () =>
         NodeFS.readFileSync(requestLogPath, "utf8")
@@ -1274,6 +1306,106 @@ describe("turns cielR starts itself", () => {
             ["npm run build", "completed"],
           ]);
         }),
+    ),
+  );
+
+  it.live("stops 1 background command and leaves the other running", () =>
+    withSession(({ start, ended, itemsOnce, stopCommand, runningCommands, received }) =>
+      Effect.gen(function* () {
+        yield* start("background");
+        yield* ended;
+        yield* stopCommand("tool-build");
+        const stopped = yield* itemsOnce((current) => commands(current)[1]?.status !== "running");
+        assert.deepEqual(
+          commands(stopped).map(({ input, status }) => [input, status]),
+          [
+            ["npm run dev", "running"],
+            ["npm run build", "completed"],
+          ],
+        );
+        assert.deepEqual([...(yield* runningCommands)], ["tool-dev"]);
+        // A second click finds the command ended and asks cielR nothing.
+        yield* stopCommand("tool-build");
+        assert.lengthOf(
+          received().filter(({ method }) => method === "_cielr/background_stop"),
+          1,
+        );
+        assert.isTrue(Result.isFailure(yield* Effect.result(stopCommand("tool-unknown"))));
+      }),
+    ),
+  );
+
+  it.live("ends the row of a command cielR no longer knows when the user stops it", () =>
+    withSession(({ start, ended, itemsOnce, stopCommand, runningCommands }) =>
+      Effect.gen(function* () {
+        yield* start("background-forgotten");
+        yield* ended;
+        yield* stopCommand("tool-build");
+        yield* itemsOnce((current) => commands(current)[1]?.status === "completed");
+        assert.deepEqual([...(yield* runningCommands)], ["tool-dev"]);
+      }),
+    ),
+  );
+
+  const usageLimit = {
+    class: "usage_limit",
+    message: "The ChatGPT plan's usage limit is reached.",
+    retryable: false,
+    resetAt: "2026-12-01T15:00:00Z",
+  };
+
+  it.live.each([
+    { shown: "output", updates: [says("BUILT")], text: "BUILT" },
+    { shown: "nothing but its command's end", updates: [], text: "" },
+  ])(
+    "fails the run of a failed wake that showed $shown, with cielR's reason",
+    ({ updates, text }) =>
+      withSession(({ start, startWakeRun, ended, failure, agentSends }) =>
+        Effect.gen(function* () {
+          yield* start("background");
+          yield* ended;
+          yield* agentSends([
+            { turnId: "wake", update: exits("build") },
+            ...updates.map((update) => ({ turnId: "wake", update })),
+            { turnId: "wake", update: usage, turnEnd: true, error: usageLimit },
+          ]);
+          yield* startWakeRun;
+          assert.deepEqual(yield* ended, { status: "failed", text });
+          assert.deepEqual(failure(), {
+            class: "usage_limit",
+            code: "usage_limit",
+            message: usageLimit.message,
+            retryable: false,
+            resetAt: "2026-12-01T15:00:00.000Z",
+          });
+          yield* start("hello");
+          assert.deepEqual(yield* ended, { status: "completed", text: "prompt" });
+        }),
+      ),
+  );
+
+  it.live("shows a wake that failed right after a Stop, and not the stopped turn's own end", () =>
+    withSession(({ start, startWakeRun, stop, ended, failure, agentSends }) =>
+      Effect.gen(function* () {
+        yield* start("background");
+        yield* ended;
+        yield* start("stoppable");
+        yield* stop;
+        assert.strictEqual((yield* ended).status, "interrupted");
+        yield* agentSends([
+          {
+            turnId: "stoppable",
+            update: usage,
+            turnEnd: true,
+            error: { class: "internal", message: "Stopped." },
+          },
+          { turnId: "wake", update: exits("build") },
+          { turnId: "wake", update: usage, turnEnd: true, error: usageLimit },
+        ]);
+        yield* startWakeRun;
+        assert.strictEqual((yield* ended).status, "failed");
+        assert.strictEqual(failure()?.code, "usage_limit");
+      }),
     ),
   );
 

@@ -124,3 +124,54 @@ it("shows each kind of work on the tab and acts on it from the list", async () =
   expect(running.element().textContent).toContain("Running");
   await expect.element(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
 });
+
+it("stops 1 command from its row and leaves the rest to Stop all", async () => {
+  const command = (id: string, input: string) => ({
+    ...reviewer,
+    id: TurnItemId.make(id),
+    type: "command_execution" as const,
+    input,
+    output: "",
+  });
+  const onStop = vi.fn();
+  const view = (names: ReadonlyArray<string>, stopping: ReadonlyArray<string> = []) => (
+    <div data-slot="composer-shell" className="mt-80 w-120">
+      <div data-slot="composer-host" className="h-12" />
+      <div className="relative">
+        <BackgroundWorkTab
+          work={{
+            ...work(
+              names.map((name) => ({ taskId: name, kind: "command", description: name })),
+              { onStop: vi.fn(async () => undefined), onOpenThread: vi.fn() },
+            ),
+            turnItems: names.map((name) => command(name, name)),
+            commandStop: {
+              stoppableItemIds: new Set(
+                ["npm run dev", "npm test"].map((id) => TurnItemId.make(id)),
+              ),
+              stoppingItemIds: new Set(stopping.map((id) => TurnItemId.make(id))),
+              onStop,
+            },
+          }}
+        />
+      </div>
+    </div>
+  );
+  await using screen = await render(view(["npm run dev", "npm test", "make"]));
+  await page.getByRole("button", { name: "Running 3 commands" }).click();
+  await page.getByRole("button", { name: "Stop npm test" }).click();
+  expect(onStop).toHaveBeenCalledExactlyOnceWith("npm test");
+  await expect.element(page.getByRole("button", { name: "Stop make" })).not.toBeInTheDocument();
+  await expect.element(page.getByRole("button", { name: "Stop all" })).toBeVisible();
+
+  await screen.rerender(view(["npm run dev", "npm test"], ["npm test"]));
+  await expect.element(page.getByRole("button", { name: "Stop npm test" })).toBeDisabled();
+  await expect.element(page.getByRole("button", { name: "Stop npm run dev" })).toBeEnabled();
+
+  // The last command's own Stop is the only one.
+  await screen.rerender(view(["npm run dev"]));
+  await expect.element(page.getByRole("button", { name: "Stop npm run dev" })).toBeVisible();
+  await expect
+    .element(page.getByRole("button", { name: "Stop", exact: true }))
+    .not.toBeInTheDocument();
+});

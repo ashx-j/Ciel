@@ -120,6 +120,7 @@ function RestoreBranchHarness(props: {
     runIsLive: false,
     composerBar: false,
     pendingBackgroundTasks: [{ taskId: "background-command", kind: "command" }] as never,
+    stoppableCommandIds: new Set(),
     turnItems: [],
     activePendingApproval: null as never,
     activePendingUserInput: null as never,

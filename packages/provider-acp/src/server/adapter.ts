@@ -795,6 +795,17 @@ export interface AcpAdapterV2Flavor {
    * running too. A Stop with no turn open still ends the agent's process and them with it.
    */
   readonly backgroundCommandsOutliveCancel?: true;
+  /**
+   * Stops 1 running background command. The agent answers after the command's final update.
+   * `not-running` when it knows no such command, because that has ended already.
+   */
+  readonly stopBackgroundCommand?: {
+    readonly supported: (initializeResult: EffectAcpSchema.InitializeResponse) => boolean;
+    readonly stop: (
+      runtime: AcpSessionRuntime.AcpSessionRuntime["Service"],
+      command: { readonly sessionId: string; readonly taskId: string },
+    ) => Effect.Effect<"stopped" | "not-running", EffectAcpErrors.AcpError>;
+  };
   readonly extractBackgroundToolMutation?: (text: string) => ReadonlyArray<{
     readonly taskId: string;
     readonly status: "running" | "completed" | "failed";
@@ -841,6 +852,10 @@ export interface AcpAdapterV2Flavor {
    * With this, `isProviderWakeNotification` must be exact: its wakes show at once, after a Stop too.
    */
   readonly isTurnEndUpdate?: (notification: EffectAcpSchema.SessionNotification) => boolean;
+  /** Why a turn the agent started failed, read from the update `isTurnEndUpdate` accepts. */
+  readonly turnEndFailure?: (
+    notification: EffectAcpSchema.SessionNotification,
+  ) => OrchestrationV2ProviderFailure | undefined;
   /**
    * True when the agent has a queued wake or in-flight reply that has not streamed yet (for
    * example, a second background task finished while the first wake's reply was running).
@@ -1217,6 +1232,7 @@ function negotiatedCapabilities(
   modelOptionArrivesLate: boolean,
   forksFromTurn: boolean,
   steersWithPrompt: boolean,
+  stopsBackgroundCommands: boolean,
 ): OrchestrationV2ProviderCapabilities {
   const agent = started.initializeResult.agentCapabilities ?? {};
   const session = agent.sessionCapabilities;
@@ -1244,6 +1260,7 @@ function negotiatedCapabilities(
     tools: {
       ...base.tools,
       supportsMcpTools: true,
+      ...(stopsBackgroundCommands ? { supportsBackgroundCommandStop: true } : {}),
     },
     checkpointing: {
       ...base.checkpointing,
@@ -2127,6 +2144,8 @@ interface ActiveAcpTurn {
   finalizedStatus: "completed" | "interrupted" | "failed" | "cancelled" | null;
   promptSettled: boolean;
   promptSettledStatus: "completed" | "interrupted" | "failed" | "cancelled" | null;
+  /** The reason the agent gave with its turn's end, for a `failed` status without a prompt. */
+  turnEndFailure: OrchestrationV2ProviderFailure | undefined;
   workAccepted: boolean;
   /** Settles with the turn's latest prompt; a prompt-steer replaces a settled one. */
   promptWireSettled: Deferred.Deferred<void, never>;
@@ -7399,6 +7418,20 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           };
         });
 
+        /** Opens a run for a wake that failed, whose end can be all it has to show. */
+        const bufferFailedWake = Effect.fnUntraced(function* (
+          notification: EffectAcpSchema.SessionNotification,
+        ) {
+          if (
+            (yield* Ref.get(stoppedRunQuarantine)) &&
+            !(yield* wakeEndsQuarantine(notification))
+          ) {
+            return;
+          }
+          yield* Ref.update(wakeBuffer, (current) => [...current, notification]);
+          yield* offerContinuationRun(notification.sessionId);
+        });
+
         let applyFinalizedActiveTurnSubagentTerminal: (
           context: ActiveAcpTurn,
           notification: EffectAcpSchema.SessionNotification,
@@ -7680,7 +7713,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             return;
           }
           if (flavor.replyEndsWithUsageUpdate === true) {
-            if (context === null) {
+            const failure = flavor.turnEndFailure?.(notification);
+            if (
+              context === null &&
+              failure !== undefined &&
+              isNamedWake(notification) &&
+              notification.sessionId === (yield* Ref.get(activeSessionId))
+            ) {
+              yield* bufferFailedWake(notification);
+            } else if (context === null) {
               // A reply can end before its continuation run starts; replay its end with its output.
               if (
                 update.sessionUpdate === "usage_update" &&
@@ -7690,7 +7731,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               }
             } else if (context.nativeThreadId === notification.sessionId) {
               if (update.sessionUpdate === "usage_update") {
-                context.replyOpen = flavor.isTurnEndUpdate?.(notification) === false;
+                const turnEnded = flavor.isTurnEndUpdate?.(notification);
+                context.replyOpen = turnEnded === false;
+                if (turnEnded && acpIsProviderContinuationMessage(context.input.message)) {
+                  context.turnEndFailure = failure;
+                  context.promptSettledStatus = failure === undefined ? "completed" : "failed";
+                }
                 yield* reconcileOutlivingSubagents(context);
                 yield* rearmDeferredFinalize(context);
                 yield* scheduleUnsettledReplyVerification(context);
@@ -10054,12 +10100,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         rememberTerminalEnvironment(started.sessionId, yield* readMcpContext(input.threadId));
         yield* runtime.drainEvents;
         const steersWithPrompt = flavor.steersWithPrompt?.(started.initializeResult) === true;
+        const stopsBackgroundCommands =
+          flavor.stopBackgroundCommand?.supported(started.initializeResult) === true;
         const capabilities = negotiatedCapabilities(
           yield* readCapabilities,
           started,
           flavor.modelOptionArrivesLate === true,
           flavor.forkFromTurn?.supported(started.initializeResult) === true,
           steersWithPrompt,
+          stopsBackgroundCommands,
         );
         const canLoadSession = started.initializeResult.agentCapabilities?.loadSession === true;
         const canResumeSession =
@@ -10865,7 +10914,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   ),
                   status: settledStatus,
                   ...(childTurnsContinue ? { childTurnsContinue: true } : {}),
-                  failure: failure ?? makeProviderFailure({ class: "provider_error" }),
+                  failure:
+                    failure ??
+                    context.turnEndFailure ??
+                    makeProviderFailure({ class: "provider_error" }),
                   ...(context.providerRetry === undefined
                     ? {}
                     : {
@@ -12078,6 +12130,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               finalizedStatus: null,
               promptSettled: false,
               promptSettledStatus: null,
+              turnEndFailure: undefined,
               workAccepted: false,
               promptWireSettled,
               promptDispatched,
@@ -12250,7 +12303,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 return;
               }
               context.promptSettled = true;
-              context.promptSettledStatus = "completed";
+              // The replayed updates can hold the end of a turn that failed.
+              context.promptSettledStatus ??= "completed";
               // The replayed reply ended before the prompt counted as settled.
               yield* runtimeCallbackPermit.withPermit(reconcileOutlivingSubagents(context));
               if (drainedWakeCount === 0) {
@@ -12451,6 +12505,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   const wasPromptSettled = context.promptSettled;
                   context.promptSettled = false;
                   context.promptSettledStatus = null;
+                  context.turnEndFailure = undefined;
                   context.backgroundFinalizeGeneration += 1;
                   yield* cancelUnsettledReplyVerification(context);
                   context.promptSentAt = yield* Clock.currentTimeMillis;
@@ -12766,6 +12821,58 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           }
           return false;
         });
+        const stopBackgroundCommand = (
+          stop: NonNullable<AcpAdapterV2Flavor["stopBackgroundCommand"]>["stop"],
+        ) =>
+          Effect.fn("AcpAdapterV2.stopBackgroundCommand")(function* ({
+            providerThread,
+            nativeItemId,
+          }: {
+            readonly providerThread: OrchestrationV2ProviderThread;
+            readonly nativeItemId: string;
+          }) {
+            const sessionId = yield* Ref.get(activeSessionId);
+            const active = yield* Ref.get(activeTurn);
+            const owner = [
+              ...(active === null ? [] : [active]),
+              ...(yield* Ref.get(detachedBackgroundCommands)).values(),
+            ].find((turn) => turn.tools.get(nativeItemId)?.backgroundCommandTaskId !== undefined);
+            const taskId = owner?.tools.get(nativeItemId)?.backgroundCommandTaskId;
+            const running = Ref.get(runningBackgroundTaskIds).pipe(
+              Effect.map((taskIds) => taskId !== undefined && taskIds.has(taskId)),
+            );
+            if (
+              sessionId === null ||
+              sessionId !== providerThread.nativeThreadRef?.nativeId ||
+              owner === undefined ||
+              taskId === undefined
+            ) {
+              return yield* new ProviderAdapter.ProviderAdapterProtocolError({
+                driver,
+                detail: "No background command of this provider session has that item id",
+              });
+            }
+            if (!(yield* running)) return;
+            const outcome = yield* stop(runtime, { sessionId, taskId }).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterProtocolError({
+                    driver,
+                    detail: "The agent did not stop the background command",
+                    cause,
+                  }),
+              ),
+            );
+            if (outcome === "stopped") return;
+            yield* runtimeCallbackPermit.withPermit(
+              Effect.gen(function* () {
+                const tool = owner.tools.get(nativeItemId);
+                if (tool === undefined || !(yield* running)) return;
+                yield* markBackgroundTaskEnded(taskId);
+                yield* emitTool(owner, { ...tool, status: "completed" }, "completed");
+              }),
+            );
+          });
         const sessionRuntime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
           instanceId: options.instanceId,
           driver,
@@ -12814,6 +12921,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   );
                 }),
               }
+            : {}),
+          ...(flavor.stopBackgroundCommand !== undefined && stopsBackgroundCommands
+            ? { stopBackgroundCommand: stopBackgroundCommand(flavor.stopBackgroundCommand.stop) }
             : {}),
           ensureThread: Effect.fn("AcpAdapterV2.ensureThread")(
             function* (threadInput: ProviderAdapter.ProviderAdapterV2EnsureThreadInput) {

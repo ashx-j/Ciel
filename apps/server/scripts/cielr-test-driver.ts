@@ -22,6 +22,7 @@ import {
   RuntimeMode,
   RuntimeRequestId,
   ThreadId,
+  TurnItemId,
   WsRpcGroup,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -92,6 +93,7 @@ const decodeId =
     );
 const decodeThreadId = decodeId("thread", Schema.decodeEffect(ThreadId));
 const decodeRequestId = decodeId("request", Schema.decodeEffect(RuntimeRequestId));
+const decodeItemId = decodeId("item", Schema.decodeEffect(TurnItemId));
 const decodeRunId = decodeId("--run", Schema.decodeEffect(RunId));
 
 /** Builds a URL, failing as JSON instead of throwing. */
@@ -243,7 +245,7 @@ export function rollbackTurns(projection: RollbackSource<RollbackCheckpoint>) {
     });
 }
 
-/** The thread's state as JSON: its runs, rollback turns and pending requests. */
+/** The thread's state as JSON: its runs, running commands, rollback turns and pending requests. */
 function threadState(projection: OrchestrationV2ThreadProjection) {
   const { thread } = projection;
   const activeRun = projection.runs.findLast(isActiveRun);
@@ -258,6 +260,11 @@ function threadState(projection: OrchestrationV2ThreadProjection) {
     state: pending.length > 0 ? "pending" : activeRun === undefined ? "idle" : "running",
     activeRunId: activeRun?.id ?? null,
     runs: projection.runs.map((run) => ({ id: run.id, ordinal: run.ordinal, status: run.status })),
+    runningCommands: projection.turnItems.flatMap((item) =>
+      item.type === "command_execution" && item.status === "running"
+        ? [{ item: item.id, command: item.input }]
+        : [],
+    ),
     rollbackTurns: rollbackTurns(projection),
     pending,
   };
@@ -328,7 +335,7 @@ const showCommand = Command.make("show", { ...connectionFlags, thread: threadArg
   ),
 ).pipe(
   Command.withDescription(
-    "Show a thread's runs, rollback turns and pending requests with their ids.",
+    "Show a thread's runs, running commands, rollback turns and pending requests with their ids.",
   ),
 );
 
@@ -480,6 +487,29 @@ const stopCommand = Command.make(
       }),
     ),
 ).pipe(Command.withDescription("Stop the thread, as the Stop button does."));
+
+const stopCommandCommand = Command.make(
+  "stop-command",
+  {
+    ...connectionFlags,
+    thread: threadArgument,
+    item: Argument.String("item").pipe(
+      Argument.withDescription("The command's item id; `show` lists the running ones."),
+    ),
+  },
+  (input) =>
+    withThread(input, (client, threadId) =>
+      Effect.gen(function* () {
+        const itemId = yield* decodeItemId(input.item);
+        yield* client["orchestration.stopBackgroundCommand"]({ threadId, itemId });
+        yield* printJson({ ok: true, itemId });
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Stop 1 background command and leave the others running, as its Stop in the background work tab does.",
+  ),
+);
 
 const forkCommand = Command.make(
   "fork",
@@ -703,6 +733,7 @@ started from the shell with the token hands it to its agents.
     answerCommand,
     dismissCommand,
     stopCommand,
+    stopCommandCommand,
     forkCommand,
     rollbackCommand,
     compactCommand,

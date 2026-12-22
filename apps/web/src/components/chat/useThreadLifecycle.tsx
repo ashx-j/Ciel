@@ -23,6 +23,7 @@ import {
   type EnvironmentId,
   type ScopedThreadRef,
   type ThreadId,
+  type TurnItemId,
   ProviderInteractionMode,
   RuntimeMode,
 } from "@t3tools/contracts";
@@ -79,6 +80,7 @@ import {
   runStopNowItem,
 } from "./ThreadActivityBanners";
 import { useForceStopThread } from "./useForceStopThread";
+import { useStopBackgroundCommand } from "./useStopBackgroundCommand";
 import { useAtomValue } from "@effect/atom-react";
 import type { RunStopPresentation } from "@t3tools/client-runtime/state/thread-execution";
 import { Atom } from "effect/reactivity";
@@ -123,6 +125,7 @@ interface ThreadLifecycleInput {
   /** The one-row composer shows background work as its tab, so the timeline leaves it out. */
   readonly composerBar: boolean;
   readonly pendingBackgroundTasks: Parameters<typeof backgroundWorkNowItem>[0]["tasks"];
+  readonly stoppableCommandIds: ReadonlySet<TurnItemId>;
   readonly turnItems: Parameters<typeof backgroundWorkNowItem>[0]["turnItems"];
   readonly activePendingApproval: PendingThreadRequests["activePendingApproval"];
   readonly activePendingUserInput: PendingThreadRequests["activePendingUserInput"];
@@ -177,6 +180,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     runIsLive,
     composerBar,
     pendingBackgroundTasks,
+    stoppableCommandIds,
     turnItems,
     activePendingApproval,
     activePendingUserInput,
@@ -477,6 +481,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
     }
   };
   const handleStopBackgroundWorkStable = useStableCallback(handleStopBackgroundWork);
+  const commandStop = useStopBackgroundCommand(environmentId);
   const openRelatedThreadGenerationRef = useRef(0);
   // A task delegated to a linked environment opens there; the default is this thread's own.
   // `intent` comes from the rows that open a subagent, and says the thread is one.
@@ -647,6 +652,16 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
         stopDisabled: runIsLive || !canOperateThread || isStoppingBackgroundWork,
         stopping: isStoppingBackgroundWork,
         onStop: handleStopBackgroundWorkStable,
+        ...(commandStop.permitted
+          ? {
+              commandStop: {
+                stoppableItemIds: stoppableCommandIds,
+                stoppingItemIds: commandStop.stoppingItemIds,
+                onStop: (itemId: TurnItemId) =>
+                  void commandStop.stopCommand(activeThread.id, itemId),
+              },
+            }
+          : {}),
         onOpenThread: onOpenRelatedThreadStable,
       }
     : null;

@@ -16,6 +16,8 @@ import {
   isListedThreadLineage,
   isOrchestrationV2WorkActive,
   MessageId,
+  OrchestrationV2StopBackgroundCommandError,
+  type OrchestrationV2StopBackgroundCommandInput,
   OrchestrationV2StopWorkflowError,
   type OrchestrationV2StopWorkflowInput,
   OrchestrationV2ForceStopThreadError,
@@ -546,6 +548,9 @@ export interface ThreadManagementServiceShape {
   readonly stopWorkflow: (
     input: OrchestrationV2StopWorkflowInput,
   ) => Effect.Effect<void, OrchestrationV2StopWorkflowError>;
+  readonly stopBackgroundCommand: (
+    input: OrchestrationV2StopBackgroundCommandInput,
+  ) => Effect.Effect<void, OrchestrationV2StopBackgroundCommandError>;
   /**
    * Kills the thread's agent for a provider that no longer responds, then ends
    * its turn as interrupted. Never kills a process other working threads share.
@@ -1778,6 +1783,43 @@ const make = Effect.gen(function* () {
     (effect, input) => effect.pipe((effect) => threadDispatch.withLock(input.threadId, effect)),
   );
 
+  // Takes no thread lock: a command can take seconds to end, and a send must not wait for it.
+  const stopBackgroundCommand: ThreadManagementServiceShape["stopBackgroundCommand"] = Effect.fn(
+    "ThreadManagementService.stopBackgroundCommand",
+  )(function* (input) {
+    const refuse = (reason: OrchestrationV2StopBackgroundCommandError["reason"], cause?: unknown) =>
+      new OrchestrationV2StopBackgroundCommandError({
+        ...input,
+        reason,
+        ...(cause === undefined ? {} : { cause }),
+      });
+    const records = yield* orchestrator
+      .getThreadRecords(input.threadId, ["turnItems", "providerThreads"], {
+        turnItemTypes: ["command_execution"],
+        turnItemStatuses: ["pending", "running", "waiting"],
+      })
+      .pipe(Effect.mapError((cause) => refuse("unavailable", cause)));
+    const item = records.turnItems.find((candidate) => candidate.id === input.itemId);
+    // It has ended since the user saw it running, or another client stopped it.
+    if (item === undefined) return;
+    const nativeItemId = item.nativeItemRef?.nativeId;
+    const providerThread = records.providerThreads.find(
+      (candidate) => candidate.id === item.providerThreadId,
+    );
+    if (nativeItemId == null || providerThread?.providerSessionId == null) {
+      return yield* refuse("unavailable");
+    }
+    const runtime = yield* sessions
+      .get(providerThread.providerSessionId)
+      .pipe(Effect.mapError((cause) => refuse("unavailable", cause)));
+    if (Option.isNone(runtime)) return yield* refuse("unavailable");
+    if (runtime.value.stopBackgroundCommand === undefined) return yield* refuse("unsupported");
+    yield* runtime.value.stopBackgroundCommand({ providerThread, nativeItemId }).pipe(
+      Effect.timeout("30 seconds"),
+      Effect.mapError((cause) => refuse("stop-failed", cause)),
+    );
+  });
+
   const awaitBackgroundTasks: ThreadManagementServiceShape["awaitBackgroundTasks"] = Effect.fn(
     "ThreadManagementService.awaitBackgroundTasks",
   )(function* (input) {
@@ -2181,6 +2223,7 @@ const make = Effect.gen(function* () {
     interruptThread,
     stopDelegatedTasks,
     stopWorkflow,
+    stopBackgroundCommand,
     forceStopThread,
     awaitBackgroundTasks,
     getThreadEventSequence: orchestrator.getThreadEventSequence,

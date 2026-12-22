@@ -1,9 +1,9 @@
-import type { OrchestrationV2PendingBackgroundTask } from "@t3tools/contracts";
+import type { OrchestrationV2PendingBackgroundTask, TurnItemId } from "@t3tools/contracts";
 import { presentPendingBackgroundWork } from "@t3tools/client-runtime/state/thread-execution";
 import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-label";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
-import { T, useMessages } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import {
   ActivityIcon,
   BotIcon,
@@ -19,13 +19,22 @@ import { observeResize } from "~/lib/observeResize";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { tickTextContent } from "~/lib/tickTextContent";
 import { cn } from "~/lib/utils";
+import { Button } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
+import { Spinner } from "../ui/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { BackgroundWorkDetails } from "./BackgroundWorkDetails";
 import type { backgroundWorkNowItem } from "./ThreadActivityBanners";
 import { ActivityShimmerOverlay } from "./TimelineRowParts";
 
-export type BackgroundWork = Parameters<typeof backgroundWorkNowItem>[0];
+export type BackgroundWork = Parameters<typeof backgroundWorkNowItem>[0] & {
+  /** Set when the user may stop 1 command and leave the other work running. */
+  readonly commandStop?: {
+    readonly stoppableItemIds: ReadonlySet<TurnItemId>;
+    readonly stoppingItemIds: ReadonlySet<TurnItemId>;
+    readonly onStop: (itemId: TurnItemId) => void;
+  };
+};
 
 type WorkKind = OrchestrationV2PendingBackgroundTask["kind"];
 
@@ -200,7 +209,9 @@ function Tab({
       (candidate) => (candidate.nativeItemRef?.nativeId || candidate.id) === itemKey,
     );
     const startedAtMs = turnItem?.startedAt ? DateTime.toEpochMillis(turnItem.startedAt) : null;
-    const base = { item, startedAtMs, monoTitle: false, detail: null as string | null };
+    const stopItemId =
+      turnItem && work.commandStop?.stoppableItemIds.has(turnItem.id) ? turnItem.id : null;
+    const base = { item, startedAtMs, stopItemId, monoTitle: false, detail: null as string | null };
     if (item.kind === "subagent") {
       const progress = turnItem?.type === "subagent" ? turnItem.progress : undefined;
       return {
@@ -240,6 +251,9 @@ function Tab({
   ) : (
     <T context="verb, stops background work">Stop</T>
   );
+
+  const someRowStops = rows.some((row) => row.stopItemId !== null);
+  const onlyRowStops = rows.length === 1 && someRowStops;
 
   const anchor = () =>
     tabRef.current
@@ -325,11 +339,10 @@ function Tab({
             {rows.map((row) => {
               const Icon = KIND_ICONS[row.item.kind];
               const childThreadId = row.item.childThreadId;
-              return (
+              const details = (
                 <button
-                  key={row.item.taskId}
                   type="button"
-                  className="flex w-full items-center gap-2.5 rounded-sm px-2.5 py-1.75 text-left outline-none hover:bg-accent focus-visible:bg-accent"
+                  className="flex min-w-0 flex-1 items-center gap-2.5 rounded-sm px-2.5 py-1.75 text-left outline-none hover:bg-accent focus-visible:bg-accent"
                   onClick={() => {
                     setOpen(false);
                     if (childThreadId) work.onOpenThread(childThreadId);
@@ -360,17 +373,35 @@ function Tab({
                   {row.startedAtMs === null ? null : <ElapsedTime startedAtMs={row.startedAtMs} />}
                 </button>
               );
+              return (
+                <div key={row.item.taskId} className="flex items-center gap-1">
+                  {details}
+                  {row.stopItemId !== null && work.commandStop ? (
+                    <StopCommandButton
+                      title={row.title}
+                      itemId={row.stopItemId}
+                      commandStop={work.commandStop}
+                    />
+                  ) : someRowStops ? (
+                    <span aria-hidden className="size-7 shrink-0 sm:size-6" />
+                  ) : null}
+                </div>
+              );
             })}
-            <div aria-hidden className="-mx-1 my-1 h-px bg-foreground/7" />
-            <button
-              type="button"
-              disabled={work.stopDisabled}
-              className="flex w-full items-center gap-2.5 rounded-sm px-2.5 py-1.75 text-left text-2sm text-muted-foreground outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-64"
-              onClick={() => void work.onStop()}
-            >
-              <SquareIcon aria-hidden className="size-3.5 shrink-0" />
-              {stopLabel}
-            </button>
+            {onlyRowStops ? null : (
+              <>
+                <div aria-hidden className="-mx-1 my-1 h-px bg-foreground/7" />
+                <button
+                  type="button"
+                  disabled={work.stopDisabled}
+                  className="flex w-full items-center gap-2.5 rounded-sm px-2.5 py-1.75 text-left text-2sm text-muted-foreground outline-none hover:bg-accent focus-visible:bg-accent disabled:pointer-events-none disabled:opacity-64"
+                  onClick={() => void work.onStop()}
+                >
+                  <SquareIcon aria-hidden className="size-3.5 shrink-0" />
+                  {stopLabel}
+                </button>
+              </>
+            )}
           </div>
         </PopoverPopup>
       </Popover>
@@ -421,6 +452,43 @@ function KindMark({
         <span className="text-2xs leading-none tabular-nums text-muted-foreground">{count}</span>
       ) : null}
     </span>
+  );
+}
+
+function StopCommandButton({
+  title,
+  itemId,
+  commandStop,
+}: {
+  readonly title: string;
+  readonly itemId: TurnItemId;
+  readonly commandStop: NonNullable<BackgroundWork["commandStop"]>;
+}) {
+  const gt = useGT();
+  const stopping = commandStop.stoppingItemIds.has(itemId);
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="icon-xs"
+            variant="ghost-muted"
+            aria-label={gt("Stop {title}", { title })}
+            disabled={stopping}
+            onClick={() => commandStop.onStop(itemId)}
+          />
+        }
+      >
+        {stopping ? (
+          <Spinner aria-hidden size="xs" />
+        ) : (
+          <SquareIcon aria-hidden className="size-3.5" />
+        )}
+      </TooltipTrigger>
+      <TooltipPopup side="right">
+        <T context="verb, stops one background command">Stop</T>
+      </TooltipPopup>
+    </Tooltip>
   );
 }
 

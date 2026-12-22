@@ -73,16 +73,27 @@ const CielrProviderCapabilitiesV2 = {
   },
 } satisfies OrchestrationV2ProviderCapabilities;
 
+const CielrErrorData = Schema.Struct({
+  class: Schema.String,
+  message: Schema.optional(Schema.String),
+  retryable: Schema.optional(Schema.Boolean),
+  resetAt: Schema.optional(Schema.String),
+  turnId: Schema.optional(Schema.String),
+  kept: Schema.optional(Schema.Boolean),
+});
+
 const CielrMeta = Schema.Struct({
   cielr: Schema.Struct({
     turnId: Schema.optional(Schema.String),
     turnEnd: Schema.optional(Schema.Boolean),
     kept: Schema.optional(Schema.Boolean),
+    error: Schema.optional(CielrErrorData),
+    wireVersion: Schema.optional(Schema.Number),
   }),
 });
 const decodeCielrMeta = Schema.decodeUnknownOption(CielrMeta);
 
-/** `_meta.cielr` on an update's params or a prompt's result. */
+/** `_meta.cielr` on an update's params, or on the result of a prompt or `initialize`. */
 function cielrMeta(meta: unknown) {
   return Option.getOrUndefined(decodeCielrMeta(meta))?.cielr;
 }
@@ -166,14 +177,6 @@ function cielrApprovalReason(
         .join(". ");
 }
 
-const CielrErrorData = Schema.Struct({
-  class: Schema.String,
-  message: Schema.optional(Schema.String),
-  retryable: Schema.optional(Schema.Boolean),
-  resetAt: Schema.optional(Schema.String),
-  turnId: Schema.optional(Schema.String),
-  kept: Schema.optional(Schema.Boolean),
-});
 const decodeCielrErrorData = Schema.decodeUnknownOption(CielrErrorData);
 const isAcpRequestError = Schema.is(EffectAcpErrors.AcpRequestError);
 
@@ -217,9 +220,13 @@ export function cielrPromptFailure(cause: unknown) {
       class: "provider_error",
     });
   }
+  return cielrFailure({ ...data, message: data.message ?? error.errorMessage }, cause);
+}
+
+function cielrFailure(data: typeof CielrErrorData.Type, cause?: unknown) {
   return makeProviderFailure({
     cause,
-    message: data.message ?? error.errorMessage,
+    message: data.message,
     code: data.class,
     class: CIELR_FAILURE_CLASSES[data.class] ?? "unknown",
     ...(data.retryable === undefined ? {} : { retryable: data.retryable }),
@@ -309,8 +316,8 @@ export interface CielrAdapterV2Options {
   /** Replaces the `cielr acp` process, for tests. */
   readonly spawn?: (input: AcpAdapterV2RuntimeInput) => AcpSessionRuntime.AcpSpawnInput;
   /**
-   * Runs when a prompt fails with class `auth`, so the provider can recheck its sign-in. It must
-   * not block: the prompt's failure waits for it.
+   * Runs when a turn fails with class `auth`, so the provider can recheck its sign-in. It must
+   * not block: the turn's failure waits for it.
    */
   readonly onAuthFailure?: Effect.Effect<void>;
 }
@@ -334,13 +341,6 @@ const makeCielrAcpRuntime = Effect.fn("makeCielrAcpRuntime")(function* (
     binaryPath: options.settings.binaryPath,
     environment: options.environment,
   }).pipe(Effect.provide(NodeServices.layer));
-  if (options.spawn === undefined) {
-    yield* requireCielrWireVersion({ ...options, binary }).pipe(
-      Effect.mapError(
-        (cause) => new EffectAcpErrors.AcpTransportError({ detail: cause.message, cause }),
-      ),
-    );
-  }
   const processGroupPlatform = yield* HostProcess.Platform;
   const acpContext = yield* Layer.build(
     AcpSessionRuntime.layer({
@@ -359,9 +359,21 @@ const makeCielrAcpRuntime = Effect.fn("makeCielrAcpRuntime")(function* (
       turnIdOf: cielrUpdateTurnId,
     }),
   );
-  return yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
+  const runtime = yield* Effect.service(AcpSessionRuntime.AcpSessionRuntime).pipe(
     Effect.provide(acpContext),
   );
+  const requireWireVersion = (named: number | undefined) =>
+    requireCielrWireVersion({ ...options, binary, named }).pipe(
+      Effect.mapError(
+        (cause) => new EffectAcpErrors.AcpTransportError({ detail: cause.message, cause }),
+      ),
+    );
+  yield* runtime.initialize().pipe(
+    // A cielR of another version can fail here already, and its status still tells the version.
+    Effect.tapError(() => requireWireVersion(undefined)),
+    Effect.flatMap((initialized) => requireWireVersion(cielrMeta(initialized._meta)?.wireVersion)),
+  );
+  return runtime;
 });
 
 export function makeCielrAcpAdapterFlavor(options: CielrAdapterV2Options): AcpAdapterV2Flavor {
@@ -403,11 +415,17 @@ export function makeCielrAcpAdapterFlavor(options: CielrAdapterV2Options): AcpAd
             ),
         handleSessionUpdate: (handler) =>
           runtime.handleSessionUpdate((notification) => {
+            const recheckSignIn =
+              cielrMeta(notification._meta)?.error?.class === "auth"
+                ? options.onAuthFailure
+                : undefined;
             if (cielrUpdateTurnId(notification) !== undefined) {
               sessions.add(notification.sessionId);
               turnsBySession.set(notification.sessionId, turns);
             }
-            return handler(notification);
+            return recheckSignIn === undefined
+              ? handler(notification)
+              : Effect.andThen(recheckSignIn, handler(notification));
           }),
       } satisfies typeof runtime;
     },
@@ -459,12 +477,28 @@ export function makeCielrAcpAdapterFlavor(options: CielrAdapterV2Options): AcpAd
     // with `auth` instead, and `onAuthFailure` rechecks the provider's status then.
     replyEndsWithUsageUpdate: true,
     isTurnEndUpdate: (notification) => cielrMeta(notification._meta)?.turnEnd === true,
+    turnEndFailure: (notification) => {
+      const error = cielrMeta(notification._meta)?.error;
+      return error === undefined ? undefined : cielrFailure(error);
+    },
     reportsPerTurnPromptUsage: true,
     // A background command's tool call stays in progress while it runs and ends on a late update.
     isBackgroundCommandTool: (toolCall) =>
       backgroundTaskId(toolCall, "background_started") !== undefined ||
       backgroundTaskId(toolCall, "background_exited") !== undefined,
     backgroundCommandsOutliveCancel: true,
+    stopBackgroundCommand: {
+      // cielR got this request together with the version in its `initialize` answer.
+      supported: (initialized) => cielrMeta(initialized._meta)?.wireVersion !== undefined,
+      stop: (runtime, command) =>
+        runtime.request("_cielr/background_stop", command).pipe(
+          Effect.as("stopped" as const),
+          Effect.catchIf(
+            (error) => isAcpRequestError(error) && error.code === -32602,
+            () => Effect.succeed("not-running" as const),
+          ),
+        ),
+    },
     extractBackgroundTaskId: (toolCall) =>
       backgroundTaskId(toolCall, "background_started") ??
       backgroundTaskId(toolCall, "background_exited"),

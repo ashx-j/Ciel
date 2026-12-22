@@ -16,6 +16,7 @@ import {
   snapshotComposerSend,
   withMessageContext,
   deriveAvailableRevertTurnCounts,
+  deriveStoppableCommandIds,
   deriveThreadPendingBackgroundTasks,
   resolveProactiveTurnDiffAction,
 } from "./ChatView.logic";
@@ -1641,6 +1642,34 @@ describe("deriveThreadPendingBackgroundTasks", () => {
         }),
       ),
     ).toEqual([{ taskId: "task-1", kind: "background_task" }]);
+  });
+});
+
+describe("deriveStoppableCommandIds", () => {
+  it("names the running commands of sessions that can stop one alone", () => {
+    const item = (id: string, thread: string, type = "command_execution", status = "running") => ({
+      id: TurnItemId.make(id),
+      type,
+      status,
+      providerThreadId: `thread-${thread}`,
+    });
+    const session = (id: string, supportsBackgroundCommandStop?: true) => ({
+      id: `session-${id}`,
+      capabilities: { tools: { supportsBackgroundCommandStop } },
+    });
+    const thread = (id: string) => ({ id: `thread-${id}`, providerSessionId: `session-${id}` });
+    const stoppable = deriveStoppableCommandIds({
+      ...makeThreadProjectionFixture(),
+      providerSessions: [session("cielr", true), session("grok")],
+      providerThreads: [thread("cielr"), thread("grok")],
+      turnItems: [
+        item("dev", "cielr"),
+        item("ended", "cielr", "command_execution", "completed"),
+        item("child", "cielr", "subagent"),
+        item("other", "grok"),
+      ],
+    } as unknown as ReturnType<typeof makeThreadProjectionFixture>);
+    expect([...stoppable]).toEqual(["dev"]);
   });
 });
 

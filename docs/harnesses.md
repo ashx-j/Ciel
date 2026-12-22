@@ -14,7 +14,7 @@ Ciel supports 7 harnesses. T3 Code has an adapter for the first 6, and their pat
 
 Antigravity, Grok Build, and cielR need the shared ACP code: `packages/provider-acp/` (18k lines) and `packages/effect-acp/`.
 
-cielR is a Rust harness that runs threads on a Claude or ChatGPT subscription. `reference/contract.md` in its repository is the interface. Each route is its own provider in Ciel, `cielrClaude` and `cielrChatgpt`. cielR and Ciel must speak the same wire version, `CIELR_WIRE_VERSION` in `packages/provider-cielr/src/wire.ts`. The provider's status and every session start check it, and a cielR with another version starts no session and says what to update.
+cielR is a Rust harness that runs threads on a Claude or ChatGPT subscription. `reference/contract.md` in its repository is the interface. Each route is its own provider in Ciel, `cielrClaude` and `cielrChatgpt`. cielR and Ciel must speak the same wire version, `CIELR_WIRE_VERSION` in `packages/provider-cielr/src/wire.ts`. The provider's status and every session start check it, and a cielR with another version starts no session and says what to update. A session reads the version from cielR's answer to `initialize`, and asks `cielr status` only when that names none.
 
 ## Removed harnesses
 

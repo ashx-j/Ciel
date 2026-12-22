@@ -64,8 +64,8 @@ export function cielrWireMismatch(
 
 /**
  * Fails when the binary speaks another wire version. A session checks this itself, because the
- * binary can change after the provider's last status check. A status that cannot be read passes,
- * and then the session's own start fails or works.
+ * binary can change after the provider's last status check. `named` is the version `initialize`
+ * answered with. Without one this asks `cielr status`, and a status that cannot be read passes.
  */
 export const requireCielrWireVersion = Effect.fn("requireCielrWireVersion")(function* (input: {
   readonly route: CielrRoute;
@@ -73,20 +73,28 @@ export const requireCielrWireVersion = Effect.fn("requireCielrWireVersion")(func
   readonly settings: CielrSettings;
   readonly environment: NodeJS.ProcessEnv;
   readonly binary: CielrBinary;
+  readonly named: number | undefined;
 }) {
-  const document = yield* runCielrCommand({
-    binary: input.binary,
-    route: input.route,
-    args: ["status", "--json"],
-    environment: cielrEnvironment(input.settings, providerProbeEnvironment(input.environment)),
-  }).pipe(
-    Effect.timeoutOption(CIELR_WIRE_CHECK_TIMEOUT),
-    Effect.map(Option.flatMap(({ stdout }) => decodeWireVersion(stdout))),
-    Effect.orElseSucceed(() => Option.none()),
-  );
-  const mismatch = Option.isNone(document)
+  const version =
+    input.named === undefined
+      ? yield* runCielrCommand({
+          binary: input.binary,
+          route: input.route,
+          args: ["status", "--json"],
+          environment: cielrEnvironment(
+            input.settings,
+            providerProbeEnvironment(input.environment),
+          ),
+        }).pipe(
+          Effect.timeoutOption(CIELR_WIRE_CHECK_TIMEOUT),
+          Effect.map(Option.flatMap(({ stdout }) => decodeWireVersion(stdout))),
+          Effect.map(Option.map(({ wireVersion }) => wireVersion)),
+          Effect.orElseSucceed(() => Option.none()),
+        )
+      : Option.some(input.named);
+  const mismatch = Option.isNone(version)
     ? undefined
-    : cielrWireMismatch(document.value.wireVersion, input.binary.source);
+    : cielrWireMismatch(version.value, input.binary.source);
   if (mismatch !== undefined) {
     return yield* new ProviderSetupError({
       instanceId: input.instanceId,
