@@ -1,9 +1,5 @@
 import { CIEL_BUNDLE_ID } from "@t3tools/shared/cielIdentity";
-import {
-  defaultInstanceIdForDriver,
-  isUnconfiguredDefaultInstanceEnabled,
-  type ManagedPolicyDocument,
-} from "@t3tools/contracts";
+import type { ManagedPolicyDocument } from "@t3tools/contracts";
 import {
   WINDOWS_POLICY_KEY,
   WINDOWS_POLICY_GROUPS,
@@ -139,8 +135,7 @@ const policies = (): ReadonlyArray<Policy> => [
       list: "AllowedDrivers" as const,
       name: driver,
       label,
-      // Checked for the drivers that are on by default.
-      defaultChecked: isUnconfiguredDefaultInstanceEnabled(defaultInstanceIdForDriver(driver)),
+      defaultChecked: driver === "codex" || driver === "claudeAgent",
     })),
   },
   {

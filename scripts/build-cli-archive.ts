@@ -2,6 +2,7 @@
 /** Runtime archives must run without host Node, npm, or compilers. */
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -358,9 +359,17 @@ export const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
       ? path.join("cielr", `win32-${input.arch}`, "cielr.exe")
       : path.join("cielr", `${input.platform}-${input.arch}`, "cielr");
   const builtCielr = path.join(serverDir, "dist-exe", cielrFile);
-  yield* requireInput(builtCielr, "`build-exe` places the locked cielR binary there.");
-  yield* fs.makeDirectory(path.dirname(path.join(contentDir, cielrFile)), { recursive: true });
-  yield* fs.copyFile(builtCielr, path.join(contentDir, cielrFile));
+  // A release folder asks for cielR, as it does for `build-exe`.
+  const cielrReleaseDir = yield* Config.String("CIELR_RELEASE_DIR").pipe(Config.withDefault(""));
+  if (cielrReleaseDir.trim() !== "") {
+    yield* requireInput(builtCielr, "`build-exe` places the locked cielR binary there.");
+  }
+  if (yield* fs.exists(builtCielr)) {
+    yield* fs.makeDirectory(path.dirname(path.join(contentDir, cielrFile)), { recursive: true });
+    yield* fs.copyFile(builtCielr, path.join(contentDir, cielrFile));
+  } else {
+    yield* Effect.log("[cli-archive] Packaging without cielR: the build has none.");
+  }
   // T3 Code's MIT license requires its notice in every copy.
   yield* fs.copyFile(
     path.join(repoRoot, THIRD_PARTY_NOTICES_FILE),
