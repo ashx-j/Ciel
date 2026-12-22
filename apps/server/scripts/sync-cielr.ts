@@ -241,9 +241,9 @@ export const lockedCielrPlatform = Effect.fn("lockedCielrPlatform")(function* (
 });
 
 /**
- * The cielR a `build-exe` ships: the lock and its platform, or undefined to build without cielR.
- * A release folder asks for cielR, so the build then fails without it. Without one, a binary that
- * was never synced is left out, and one that was must match the lock.
+ * The cielR a build ships: the lock and its platform, or undefined to build without cielR.
+ * A release folder asks for cielR, so the build then fails without it. Without one, a build leaves
+ * cielR out only when no pinned binary was synced. After a sync every one must match the lock.
  */
 export const cielrForBuild = Effect.fn("cielrForBuild")(function* (options: {
   readonly serverDir: string;
@@ -254,9 +254,13 @@ export const cielrForBuild = Effect.fn("cielrForBuild")(function* (options: {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const { serverDir, releaseDir, target, host } = options;
-  const wanted = cielrPlatform(target, host);
-  const synced = path.join(serverDir, "cielr", wanted, cielrBinaryName(wanted));
-  if (releaseDir === undefined && !(yield* fs.exists(synced))) return undefined;
+  if (releaseDir === undefined) {
+    const pinned = yield* readJson(path.join(serverDir, "cielr.lock.json"), CielrLock);
+    const synced = yield* Effect.filter(Object.keys(pinned.platforms), (platform) =>
+      fs.exists(path.join(serverDir, "cielr", platform, cielrBinaryName(platform))),
+    );
+    if (synced.length === 0) return undefined;
+  }
   const { lock } = yield* syncCielr({ serverDir, releaseDir, update: false });
   return { lock, platform: yield* lockedCielrPlatform(lock, target, host) };
 });
