@@ -1,14 +1,23 @@
 import { assert, describe, it } from "@effect/vitest";
+import type {
+  DesktopSshHostKeyPromptRequest,
+  DesktopSshPasswordPromptRequest,
+} from "@t3tools/contracts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import type * as Electron from "electron";
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import {
+  SSH_HOST_KEY_PROMPT_CHANNEL,
+  SSH_HOST_KEY_PROMPT_SETTLED_CHANNEL,
   SSH_PASSWORD_PROMPT_CHANNEL,
   SSH_PASSWORD_PROMPT_SETTLED_CHANNEL,
 } from "../ipc/channels.ts";
@@ -128,6 +137,8 @@ describe("DesktopSshPasswordPrompts", () => {
           username: "julius",
           prompt: "Enter the SSH password.",
           attempt: 1,
+          canInstallAppKey: true,
+          installAppKeyDefault: true,
         })
         .pipe(Effect.forkScoped);
 
@@ -137,13 +148,18 @@ describe("DesktopSshPasswordPrompts", () => {
       const sent = testWindow.sentMessages[0];
       assert.ok(sent);
       assert.equal(sent.channel, SSH_PASSWORD_PROMPT_CHANNEL);
-      const request = sent.args[0] as { readonly requestId: string; readonly destination: string };
+      const request = sent.args[0] as DesktopSshPasswordPromptRequest;
       assert.equal(request.destination, "devbox");
+      assert.equal(request.canInstallAppKey, true);
       assert.equal(testWindow.isRestored(), true);
       assert.equal(testWindow.isFocused(), true);
 
-      yield* prompts.resolve({ requestId: request.requestId, password: "secret" });
-      assert.equal(yield* Fiber.join(fiber), "secret");
+      yield* prompts.resolve({
+        requestId: request.requestId,
+        password: "secret",
+        installAppKey: true,
+      });
+      assert.deepEqual(yield* Fiber.join(fiber), { secret: "secret", installAppKey: true });
     }).pipe(Effect.provide(layer(testWindow.window)));
   });
 
@@ -160,6 +176,8 @@ describe("DesktopSshPasswordPrompts", () => {
             username: "julius",
             prompt: "Enter the SSH password.",
             attempt: 1,
+            canInstallAppKey: true,
+            installAppKeyDefault: true,
           })
           .pipe(Effect.exit, Effect.forkScoped);
 
@@ -206,6 +224,8 @@ describe("DesktopSshPasswordPrompts", () => {
           username: "julius",
           prompt: "Enter the SSH password.",
           attempt: 1,
+          canInstallAppKey: true,
+          installAppKeyDefault: true,
         })
         .pipe(Effect.forkScoped);
 
@@ -214,11 +234,66 @@ describe("DesktopSshPasswordPrompts", () => {
       assert.ok(sent);
       const request = sent.args[0] as { readonly requestId: string };
       yield* prompts.resolve({ requestId: request.requestId, password: "secret" });
-      const password = yield* Fiber.join(requestFiber);
+      const answer = yield* Fiber.join(requestFiber);
 
-      assert.equal(password, "secret");
+      assert.deepEqual(answer, { secret: "secret", installAppKey: false });
       assert.equal(testWindow.isFocused(), false);
       assert.equal(testWindow.closedListenerCount(), 0);
+    }).pipe(Effect.provide(layer(testWindow.window)));
+  });
+
+  it.effect.each([true, false])("asks the window to trust a host key (trusted: %s)", (trusted) => {
+    const testWindow = makeTestWindow();
+
+    return Effect.gen(function* () {
+      const prompts = yield* DesktopSshPasswordPrompts.DesktopSshPasswordPrompts;
+      const fiber = yield* prompts
+        .requestHostKeyTrust({
+          destination: "devbox",
+          username: "julius",
+          host: "jump",
+          keyType: "ED25519",
+          fingerprint: "SHA256:q5jt2x/7JcoB4411FSXeAa+moM0LfO6tyA236vA221o",
+        })
+        .pipe(Effect.exit, Effect.forkScoped);
+
+      yield* Effect.yieldNow;
+      yield* Effect.yieldNow;
+      const sent = testWindow.sentMessages[0];
+      assert.ok(sent);
+      assert.equal(sent.channel, SSH_HOST_KEY_PROMPT_CHANNEL);
+      const request = sent.args[0] as DesktopSshHostKeyPromptRequest;
+      assert.deepEqual(
+        { ...request, requestId: "", expiresAt: "" },
+        {
+          requestId: "",
+          destination: "devbox",
+          username: "julius",
+          host: "jump",
+          keyType: "ED25519",
+          fingerprint: "SHA256:q5jt2x/7JcoB4411FSXeAa+moM0LfO6tyA236vA221o",
+          expiresAt: "",
+        },
+      );
+
+      yield* prompts.resolveHostKey({ requestId: request.requestId, trusted });
+      const exit = yield* Fiber.join(fiber);
+      // A declined key ends the connect the way a cancelled password prompt does.
+      assert.isTrue(
+        trusted
+          ? Exit.isSuccess(exit)
+          : Exit.isFailure(exit) &&
+              Option.exists(
+                Cause.findErrorOption(exit.cause),
+                DesktopSshPasswordPrompts.isDesktopSshPasswordPromptCancellation,
+              ),
+      );
+      assert.deepEqual(
+        testWindow.sentMessages
+          .filter((message) => message.channel === SSH_HOST_KEY_PROMPT_SETTLED_CHANNEL)
+          .map((message) => message.args),
+        [[request.requestId]],
+      );
     }).pipe(Effect.provide(layer(testWindow.window)));
   });
 });

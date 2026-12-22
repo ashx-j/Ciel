@@ -1,61 +1,56 @@
-import type { CSSProperties } from "react";
+import { useEffect, useRef } from "react";
 
-import sunSvg from "../../../../../assets/logo/ciel-sun.svg?raw";
+import { createSkyRenderer } from "./welcomeSkyRenderer";
+import type { SkyShape } from "./welcomeSkyShapes";
 import "./welcomeSky.css";
 
-// One rect per run of squares in the logo's sun, which the SVG draws on a 64 by 64 grid.
-const SUN_RUNS = [...sunSvg.matchAll(/M(\d+) (\d+)h(\d+)v1/g)].map(([, x, y, width]) => ({
-  x: Number(x),
-  y: Number(y),
-  width: Number(width),
-}));
-const SUN_LEFT = Math.min(...SUN_RUNS.map((run) => run.x));
-const SUN_TOP = Math.min(...SUN_RUNS.map((run) => run.y));
-const SUN_RIGHT = Math.max(...SUN_RUNS.map((run) => run.x + run.width));
-const SUN_SIZE = Math.max(
-  SUN_RIGHT - SUN_LEFT,
-  Math.max(...SUN_RUNS.map((run) => run.y)) + 1 - SUN_TOP,
-);
-
 /**
- * The logo's sky with its sun. The sky is cold and the sun faint until `lit`, so the panel shows
- * whether this computer can start.
+ * The logo's sky. Its squares form the logo's sun, or rearrange into `shape`. The sky is cold and
+ * the squares faint until `lit`, so the panel shows whether this computer can start.
  */
 export function WelcomeSky({
   lit,
+  shape = "sun",
   className,
 }: {
   readonly lit: boolean;
+  readonly shape?: SkyShape;
   readonly className?: string;
 }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const rendererRef = useRef<ReturnType<typeof createSkyRenderer> | null>(null);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- keeps the canvas in step: its squares move into the shape and take the light now asked for
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let renderer = rendererRef.current;
+    if (!renderer) {
+      renderer = createSkyRenderer(canvas, {
+        shape,
+        lit,
+        animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      });
+      rendererRef.current = renderer;
+    }
+    renderer.setShape(shape);
+    renderer.setLit(lit);
+  }, [shape, lit]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- stops the canvas's timers and observer when the sky unmounts
+  useEffect(
+    () => () => {
+      rendererRef.current?.dispose();
+      rendererRef.current = null;
+    },
+    [],
+  );
+
   return (
     <div data-welcome-sky className={className} data-lit={lit} aria-hidden>
       <div data-welcome-sky-warm />
       <div data-welcome-sky-grain />
-      <svg
-        data-welcome-sun
-        viewBox={`${SUN_LEFT} ${SUN_TOP} ${SUN_SIZE} ${SUN_SIZE}`}
-        shapeRendering="crispEdges"
-        fill="currentColor"
-        style={{ "--sun-squares": SUN_SIZE } as CSSProperties}
-      >
-        {SUN_RUNS.map(({ x, y, width }) => (
-          <rect
-            key={`${x}:${y}`}
-            x={x}
-            y={y}
-            width={width}
-            height={1}
-            // A fifth of the loose single squares blink once the sun is whole.
-            data-welcome-sun-edge={width === 1 && (x * 7 + y * 3) % 5 === 0 ? "" : undefined}
-            style={{
-              // Squares light up from the solid top right toward the broken bottom left.
-              transitionDelay: `${(SUN_RIGHT - x + y - SUN_TOP) * 12}ms`,
-              animationDelay: `${1200 + ((x * 5 + y * 11) % 17) * 400}ms`,
-            }}
-          />
-        ))}
-      </svg>
+      <canvas ref={canvasRef} data-welcome-sun />
     </div>
   );
 }

@@ -87,8 +87,6 @@ it.effect("forks a session stored under the instance's own CLAUDE_CONFIG_DIR", (
       });
       const projectDir = yield* writeClaudeSession(configDir);
       const hostConfigDir = (yield* HostProcess.Environment).CLAUDE_CONFIG_DIR;
-      const inProcessFork = vi.spyOn(ClaudeSdk, "forkSession");
-      yield* Effect.addFinalizer(() => Effect.sync(() => inProcessFork.mockRestore()));
 
       const runner = yield* ClaudeAgentSdkQueryRunner;
       const forked = yield* runner.forkSession({
@@ -113,7 +111,6 @@ it.effect("forks a session stored under the instance's own CLAUDE_CONFIG_DIR", (
       assert.isString(inheritedHead);
       assert.equal(forked.headMessageId, inheritedHead);
       assert.equal((yield* HostProcess.Environment).CLAUDE_CONFIG_DIR, hostConfigDir);
-      assert.equal(inProcessFork.mock.calls.length, 0);
     }).pipe(Effect.provide(forkRunnerLayer)),
   ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );

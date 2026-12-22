@@ -67,6 +67,8 @@ interface Options {
   readonly chrome: { readonly version: string; readonly platform: NodeJS.Platform };
   /** Closes the shared browser once it has held no context for this long. */
   readonly idleBrowserMs?: number;
+  /** Device pixels per CSS pixel. Every launch must get the same answer, since a browser keeps its own. */
+  readonly renderScale?: () => Promise<number>;
   readonly onContextClose?: (context: BrowserContext) => void;
 }
 
@@ -146,8 +148,13 @@ export class ServerBrowserContexts {
     this.options = options;
   }
 
+  private renderScale() {
+    return this.options.renderScale?.() ?? Promise.resolve(2);
+  }
+
   private async launchOptions() {
     const executable = await this.options.executable();
+    const renderScale = await this.renderScale();
     const env = this.options.env ?? process.env;
     // A page's override never reaches its workers, so the browser itself must name Chrome.
     const userAgent = chromeUserAgent(this.options.chrome);
@@ -156,7 +163,7 @@ export class ServerBrowserContexts {
       env,
       args: [
         "--disable-gpu",
-        "--force-device-scale-factor=2",
+        `--force-device-scale-factor=${renderScale}`,
         "--disable-blink-features=AutomationControlled",
         ...(userAgent ? [`--user-agent=${userAgent}`] : []),
       ],
@@ -260,7 +267,10 @@ export class ServerBrowserContexts {
   }
 
   private async createContext(profileId: string, isolationKey?: string) {
-    const contextOptions = { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 };
+    const contextOptions = {
+      viewport: { width: 1280, height: 800 },
+      deviceScaleFactor: await this.renderScale(),
+    };
     if (isolationKey !== undefined || profileId === INCOGNITO_BROWSER_PROFILE_ID) {
       return this.sharedContext(contextOptions);
     }

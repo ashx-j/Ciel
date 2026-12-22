@@ -237,10 +237,57 @@ it.layer(Layer.mergeAll(NodeServices.layer, NetService.layer))("service commands
             ),
           ),
         );
-        expect(output).toContain(`t3@${packageJson.version}`);
+        expect(output).toContain(`ciel ${packageJson.version}`);
         expect(output).toContain(script);
         expect(installOptions).toEqual([]);
       }),
+  );
+
+  it.effect.each([
+    {
+      args: ["install"],
+      status: { ...status, installed: false },
+      line: `Service installed · ciel ${packageJson.version}`,
+    },
+    {
+      args: ["status"],
+      status: { ...status, installedVersion: packageJson.version },
+      line: `  Status: installed · ciel ${packageJson.version}`,
+    },
+    {
+      args: ["status"],
+      status: newerServiceStatus,
+      line: `  Status: installed · ciel 999.0.0 (newer than this ciel ${packageJson.version} CLI)`,
+    },
+    {
+      args: ["restart"],
+      status: { ...status, installedVersion: "1.2.3" },
+      line: "Restarted the Ciel service on ciel 1.2.3.",
+    },
+  ])("$args.0 names the version as ciel <version>", (input) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-cli-test-" });
+      vi.spyOn(BootService, "layer").mockReturnValue(
+        Layer.succeed(BootService.BootService, makeTestService(input.status).service),
+      );
+
+      const lines = yield* Command.runWith(serviceCommand, { version: packageJson.version })([
+        ...input.args,
+        "--base-dir",
+        baseDir,
+      ]).pipe(
+        Effect.andThen(TestConsole.logLines),
+        Effect.provideService(HostProcess.Environment, {}),
+        Effect.provide(
+          Layer.mergeAll(
+            ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+            Layer.fresh(TestConsole.layer),
+          ),
+        ),
+      );
+      expect(lines.join("\n").split("\n")).toContain(input.line);
+    }),
   );
 
   it.effect.each([

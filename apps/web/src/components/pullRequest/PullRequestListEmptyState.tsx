@@ -2,48 +2,28 @@ import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { T, useGT, Var } from "gt-react";
 import { PlusIcon, SearchIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { openCommandPalette } from "../../commandPaletteBus";
 import { Button } from "../ui/button";
 import { PullRequestListGhost } from "./PullRequestGhosts";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "../ui/empty";
 
-function BranchMark({ joined }: { joined: boolean }) {
+// An empty list asks for nothing, so it stays a quiet note under the toolbar.
+function EmptyNote({
+  title,
+  description,
+  children,
+}: {
+  title: ReactNode;
+  description: ReactNode;
+  children?: ReactNode;
+}) {
   return (
-    <svg
-      aria-hidden
-      viewBox="0 0 120 72"
-      className="h-20 w-32 text-muted-foreground/60"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M10 58h100" className="text-muted-foreground/30" stroke="currentColor" />
-      <circle cx="10" cy="58" r="5" fill="currentColor" fillOpacity={0.25} />
-      <circle cx="110" cy="58" r="5" fill="currentColor" fillOpacity={0.25} />
-      {joined ? (
-        <path d="M30 58c0-18 8-26 24-26h12c16 0 24 8 24 26" />
-      ) : (
-        <>
-          <path d="M30 58c0-18 8-26 24-26h4" />
-          <path
-            d="M90 58c0-18-8-26-24-26h-4"
-            strokeDasharray="2 7"
-            className="text-muted-foreground/50"
-          />
-        </>
-      )}
-      <circle
-        cx="60"
-        cy="32"
-        r={joined ? 5 : 4}
-        fill={joined ? "currentColor" : "none"}
-        fillOpacity={0.25}
-        className={joined ? undefined : "text-muted-foreground/45"}
-      />
-    </svg>
+    <div className="flex flex-col items-center gap-1 px-4 pt-16 pb-8 text-center">
+      <p className="font-medium text-sm">{title}</p>
+      <p className="max-w-sm text-muted-foreground text-xs">{description}</p>
+      {children ? <div className="mt-3 flex flex-wrap justify-center gap-1">{children}</div> : null}
+    </div>
   );
 }
 
@@ -75,23 +55,15 @@ export function PullRequestListEmptyState({
     query.length > 48 ? `${query.slice(0, splitsSurrogatePair(query, 48) ? 47 : 48)}…` : query;
   if (!hasProjects) {
     return (
-      <Empty>
-        <BranchMark joined={false} />
-        <EmptyHeader>
-          <EmptyTitle>
-            <T>No projects in this workspace</T>
-          </EmptyTitle>
-          <EmptyDescription>
-            <T>Add a project, and the pull requests from its repository appear here.</T>
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
-            <PlusIcon className="size-3.5" />
-            <T>Add project</T>
-          </Button>
-        </EmptyContent>
-      </Empty>
+      <EmptyNote
+        title={<T>No projects in this workspace</T>}
+        description={<T>Add a project, and the pull requests from its repository appear here.</T>}
+      >
+        <Button size="sm" onClick={() => openCommandPalette({ open: "add-project" })}>
+          <PlusIcon className="size-3.5" />
+          <T>Add project</T>
+        </Button>
+      </EmptyNote>
     );
   }
 
@@ -106,59 +78,48 @@ export function PullRequestListEmptyState({
 
   if (query.length > 0) {
     return (
-      <Empty>
-        <BranchMark joined={false} />
-        <EmptyHeader>
-          <EmptyTitle>
-            <T>
-              Nothing matches “<Var>{shownQuery}</Var>”
-            </T>
-          </EmptyTitle>
-          <EmptyDescription>
-            <T>
-              The hosts were searched for it. Try fewer words, or search by number, author or
-              branch.
-            </T>
-          </EmptyDescription>
-        </EmptyHeader>
-        <div className="flex flex-wrap justify-center gap-2">
-          <Button size="sm" variant="outline" onClick={onClearQuery}>
-            <SearchIcon className="size-3.5" />
-            <T>Clear search</T>
-          </Button>
-          <Button size="sm" variant="outline" disabled={refreshing} onClick={onRefresh}>
-            <RefreshIcon size="sm" refreshing={refreshing} />
-            {refreshing ? gt("Checking...") : gt("Check again")}
-          </Button>
-        </div>
-      </Empty>
+      <EmptyNote
+        title={
+          <T>
+            Nothing matches “<Var>{shownQuery}</Var>”
+          </T>
+        }
+        description={
+          <T>
+            The hosts were searched for it. Try fewer words, or search by number, author or branch.
+          </T>
+        }
+      >
+        <Button size="sm" variant="ghost-muted" onClick={onClearQuery}>
+          <SearchIcon className="size-3.5" />
+          <T>Clear search</T>
+        </Button>
+        <Button size="sm" variant="ghost-muted" disabled={refreshing} onClick={onRefresh}>
+          <RefreshIcon size="sm" refreshing={refreshing} />
+          {refreshing ? gt("Checking...") : gt("Check again")}
+        </Button>
+      </EmptyNote>
     );
   }
 
   return (
-    <Empty>
-      <BranchMark joined={false} />
-      <EmptyHeader>
-        <EmptyTitle>
-          {filtered ? gt("Nothing under these filters") : gt("No pull requests")}
-        </EmptyTitle>
-        <EmptyDescription>
-          {filtered
-            ? gt("Widen the state, involvement or project filter to see more.")
-            : gt("Pull requests from every project in this workspace appear here.")}
-        </EmptyDescription>
-      </EmptyHeader>
-      <div className="flex flex-wrap justify-center gap-2">
-        {canLoadMore ? (
-          <Button size="sm" variant="outline" disabled={loadingMore} onClick={onLoadMore}>
-            {loadingMore ? gt("Loading...") : gt("Load more pull requests")}
-          </Button>
-        ) : null}
-        <Button size="sm" variant="outline" disabled={refreshing} onClick={onRefresh}>
-          <RefreshIcon size="sm" refreshing={refreshing} />
-          {refreshing ? gt("Checking...") : gt("Check again")}
+    <EmptyNote
+      title={filtered ? gt("Nothing under these filters") : gt("No pull requests")}
+      description={
+        filtered
+          ? gt("Widen the state, involvement or project filter to see more.")
+          : gt("Pull requests from every project in this workspace appear here.")
+      }
+    >
+      {canLoadMore ? (
+        <Button size="sm" variant="ghost-muted" disabled={loadingMore} onClick={onLoadMore}>
+          {loadingMore ? gt("Loading...") : gt("Load more pull requests")}
         </Button>
-      </div>
-    </Empty>
+      ) : null}
+      <Button size="sm" variant="ghost-muted" disabled={refreshing} onClick={onRefresh}>
+        <RefreshIcon size="sm" refreshing={refreshing} />
+        {refreshing ? gt("Checking...") : gt("Check again")}
+      </Button>
+    </EmptyNote>
   );
 }

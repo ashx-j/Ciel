@@ -23,6 +23,7 @@ export type SettingsPath =
   | "/settings/diagnostics"
   | "/settings/voice"
   | "/settings/appearance"
+  | "/settings/backgrounds"
   | "/settings/chat"
   | "/settings/diffs"
   | "/settings/keybindings"
@@ -98,6 +99,7 @@ export const SETTINGS_SECTION_LABELS: Readonly<Record<SettingsPath, string>> = {
   "/settings/projects": msg("Projects"),
   "/settings/general": msg("General"),
   "/settings/appearance": msg("Appearance"),
+  "/settings/backgrounds": msg("Backgrounds"),
   "/settings/chat": msg("Chat"),
   "/settings/diffs": msg("Diffs & pull requests"),
   "/settings/keybindings": msg("Keybindings"),
@@ -143,6 +145,7 @@ const ALL_SETTINGS_NAV_GROUPS: ReadonlyArray<SettingsNavGroup> = [
     paths: [
       "/settings/general",
       "/settings/appearance",
+      "/settings/backgrounds",
       "/settings/chat",
       "/settings/diffs",
       "/settings/keybindings",
@@ -389,6 +392,38 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("transparent transparency solid menus dialogs composer")],
   },
   {
+    id: "chat-background-images",
+    title: msg("Background image"),
+    to: "/settings/backgrounds",
+    searchTerms: [msg("wallpaper photo picture chat background dark light custom")],
+  },
+  {
+    // Prefixed because the slider control already owns the `chat-background-dim` id.
+    id: "setting-chat-background-dim",
+    title: msg("Dimming"),
+    to: "/settings/backgrounds",
+    searchTerms: [msg("background wallpaper dim tint opacity readable contrast")],
+  },
+  {
+    // Prefixed because the slider control already owns the `chat-background-blur` id.
+    id: "setting-chat-background-blur",
+    title: msg("Blur"),
+    to: "/settings/backgrounds",
+    searchTerms: [msg("background wallpaper blur soften")],
+  },
+  {
+    id: "chat-background-center-blur",
+    title: msg("Center blur"),
+    to: "/settings/backgrounds",
+    searchTerms: [msg("background wallpaper blur messages column conversation sharp edges")],
+  },
+  {
+    id: "chat-background-sidebar",
+    title: msg("Show behind the sidebar"),
+    to: "/settings/backgrounds",
+    searchTerms: [msg("background wallpaper sidebar frosted translucent")],
+  },
+  {
     id: "diff-color-scheme",
     title: msg("Diff colors"),
     to: "/settings/diffs",
@@ -437,9 +472,11 @@ export const SETTINGS_SEARCH_ITEMS = [
   },
   {
     id: "environment-identification",
-    title: msg("Environment identification"),
+    title: msg("Sidebar corner"),
     to: "/settings/appearance",
-    searchTerms: [msg("dev nightly latest channel artwork pill label hide none")],
+    searchTerms: [
+      msg("environment identification sky artwork background image transparent see-through none"),
+    ],
     targetId: "appearance-interface",
   },
   {
@@ -484,11 +521,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     title: msg("Word wrap"),
     to: "/settings/appearance",
     searchTerms: [msg("long lines code blocks diffs file previews")],
-  },
-  {
-    id: "composer-context",
-    title: msg("Composer context"),
-    to: "/settings/appearance",
   },
   {
     id: "project-grouping",
@@ -609,6 +641,13 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/labs",
     scope: "environment",
     searchTerms: [msg("beta tab autocomplete predict next message claude codex ghost text")],
+  },
+  {
+    id: "background-compaction-beta",
+    title: msg("Background compaction"),
+    to: "/settings/labs",
+    scope: "environment-defaults",
+    searchTerms: [msg("beta compact compaction context window summarize pause codex claude pi")],
   },
   {
     id: "simlock-hosts",
@@ -1197,6 +1236,14 @@ export const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("preview color scheme light dark system os")],
   },
   {
+    id: "preview-render-scale",
+    title: msg("Streamed browser pixel density"),
+    to: "/settings/browser",
+    searchTerms: [
+      msg("preview stream sharp blurry resolution device scale retina hidpi 1x 2x fast"),
+    ],
+  },
+  {
     id: "browser-recording-frame-rate",
     title: msg("Browser recording frame rate"),
     to: "/settings/browser",
@@ -1495,6 +1542,7 @@ const SETTINGS_CATEGORY_SCOPES: Readonly<Record<SettingsPath, SettingsSearchScop
   "/settings/general": null,
   "/settings/voice": null,
   "/settings/appearance": null,
+  "/settings/backgrounds": null,
   "/settings/chat": null,
   "/settings/diffs": null,
   "/settings/snap-shot": null,

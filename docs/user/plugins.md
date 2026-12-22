@@ -170,5 +170,17 @@ the main environment's threads. Replaced parts of the app, code blocks, pages, s
 command palette commands show wherever you are. The mobile app doesn't show plugin UI, settings
 or themes, and a plugin page's `ciel://plugins/...` link opens only in the desktop and web apps.
 
-Every plugin command is in the command palette and can have a keybinding. Plugin commands in the
-desktop app's menu bar, tray menu and global shortcuts are not in Ciel yet.
+Every plugin command is in the command palette and can have a keybinding. In the desktop app a
+plugin can also add its commands to these places:
+
+- A **Plugins** menu in the macOS menu bar. Windows and Linux don't show Ciel's app menu.
+- A tray icon's menu, which shows only while a plugin uses it. Picking an item brings Ciel to the
+  front.
+- Global shortcuts, which run the command while you work in another app and leave you there,
+  unless Ciel has no window open. They need Ctrl or Alt, or Command on macOS, except for keys such
+  as F13 to F24 and media keys. Command and Super work only on macOS, and shortcuts don't work in
+  Linux Wayland sessions. When a shortcut can't be set, because another app, another
+  plugin or your SnapShot shortcut uses it, Ciel tells you once.
+
+On Windows and Linux, closing Ciel's last window quits Ciel, and its tray icon and shortcuts go
+with it.

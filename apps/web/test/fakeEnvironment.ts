@@ -111,6 +111,7 @@ const decodeServerConfig = Schema.decodeUnknownSync(ServerConfig);
 const makeServerConfig = (
   providers: ReadonlyArray<unknown>,
   supportsIssues = false,
+  threadGroupsEnabled = false,
 ): ServerConfig => ({
   ...decodeServerConfig({
     environment: {
@@ -130,7 +131,7 @@ const makeServerConfig = (
       otlpTracesEnabled: false,
       otlpMetricsEnabled: false,
     },
-    settings: {},
+    settings: { threadGroupsEnabled },
     threadSnapshotPagination: true,
     threadResumeCompletionMarker: true,
     shellResumeCompletionMarker: true,
@@ -236,6 +237,7 @@ export interface FakeThread {
   readonly providerSubagentOf?: ThreadId;
   /** Makes this an older settled thread the shell leaves out; only its family read returns it. */
   readonly olderSettled?: true;
+  readonly group?: OrchestrationV2ThreadShell["group"];
   readonly id: ThreadId;
   readonly title: string;
   /** Defaults to GPT-5.4 on Codex. */
@@ -326,6 +328,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     id: thread.id,
     projectId: PROJECT_ID,
     title: thread.title,
+    ...(thread.group ? { group: thread.group } : {}),
     providerInstanceId: modelSelection.instanceId,
     modelSelection,
     runtimeMode: "full-access",
@@ -380,6 +383,7 @@ function projectionOf(thread: FakeThread): OrchestrationV2ThreadProjection {
       id: shell.id,
       projectId: shell.projectId,
       title: shell.title,
+      ...(shell.group ? { group: shell.group } : {}),
       providerInstanceId: shell.providerInstanceId,
       modelSelection: shell.modelSelection,
       runtimeMode: shell.runtimeMode,
@@ -621,6 +625,7 @@ export function installFakeEnvironment(
     ...makeServerConfig(
       options?.providers ?? [CODEX_PROVIDER],
       fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
+      fixtures.some((thread) => thread.group != null),
     ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
   };

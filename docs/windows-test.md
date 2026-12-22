@@ -30,7 +30,7 @@ Every `ciel` command below is written with `--base-dir <H>`. If you write a comm
 
 ## 1. Setup
 
-1. Check the tools: `git --version`, `node --version`, `claude --version`, `gh auth status`. Ciel needs Node 26.13.1. If another version is installed, install 26.13.1 next to it without changing the system default (for example with `fnm` or `nvm-windows`, or the zip from nodejs.org unpacked into `<S>`) and use it for every command below. Claude Code must be signed in. `gh` must be signed in to an account that can read `ashx-j/Ciel`, which is private. If it is not, ask Ash to sign in. Without it the clone and the pull request check cannot run.
+1. Check the tools: `git --version`, `node --version`, `claude --version`, `gh auth status`. Ciel needs Node 26.13.1. If another version is installed, install 26.13.1 next to it without changing the system default (for example with `fnm` or `nvm-windows`, or the zip from nodejs.org unpacked into `<S>`) and use it for every command below. Claude Code must be signed in. `gh` must be signed in. If it is not, ask Ash to sign in. Without it the clone and the pull request check cannot run.
 2. Get the code with `gh repo clone ashx-j/Ciel <S>\project-2`, or fetch if that clone exists, and check out `main`, or the branch Ash names for the run. Record `git rev-parse HEAD`.
 3. Install pnpm 12.14.0 for that Node (`npm install --global pnpm@12.14.0`, or `corepack` if the Node build has it) and run `pnpm install` in the repo root. Record every warning about a native module that failed to build or download: `node-pty`, `@napi-rs/keyring`, `ffi-rs`, `@ff-labs/fff-node`, `transcribe-cpp`.
 4. Make the first test project, a git repository with 1 commit:
@@ -50,7 +50,7 @@ Run each and record the result. A failure here is a finding, not a blocker.
 
 1. `pnpm exec vp run -r typecheck`
 2. `pnpm exec vp lint`
-3. Tests, one package at a time, with `HOME`, `USERPROFILE`, `TEMP` and `TMP` set to empty folders under `<S>` for the test process, so nothing writes to your real profile or temp folder: in each of `packages\*`, `scripts`, `oxlint-plugin-t3code` and `apps\server` that has a `test` script, run that script. On Linux every suite passes except 3 tests in `apps\server\src\provider\CodexInstallation.test.ts` that need a C compiler. The server suite takes 35 minutes on a 2-core Linux machine, and about 65 minutes on Ash's PC.
+3. Tests, one package at a time, with `HOME`, `USERPROFILE`, `TEMP` and `TMP` set to empty folders under `<S>` for the test process, so nothing writes to your real profile or temp folder. The full path of the `TEMP` folder must be 44 characters or shorter, for example `<S>\temp`. A test in `packages\source-control-github` commits files with 180-character names in a folder under `TEMP`. Git refuses a path of 260 characters or more, so with a 45-character `TEMP` 4 of its tests fail. In each of `packages\*`, `scripts`, `oxlint-plugin-t3code` and `apps\server` that has a `test` script, run that script. On Linux every suite passes except 3 tests in `apps\server\src\provider\CodexInstallation.test.ts` that need a C compiler. The server suite takes 35 minutes on a 2-core Linux machine, and about 65 minutes on Ash's PC.
 
    The preview browser tests need Playwright's headless Chromium. Set `PLAYWRIGHT_BROWSERS_PATH` to `<S>\ms-playwright` for the test process too, and install it there once from `apps\server`: `pnpm exec playwright-core install chromium-headless-shell`.
 
@@ -110,7 +110,7 @@ Some checks ask an agent to call a tool. Start a thread and tell the agent the e
 5. `thread send --wait` to the same thread: the agent remembers the earlier turn. `thread show` and `ciel thread list --base-dir <H> --project <P>` show the thread.
 6. Stop the server, start it again with the same command, and check the thread and its messages are still there and the agent still has its context.
 7. `ciel auth session issue --base-dir <H> --token-only`, `ciel auth pairing create --base-dir <H>`, `ciel auth pairing list --base-dir <H>`, `ciel auth pairing revoke --base-dir <H> <id>`.
-8. `ciel update --base-dir <H>` prints that the build has no update channel and exits with code 0.
+8. `ciel update --base-dir <H>` looks for the newest Stable release of `ashx-j/Ciel`, because the clone's version in `apps\server\package.json` is a Stable one, without `-nightly` or `-preview`. Run `gh release list -R ashx-j/Ciel` first. While every release there is a Pre-release, `ciel update` prints the error `No published stable release was found.` and exits with code 1. If a Stable release newer than the clone exists, it downloads that release into `<H>\runtime\versions\<version>`, prints `Installed Ciel <version>` and a line that the server on port 4951 still runs the old version, and exits with code 0. Either way the clone does not change.
 9. Ask an agent to print the names of its environment variables that start with `CIEL_`, `T3CODE_` or `T3_`. No name may start with `T3CODE_`.
 
 **Refusing T3 Code's data folder**
@@ -235,22 +235,74 @@ It prints "Stopped the test server and removed" with the folder. If it prints an
 
 ## 5. The desktop app
 
-The desktop app runs from the clone in development mode. It starts the web dev server and its own Ciel server, on folders and ports that are Ciel's, never T3 Code's. Its Electron profile is `%APPDATA%\ciel-dev`.
+The desktop app runs from the clone in development mode. It starts the web dev server and its own Ciel server, on folders and ports that are Ciel's, never T3 Code's. Its Electron profile is the folder `ciel-dev` in the folder that the environment variable `APPDATA` names. This test sets `APPDATA` to `<S>\appdata` for the dev runner only, so the app starts with a new profile and leaves `%APPDATA%\ciel-dev` alone. `<S>\appdata` must not exist before step 34. If an earlier run left it, use a new folder name in its place everywhere below.
 
-34. From the repo root, start it on a scratch data folder and leave it running:
+34. First save the time and the names at the top 2 levels of T3 Code's and Ciel's live folders to a file. Step 35 reads them back, so it can run in another shell:
 
     ```
+    $live = "$env:USERPROFILE\.t3", "$env:USERPROFILE\.t3\userdata", "$env:USERPROFILE\.ciel", "$env:USERPROFILE\.ciel\userdata"
+    $startFiles = 'server-runtime.json', 'server-owner.sqlite-journal', 'shell-environment-cache.json'
+    $names = @(Get-ChildItem $live -Force -ErrorAction SilentlyContinue | Where-Object Name -notin $startFiles | ForEach-Object FullName)
+    @{ t0 = Get-Date; live = $live; startFiles = $startFiles; names = $names } | Export-Clixml <S>\step34.xml
+    ```
+
+    Then, from the repo root, start the app on a scratch data folder and a new Electron profile, and leave it running. Run the 2 lines below as 1 command, in a PowerShell process that runs nothing else. Other tools, such as `gh`, keep their sign-in under the real `APPDATA`.
+
+    ```
+    $env:APPDATA = "<S>\appdata"
     pnpm exec node scripts/dev-runner.ts dev:desktop --home-dir <S>\desktop-home
     ```
 
     It builds the server first. The `[dev-runner]` line prints the ports. A window whose title starts with Ciel opens with Ciel's logo in the sidebar. If no window opens, record the output.
 
-35. While it runs: `Get-NetTCPConnection -State Listen` shows nothing new on 3773 or 4773, `<S>\desktop-home` has a `userdata` folder, and `%USERPROFILE%\.t3` and `%USERPROFILE%\.ciel` have no file changed in the last 10 minutes.
-36. In the window, add `<P>` as a project, start a thread on Claude Haiku 5.5 with permissions set to Supervised, and send: "Call the orchestrator_capabilities tool once and tell me how many providers it lists. Then run the shell command: echo hello > hello.txt". An approval for the command appears. Approve it. The turn ends with an answer, and `<P>\hello.txt` exists.
+35. While it runs: `Get-NetTCPConnection -State Listen` shows nothing new on 3773 or 4773, `<S>\desktop-home` has a `userdata` folder, and `<S>\appdata\ciel-dev` exists. The app also wrote nothing into `%USERPROFILE%\.t3` or `%USERPROFILE%\.ciel`. A running T3 Code or live Ciel writes into its folder all the time, so check names and 3 startup files instead of the time of every file. Both of these commands print nothing:
+
+    ```
+    $s = Import-Clixml <S>\step34.xml
+    Compare-Object @($s.names) @(Get-ChildItem $s.live -Force -ErrorAction SilentlyContinue | Where-Object Name -notin $s.startFiles | ForEach-Object FullName)
+    Get-ChildItem ($s.live -like '*\userdata') -Force -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -in $s.startFiles -and $_.LastWriteTime -gt $s.t0 } | ForEach-Object FullName
+    ```
+
+    The first command shows a file or folder that appeared or went away at those 2 levels. It leaves out the 3 startup files, because a live server removes 2 of them when it stops. The second command shows a startup file that changed after step 34. A server writes `server-runtime.json` and `server-owner.sqlite-journal` when it starts. A desktop app writes `shell-environment-cache.json` when it starts. So a test app that used one of these folders changes at least 1 of them.
+
+    If the second command prints a file, check whether T3 Code or the live Ciel started again after step 34:
+
+    ```
+    Get-Process 'T3 Code*', 'Ciel*' -ErrorAction SilentlyContinue | Where-Object StartTime -gt $s.t0 | Select-Object ProcessName, StartTime
+    ```
+
+    If it lists a process, that app wrote the file. Record it and mark this part NOT TESTED. If it lists nothing, the step fails. A live server that runs as a service has another process name. If one runs, compare its start time with `$s.t0` too.
+
+36. The window opens on the Welcome flow. Its first page lists the agents and its sun turns bright once Claude shows Ready. Select Continue: the page slides out to the left and "Add your other machines" slides in, with a field for an SSH name. Select Skip for now, and on "Add your first project" select Add a project and add `<P>`. A new thread opens with the heading "Starting a thread in project". Then start a thread on Claude Haiku 5.5 with permissions set to Supervised, and send: "Call the orchestrator_capabilities tool once and tell me how many providers it lists. Then run the shell command: echo hello > hello.txt". An approval for the command appears. Approve it. The turn ends with an answer, and `<P>\hello.txt` exists.
 37. Expand the turn's work log. The row "Got orchestration capabilities" shows Ciel's logo, not T3's.
 38. Settings > About says "Ciel is an unofficial fork of T3 Code and is not affiliated with T3 Tools Inc.", and no page you open says "T3 Code" except that sentence. A linked environment's revoke button may say "T3 Code · …", the name the server gives link sessions. This test has none.
 39. The taskbar icon and the window icon are Ciel's logo, sharp at the PC's display scaling.
-40. Close the window. Within 10 seconds nothing listens on the server port from step 34. Then stop the dev runner with Ctrl+C and check that the web port is free too.
+40. Copy the folder `packages\plugin-sdk\fixtures\desktop-commands` from the clone to `<S>\desktop-home\userdata\plugins\desktop-commands`. Open Settings > Plugins and turn on "Desktop commands". Within 10 seconds Ciel's icon shows in the notification area, perhaps in the hidden icons behind the ^ arrow, and 2 warning toasts appear: "CmdOrCtrl+Shift+Y is taken", which names Desktop commands' "Ping" as the holder, and "F needs a modifier key". The app shows each of these toasts once per Electron profile, and records the ones it showed in the profile's local storage under the key `ciel:plugin-shortcut-refusals:v1`. A profile that showed them before shows nothing here, which is why step 34 starts a new profile.
+41. Right-click the tray icon. The menu lists "Ping", "Ping again", a line, and "Show" with the app's name. Click "Ping": Ciel comes to the front and shows a "Pinged" toast. Then minimize Ciel and left-click the tray icon once. Record what the left click does. Nothing happening is the expected result.
+42. Open Notepad beside Ciel so both show, click into Notepad and press Ctrl+Shift+Y. Ciel shows a "Pinged" toast, and Notepad keeps the focus. Type F in Notepad: the letter appears and Ciel does nothing.
+43. Back in Ciel, reload the window with Ctrl+R. The tray icon stays through the reload, and the 2 toasts from step 40 do not show again. Ctrl+Shift+Y in Notepad still shows "Pinged".
+44. In Settings > Plugins, turn "Desktop commands" off. The tray icon goes away within 5 seconds, and Ctrl+Shift+Y in Notepad no longer makes Ciel show a toast. Turn it on again: the tray icon comes back and no toast from step 40 shows again.
+45. On a trusted private network, test discovery with a separate empty server. Otherwise mark this part NOT TESTED. In `apps\server`, run `ciel serve --base-dir <S>\lan --port 4955 --lan` in the background. In Settings > Environments > Add environment, click Find servers on the local network. Select the result on port 4955. The host fills in, the pairing code stays empty and the app has not connected. Run `ciel pair --base-dir <S>\lan`, check the address and enter only the token. Keep the token out of the report. Check that the environment connects, remove it and stop that server. Search again and check that the result is gone. Record any firewall prompt.
+
+    Before you close the window, record the server's process ID with `$server = (Get-NetTCPConnection -LocalPort <server port from step 34> -State Listen).OwningProcess`, and check that `<S>\desktop-home\userdata\server-runtime.json` exists. Close the window. Within 10 seconds the tray icon is gone, nothing listens on the server port, `Get-Process -Id $server` finds nothing, `Get-CimInstance Win32_Process -Filter "ParentProcessId=$server"` lists no process the server started, and `server-runtime.json` is gone. A file still there means the app ended the server without letting it run its shutdown. Then stop the dev runner with Ctrl+C and check that the web port is free too.
+
+46. Start a server on the same data folder, in the background, from `apps\server`:
+
+    ```
+    $attached = Start-Process node -ArgumentList 'src/bin.ts','serve','--base-dir','<S>\desktop-home','--port','4954','--host','127.0.0.1' -RedirectStandardOutput <S>\attached.log -RedirectStandardError <S>\attached.err.log -WindowStyle Hidden -PassThru
+    ```
+
+    Closing the window in step 45 may leave `<S>\desktop-home\userdata\server-runtime.json` behind with the old server's process ID and port, so wait for the new server to answer instead:
+
+    ```
+    $deadline = (Get-Date).AddMinutes(2)
+    do { Start-Sleep 1; $up = try { (Invoke-WebRequest http://127.0.0.1:4954/.well-known/t3/environment -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false } } until ($up -or (Get-Date) -gt $deadline)
+    $up
+    ```
+
+    If it prints `False`, record `<S>\attached.err.log` and mark steps 46 and 47 FAIL. When it prints `True`, start the dev runner again with the 2 lines from step 34 that set `APPDATA` and run it. The window opens and shows the thread from step 36. Nothing listens on the dev runner's server port, and `<S>\desktop-home\userdata\logs\desktop.trace.ndjson` contains "bootstrap attached to the server owning the Ciel home".
+
+47. Close the window and stop the dev runner. The server from step 46 still runs, and `Invoke-WebRequest http://127.0.0.1:4954/.well-known/t3/environment` answers 200. Then stop it with `Stop-Process -Id $attached.Id`.
 
 If you cannot see the screen, take a screenshot after each step and describe it in the report.
 
@@ -258,7 +310,7 @@ If you cannot see the screen, take a screenshot after each step and describe it 
 
 Write the report as your final message:
 
-1. A table of checks 1 to 40 from sections 3, 4 and 5, each with PASS, FAIL or NOT TESTED.
+1. A table of checks 1 to 47 from sections 3, 4 and 5, each with PASS, FAIL or NOT TESTED.
 2. For each FAIL: the exact command, the output, and whether it is a Windows-only problem. Say how you know.
 3. The static check and unit test results from section 2, with failures grouped by cause.
 4. Anything that surprised you: prompts from Windows, slow steps, text that still says "T3 Code" where a user or agent sees it, files left behind outside the scratch folder.

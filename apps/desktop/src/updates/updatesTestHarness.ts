@@ -45,11 +45,10 @@ export interface UpdatesHarnessOptions {
   readonly savedChannel?: DesktopAppSettings.DesktopSettings["updateChannel"];
   /** Adds a WSL backend beside the primary, as on a Windows host with WSL enabled. */
   readonly wslBackend?: boolean;
-  /**
-   * Leaves the update channel switch at its production default. Otherwise the harness turns it on,
-   * since these tests exercise the updater.
-   */
-  readonly productionUpdateChannel?: boolean;
+  /** Turns the update channel switch off. */
+  readonly withoutUpdateChannel?: boolean;
+  /** Files the updater reads, by path, such as `app-update.yml`. */
+  readonly files?: Readonly<Record<string, string>>;
 }
 
 export function makeHarness(options: UpdatesHarnessOptions = {}) {
@@ -59,6 +58,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   let allowDowngrade = false;
   const checkAllowedDowngrade: boolean[] = [];
   let fullChangelog = false;
+  let allowPrerelease = false;
+  let updaterChannel: string | undefined;
   const feedUrls: ElectronUpdater.ElectronUpdaterFeedUrl[] = [];
   const listeners = new Map<string, Set<(...args: readonly unknown[]) => void>>();
   const sentStates: DesktopUpdateState[] = [];
@@ -88,8 +89,16 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       }),
     setAutoDownload: () => Effect.void,
     setAutoInstallOnAppQuit: () => Effect.void,
-    setChannel: () => Effect.void,
-    setAllowPrerelease: () => Effect.void,
+    // electron-updater's channel setter also allows downgrades, so the updater must reset it.
+    setChannel: (value) =>
+      Effect.sync(() => {
+        updaterChannel = value;
+        allowDowngrade = true;
+      }),
+    setAllowPrerelease: (value) =>
+      Effect.sync(() => {
+        allowPrerelease = value;
+      }),
     allowDowngrade: Effect.sync(() => allowDowngrade),
     setAllowDowngrade: (value) =>
       Effect.sync(() => {
@@ -261,6 +270,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         ? (installRecords.get(path) ?? previousInstallRecord)
         : undefined;
       if (installRecord !== undefined) return Effect.succeed(installRecord);
+      const file = options.files?.[path];
+      if (file !== undefined) return Effect.succeed(file);
       return path === "/missing/resources/package-type" && options.packageType !== undefined
         ? Effect.succeed(options.packageType)
         : Effect.fail(
@@ -296,9 +307,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
   const layer = DesktopUpdates.layer.pipe(
     Layer.provide(layerFileSystem),
     Layer.provide(DesktopUpdatePolicy.layerTest(options.policy)),
-    Layer.provide(
-      options.productionUpdateChannel ? Layer.empty : Layer.succeed(UpdateChannelConfigured, true),
-    ),
+    Layer.provide(Layer.succeed(UpdateChannelConfigured, options.withoutUpdateChannel !== true)),
     Layer.provideMerge(layerUpdater),
     Layer.provideMerge(layerWindow),
     Layer.provideMerge(layerBackend),
@@ -331,6 +340,8 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     downloadCount: () => downloadCount,
     feedUrls: (): ElectronUpdater.ElectronUpdaterFeedUrl[] => feedUrls,
     fullChangelog: () => fullChangelog,
+    allowPrerelease: () => allowPrerelease,
+    updaterChannel: () => updaterChannel,
     /** Whether each feed check could offer an older release, and the flag now. */
     checkAllowedDowngrade,
     allowDowngrade: () => allowDowngrade,

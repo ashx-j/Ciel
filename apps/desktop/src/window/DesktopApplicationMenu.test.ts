@@ -6,7 +6,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import type { DesktopUpdateCheckResult, DesktopUpdateState } from "@t3tools/contracts";
+import type {
+  DesktopPluginCommand,
+  DesktopUpdateCheckResult,
+  DesktopUpdateState,
+} from "@t3tools/contracts";
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
@@ -133,10 +137,11 @@ const configureMenu = (
   applicationMenuTemplate: Deferred.Deferred<readonly Electron.MenuItemConstructorOptions[]>,
   environment: Partial<DesktopEnvironment.MakeDesktopEnvironmentInput> = {},
   services: MenuServices = {},
+  pluginCommands?: ReadonlyArray<DesktopPluginCommand>,
 ) =>
   Effect.gen(function* () {
     const menu = yield* DesktopApplicationMenu.DesktopApplicationMenu;
-    yield* menu.configure;
+    yield* pluginCommands === undefined ? menu.configure : menu.setPluginCommands(pluginCommands);
   }).pipe(
     Effect.provide(
       DesktopApplicationMenu.layer.pipe(
@@ -369,6 +374,58 @@ describe("DesktopApplicationMenu", () => {
         closeTools?.click?.({} as Electron.MenuItem, undefined, {} as KeyboardEvent);
         assert.equal(appContents.closeDevTools.mock.calls.length, 0);
       }
+    }),
+  );
+
+  it.effect("lists plugin commands that ask for a menu item under Plugins", () =>
+    Effect.gen(function* () {
+      const selectedAction = yield* Deferred.make<string>();
+      const applicationMenuTemplate =
+        yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+
+      yield* configureMenu(selectedAction, applicationMenuTemplate, {}, {}, [
+        {
+          command: "plugin.hello-web.say-hello",
+          title: "Say hello",
+          pluginName: "Hello web",
+          menu: true,
+        },
+        {
+          command: "plugin.hello-web.capture",
+          title: "Capture",
+          pluginName: "Hello web",
+          menu: false,
+          globalShortcut: "CommandOrControl+Shift+Y",
+        },
+        // Another plugin with the same name gets its own submenu.
+        {
+          command: "plugin.hello-fork.wave",
+          title: "Wave",
+          pluginName: "Hello web",
+          menu: true,
+        },
+      ]);
+
+      const template = yield* Deferred.await(applicationMenuTemplate);
+      const plugins = template.find((item) => item.label === "Plugins");
+      if (!Array.isArray(plugins?.submenu)) {
+        throw new Error("Expected a Plugins menu.");
+      }
+      assert.equal(plugins.submenu.length, 2);
+      const helloWeb = plugins.submenu.find((item) => item.label === "Hello web");
+      if (!Array.isArray(helloWeb?.submenu)) {
+        throw new Error("Expected a submenu for Hello web.");
+      }
+      assert.deepEqual(
+        helloWeb.submenu.map((item) => item.label),
+        ["Say hello"],
+      );
+      const sayHello = helloWeb.submenu[0];
+      if (typeof sayHello?.click !== "function") {
+        throw new Error("Expected Say hello to have a click handler.");
+      }
+      sayHello.click({} as Electron.MenuItem, {} as Electron.BrowserWindow, {} as KeyboardEvent);
+      assert.equal(yield* Deferred.await(selectedAction), "plugin.hello-web.say-hello");
     }),
   );
 

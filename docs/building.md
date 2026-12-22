@@ -4,7 +4,7 @@
 
 Every change lands through a pull request on `ashx-j/Ciel`. Ash reviews and merges.
 
-`.github/workflows/ci.yml` runs on every pull request: format, lint, unused code, generated GraphQL operations, typecheck, and every test suite except `apps/server`. No check is required before a merge, so CI only reports. The `apps/server` suite takes 40 to 50 minutes, so it stays a local run before pull requests open.
+`.github/workflows/ci.yml` runs on every pull request: format, lint, unused code, generated GraphQL operations, typecheck, and every test suite. The `apps/server` suite runs in its own job beside the other checks. No check is required before a merge, so CI only reports.
 
 ## Working with subagents
 
@@ -18,14 +18,14 @@ On a machine that has `agent-build`, heavy commands go through it. Across all ag
 
 - Run a command that only runs tests as `agent-build --tests COMMAND`. It shares the machine with 1 other test run, never runs next to a build, and is capped at 4 GiB of memory.
 - Run every type check and build as `agent-build COMMAND`, and every command that mixes one of them with tests. It runs alone.
-- The full `apps/server` suite takes 40 to 50 minutes on a 2-core machine, and about 20% longer next to another test run. While working, run the type check and the test files the change touches. Run every suite on the top of the stack before pull requests open.
+- The full `apps/server` suite takes 40 to 50 minutes on a 2-core machine, and about 20% longer next to another test run. While working, run the type check and the test files the change touches. CI runs every suite on each pull request.
 - The `apps/server` suite needs the pinned Node (see `docs/stack.md`) and a C compiler as `cc` on the PATH. 3 tests in `CodexInstallation.test.ts` compile small launcher programs with it.
 
 ## Done means tested
 
 - Test each feature before calling it done.
 - Live harness tests use Claude Code and Codex. Verify the other 4 harnesses through the replay tests and leave them alone otherwise.
-- The Linux tests do not cover Windows. `docs/windows-test.md` is the task for a session that Ash runs on a Windows PC. Keep it in step with what the Linux tests check.
+- The Linux tests do not cover Windows. `docs/windows-test.md` and `docs/windows-release-test.md` are tasks for sessions that Ash runs on a Windows PC. Keep them in step with what the Linux tests check.
 
 ## Testing a feature live
 
@@ -40,6 +40,19 @@ A live test drives a server through its own command line, or through the UI in t
 - To pair a client or link a second server: `auth pairing create --base-dir <scratch>/home --base-url http://<address>:<port>` prints a pairing code and link. A second server links with `environment link --base-dir <its home> http://<address>:<port> --pairing-code <code> --access full-access`. Linking needs `"linkedEnvironmentsEnabled": true` in `userdata/settings.json` of both data folders. Without `--access full-access` the link is `approval-required`, and a remote agent that writes then waits for an approval only a client UI can give. A link over plain http works only to loopback or a Tailscale address, so link across machines through an SSH port forward. `scripts/link-test-server.sh` starts and removes the far side's test server. It saves the pairing code in the test server's scratch folder, and `link-test-server.sh code` prints it alone, so a caller can pass it on without showing it.
 - Stop the server by the process ID that listens on its port. Check its command line first.
 - `docs/user/` says how each feature should behave. Its pages describe T3 Code, so never run a `t3` command from them.
+
+## Timing the chat background
+
+`apps/web/scripts/bench-chat-background.ts` times how long the chat background image takes to reach the screen when the built web client loads, and how long the app itself takes. Run it before and after a change to startup or to the chat background, on the same machine.
+
+- Build the web client with `vp run --filter @t3tools/web build`, and start a server on a scratch folder as in "Testing a feature live".
+- Serve the build next to that server, from `apps/web`: `CIEL_PORT=<server port> vp preview --port <web port> --host 127.0.0.1 --strictPort`.
+- Make a pairing link for the web port with `auth pairing create --base-dir <scratch>/home --base-url http://127.0.0.1:<web port>`.
+- From `apps/web`: `node scripts/bench-chat-background.ts --url http://127.0.0.1:<web port>/ --pair-url <link> --out <folder> --label <name>`.
+
+Each run starts a new Chromium process on a warm profile, opens a new thread and records every frame. The script reports when the splash, the app and the image first showed, with no image, with 2 sizes of JPEG and with a PNG. `<folder>/<name>.json` holds the times, and `<folder>/<name>-<scenario>-frames` holds the frames of the median run.
+
+2 sessions on the same build can differ by 40 ms in the app's time. Run each build several times in alternation before reading a smaller difference as real.
 
 ## Kept test threads
 
@@ -75,4 +88,4 @@ A build machine may also run a live T3 Code, as `t3code.service` on loopback por
 - Ciel's default port is 4773 and its data folder is `~/.ciel`. For a test server, pass `--port` and `--base-dir` with a scratch folder anyway.
 - Ciel puts its agents in its own systemd slices and caps them the way T3 Code caps its own: 25% of the user's task limit, and memory up to 4 GB below the machine's total. The caps do not add up across the 2 products, so heavy agent work in both at once can exceed what either allows alone.
 - Leave T3 Code's process, service, and data untouched. Every `ciel` command refuses `~/.t3` as its data folder and exits with code 1. The dev runner and the dev database scripts refuse both live data folders, `~/.ciel` and `~/.t3`, and their databases, by real path. Two reads of Ciel's own live database are allowed: seeding a dev database from it, and `t3-sqlite-state query`.
-- Ciel does not import T3 Code projects or threads.
+- Ciel imports T3 Code's projects on the welcome page, and never its threads. `docs/upstream-sync.md` says how it reads them.

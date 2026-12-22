@@ -58,7 +58,7 @@ const commandIn = (
 
 /** `inherited` stands in for the app's own environment, which `extendEnv` passes on. */
 const fakePowerShell = (initial: string, inherited: Record<string, string> = {}) => {
-  const registry = { path: initial, failReads: false, writes: 0 };
+  const registry = { path: initial, failReads: false, writes: 0, owned: new Set<string>() };
   const spawner = ChildProcessSpawner.make((command) =>
     Effect.sync(() => {
       const { options } = command as unknown as {
@@ -70,6 +70,8 @@ const fakePowerShell = (initial: string, inherited: Record<string, string> = {})
       if (env.T3_SET === "1") {
         registry.path = env.T3_PATH ?? "";
         registry.writes += 1;
+        if (env.CIEL_PATH_ENTRY_ADDED === "1") registry.owned.add(env.CIEL_PATH_ENTRY ?? "");
+        else registry.owned.delete(env.CIEL_PATH_ENTRY ?? "");
       } else if (registry.failReads) {
         exitCode = 1;
       } else {
@@ -372,6 +374,32 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
       expect(yield* command.state).toEqual(removed);
       expect(yield* fs.exists(installed.installedPath!)).toBe(false);
       expect(yield* fs.exists(launcher)).toBe(true);
+    }),
+  );
+
+  it.effect("adds to the Windows PATH only from Install, and records the entry it added", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fs.makeTempDirectoryScoped();
+      const launcherDir = path.dirname(
+        DesktopCliShim.launcherPath(
+          environmentFor(path, { home, baseDir: path.join(home, ".ciel"), platform: "win32" }),
+        ),
+      );
+      const { registry, spawner } = fakePowerShell("C:\\Tools");
+      const command = yield* commandIn({ home, platform: "win32" }, spawner);
+
+      yield* command.installOnFirstLaunch;
+      expect(registry).toMatchObject({ path: "C:\\Tools", writes: 0 });
+
+      yield* command.install;
+      expect(registry.path).toBe(`C:\\Tools;${launcherDir}`);
+      expect([...registry.owned]).toEqual([launcherDir]);
+
+      yield* command.uninstall;
+      expect(registry.path).toBe("C:\\Tools");
+      expect(registry.owned.size).toBe(0);
     }),
   );
 

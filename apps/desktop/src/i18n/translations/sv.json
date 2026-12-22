@@ -84,6 +84,7 @@
   "b37aca07d3c644d9": "Ett okänt fel inträffade. Försök igen senare.",
   "c8c23435e780a60c": "Uppdateringar är inte tillgängliga",
   "aecf7c98b81bef7a": "Automatiska uppdateringar är inte tillgängliga just nu.",
+  "35e74f77abefd86a": "Plugins",
   "835247f842c92bc9": "Om {appName}",
   "959e09151d75e25b": "Sök efter uppdateringar...",
   "0c753e71e2dca0d0": "Inställningar...",
@@ -126,6 +127,7 @@
   "202e13f15a3dcd30": "Kopiera länk",
   "8af79268f2349f4c": "Kopiera e-postadress",
   "a9f9254d458e49fe": "Kopiera bild",
+  "d8aab1aef42f6257": "Show {appName}",
   "9c1b20fbc881de5d": "Skrivbordskonfiguration",
   "1b14230874f19eb9": "Bilder"
 }

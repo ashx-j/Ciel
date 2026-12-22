@@ -1,10 +1,7 @@
 import { useGT } from "gt-react";
 import { MoonIcon, SunIcon } from "lucide-react";
 import type { CSSProperties } from "react";
-import {
-  STANDARD_THEME_PREVIEW_COLORS as SHARED_STANDARD_THEME_PREVIEW_COLORS,
-  THEME_PREVIEW_RENDER_SPECS,
-} from "@t3tools/shared/themePreview";
+import { THEME_PREVIEW_RENDER_SPECS } from "@t3tools/shared/themePreview";
 import { cn } from "../../lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import {
@@ -35,37 +32,6 @@ export type ThemeCardDefinition = {
 };
 export type ThemeMode = ThemeAppearance | "system";
 export type ThemeCardPreviewColors = ThemeCardPreview["colors"];
-
-const STANDARD_THEME_PREVIEW_COLORS: Record<
-  ThemeAppearance,
-  Readonly<Record<ThemePreviewRole, string>>
-> = {
-  light: {
-    sidebar: "#fafafa",
-    surface: "#ffffff",
-    accentSurface: "#f4f4f5",
-    messageSurface: "#e4e4e7",
-    ...SHARED_STANDARD_THEME_PREVIEW_COLORS.light,
-  },
-  dark: {
-    sidebar: "#0f0f10",
-    surface: "#121212",
-    accentSurface: "#27272a",
-    messageSurface: "#27272a",
-    ...SHARED_STANDARD_THEME_PREVIEW_COLORS.dark,
-  },
-};
-
-export const STANDARD_THEME_CARDS: ReadonlyArray<ThemeCardDefinition> = [
-  {
-    id: "default",
-    label: "Ciel",
-    previews: (["light", "dark"] as const).map((mode) => ({
-      mode,
-      colors: STANDARD_THEME_PREVIEW_COLORS[mode],
-    })),
-  },
-];
 
 export function previewColorsOf(
   card: ThemeCardDefinition,
@@ -115,8 +81,12 @@ function getThemePreviewStyle(
 
 function themePreviewEdgeShadow(mode: ThemeAppearance): string {
   return mode === "dark"
-    ? "inset 0 0 0 1px rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.18)"
-    : "inset 0 0 0 1px rgb(0 0 0 / 0.10), 0 1px 2px rgb(0 0 0 / 0.08)";
+    ? "inset 0 0 0 1px rgb(255 255 255 / 0.24)"
+    : "inset 0 0 0 1px rgb(0 0 0 / 0.10)";
+}
+
+function themePreviewDropShadow(mode: ThemeAppearance): string {
+  return mode === "dark" ? "0 1px 2px rgb(0 0 0 / 0.18)" : "0 1px 2px rgb(0 0 0 / 0.08)";
 }
 
 export function ThemePreviewCircle({
@@ -135,7 +105,7 @@ export function ThemePreviewCircle({
         "relative block size-14 shrink-0 overflow-hidden rounded-full border-2 border-background",
         className,
       )}
-      style={{ boxShadow: themePreviewEdgeShadow(mode) }}
+      style={{ boxShadow: themePreviewDropShadow(mode) }}
     >
       <span
         className="absolute inset-0 rounded-full"
@@ -144,6 +114,11 @@ export function ThemePreviewCircle({
           filter: `blur(${THEME_PREVIEW_RENDER_SPECS[mode].blurAt56Px}px)`,
           transform: `scale(${THEME_PREVIEW_RENDER_SPECS[mode].scale})`,
         }}
+      />
+      {/* The edge sits above the gradient, so a swatch the color of its card keeps its outline. */}
+      <span
+        className="absolute inset-0 rounded-full"
+        style={{ boxShadow: themePreviewEdgeShadow(mode) }}
       />
     </span>
   );

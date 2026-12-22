@@ -373,6 +373,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   const desktopAppUpdate = bootstrap?.desktopAppUpdate;
   const desktopBrowserFd = bootstrap?.desktopBrowserFd;
   const desktopBrowserControlFd = bootstrap?.desktopBrowserControlFd;
+  const desktopStopFd = bootstrap?.desktopStopFd;
   const resourceMonitorPath = bootstrap?.resourceMonitorPath;
   const autoBootstrapProjectFromCwd = Option.getOrElse(
     resolveOptionPrecedence(
@@ -390,13 +391,11 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     ),
     () => Boolean(devUrl),
   );
-  const staticDir = devUrl ? undefined : yield* ServerConfig.resolveStaticDir();
-  // With no client the pairing page only points to the desktop app, so print what `serve` prints instead.
+  // The server serves no UI, even when the desktop app's bundle puts one beside it, so the
+  // pairing page only points to the desktop app: print what `serve` prints instead.
   const startupPresentation =
     options?.startupPresentation ??
-    (mode === "web" && devUrl === undefined && staticDir === undefined && bootstrap === undefined
-      ? "headless"
-      : "browser");
+    (mode === "web" && devUrl === undefined && bootstrap === undefined ? "headless" : "browser");
   const explicitHost = resolveOptionPrecedence(
     normalizedFlags.host,
     Option.fromUndefinedOr(env.host),
@@ -498,7 +497,8 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     serverTracePath,
     host,
     ...(privateNetworkOnly ? { privateNetworkOnly } : {}),
-    staticDir,
+    ...(privateNetworkOnly || bootstrap?.advertiseOnLan ? { advertiseOnLan: true } : {}),
+    staticDir: undefined,
     devUrl,
     ...(devAuthToken === undefined ? {} : { devAuthToken }),
     devAllowedOrigins: env.devAllowedOrigins,
@@ -514,6 +514,7 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     ...(desktopAppUpdate === undefined ? {} : { desktopAppUpdate }),
     desktopBrowserFd,
     desktopBrowserControlFd,
+    ...(desktopStopFd === undefined ? {} : { desktopStopFd }),
     resourceMonitorPath,
     autoBootstrapProjectFromCwd,
     logWebSocketEvents,

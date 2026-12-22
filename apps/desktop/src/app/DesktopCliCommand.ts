@@ -46,6 +46,8 @@ const sameWindowsPath = (left: string, right: string) =>
 
 // Preserve REG_EXPAND_SZ and %VAR% expansion; notify Explorer with WM_SETTINGCHANGE.
 // Failed reads must exit nonzero to prevent replacing PATH wholesale.
+// The uninstaller (apps/desktop/resources/installer.nsh) removes the entries listed under
+// Software\Ciel\CliPathEntries, so that list holds exactly the entries the app added.
 const WINDOWS_USER_PATH_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 if ($env:T3_SET -eq '1') {
@@ -55,6 +57,12 @@ if ($env:T3_SET -eq '1') {
     $kind = [Microsoft.Win32.RegistryValueKind]::String
   }
   $key.SetValue('Path', $env:T3_PATH, $kind)
+  $owned = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Software\\Ciel\\CliPathEntries')
+  if ($env:CIEL_PATH_ENTRY_ADDED -eq '1') {
+    $owned.SetValue($env:CIEL_PATH_ENTRY, '')
+  } else {
+    $owned.DeleteValue($env:CIEL_PATH_ENTRY, $false)
+  }
   Add-Type -Namespace T3 -Name Env -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeout(System.IntPtr hWnd, uint Msg, System.UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out System.UIntPtr lpdwResult);'
   $result = [System.UIntPtr]::Zero
   [void][T3.Env]::SendMessageTimeout([System.IntPtr]0xffff, 0x1A, [System.UIntPtr]::Zero, 'Environment', 2, 5000, [ref]$result)
@@ -73,7 +81,10 @@ export class DesktopCliCommand extends Context.Service<
     readonly uninstall: Effect.Effect<DesktopCliCommandState, DesktopCliCommandError>;
     /** Adds the installed command's folder to PATH in the user's shell startup file. */
     readonly addToPath: Effect.Effect<DesktopCliCommandState, DesktopCliCommandError>;
-    /** Installs the command on a fresh install's first launch; removing it in Settings sticks. */
+    /**
+     * Installs the command on a fresh install's first launch; removing it in Settings sticks. On
+     * Windows the command is a user PATH entry, which only Install in Settings adds.
+     */
     readonly installOnFirstLaunch: Effect.Effect<void>;
   }
 >()("@t3tools/desktop/app/DesktopCliCommand") {}
@@ -153,8 +164,13 @@ export const make = Effect.gen(function* () {
     Effect.map((encoded) => Buffer.from(encoded.trim(), "base64").toString("utf8")),
     Effect.mapError(() => fail("Could not read your PATH, so it was left unchanged.")),
   );
-  const writeUserPath = (value: string) =>
-    powershell({ T3_SET: "1", T3_PATH: value }).pipe(
+  const writeUserPath = (value: string, entry: "added" | "removed") =>
+    powershell({
+      T3_SET: "1",
+      T3_PATH: value,
+      CIEL_PATH_ENTRY: binDirectory,
+      CIEL_PATH_ENTRY_ADDED: entry === "added" ? "1" : "0",
+    }).pipe(
       Effect.asVoid,
       Effect.mapError(() => fail("Could not update your PATH.")),
     );
@@ -305,7 +321,7 @@ export const make = Effect.gen(function* () {
       }
       const entries = pathEntries(yield* readUserPath, ";");
       if (!entries.some((entry) => sameWindowsPath(entry, binDirectory))) {
-        yield* writeUserPath([...entries, binDirectory].join(";"));
+        yield* writeUserPath([...entries, binDirectory].join(";"), "added");
         yield* fs
           .writeFileString(ownedPathMarker, `${binDirectory}\n`)
           .pipe(Effect.mapError(() => fail("Added ciel to your PATH but could not record it.")));
@@ -377,7 +393,7 @@ export const make = Effect.gen(function* () {
       if (yield* exists(ownedPathMarker)) {
         const entries = pathEntries(yield* readUserPath, ";");
         const kept = entries.filter((entry) => !sameWindowsPath(entry, binDirectory));
-        if (kept.length !== entries.length) yield* writeUserPath(kept.join(";"));
+        if (kept.length !== entries.length) yield* writeUserPath(kept.join(";"), "removed");
         yield* fs.remove(ownedPathMarker).pipe(Effect.ignore);
       }
       return yield* state;
@@ -419,7 +435,7 @@ export const make = Effect.gen(function* () {
 
   const installOnFirstLaunch: DesktopCliCommand["Service"]["installOnFirstLaunch"] = Effect.gen(
     function* () {
-      if (!environment.isPackaged || (yield* exists(firstLaunchMarker))) return;
+      if (!environment.isPackaged || windows || (yield* exists(firstLaunchMarker))) return;
       // Mark first so a failed or removed install is never retried behind the user's back.
       yield* fs.writeFileString(firstLaunchMarker, "");
       if (!freshInstall) {
@@ -435,18 +451,13 @@ export const make = Effect.gen(function* () {
           });
         }
       }
-      // A t3 that is not ours in these folders, even off PATH, means the user has one already. On
-      // Windows the app never writes there, so any t3 there is someone else's.
+      // A t3 that is not ours in these folders, even off PATH, means the user has one already.
       for (const directory of userCandidates(environment.homeDirectory)) {
-        for (const name of windows
-          ? [`${CIEL_COMMAND}.cmd`, `${CIEL_COMMAND}.exe`]
-          : [CIEL_COMMAND]) {
-          const other = path.join(directory, name);
-          const present =
-            (yield* exists(other)) || Option.isSome(yield* fs.readLink(other).pipe(Effect.option));
-          if (present && (windows || !(yield* isOurLink(other)))) {
-            return yield* logInfo("left the t3 command to Settings beside another t3", { other });
-          }
+        const other = path.join(directory, CIEL_COMMAND);
+        const present =
+          (yield* exists(other)) || Option.isSome(yield* fs.readLink(other).pipe(Effect.option));
+        if (present && !(yield* isOurLink(other))) {
+          return yield* logInfo("left the t3 command to Settings beside another t3", { other });
         }
       }
       const installed = yield* install;
