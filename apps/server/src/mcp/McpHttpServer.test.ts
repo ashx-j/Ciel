@@ -1093,6 +1093,67 @@ it.effect("terminates HTTP MCP sessions with DELETE", () =>
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
+it.effect("lets a revoked thread token end its MCP session and do nothing else", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      yield* HttpRouter.serve(
+        McpHttpServer.layerMcpTransport(Layer.empty).pipe(
+          Layer.provide(ServerSettings.layerTest()),
+        ),
+        { disableListenLog: true, disableLogger: true },
+      ).pipe(Layer.build);
+      const httpClient = yield* HttpClient.HttpClient;
+      const issueToken = registry
+        .issue({ threadId, providerInstanceId: ProviderInstanceId.make("codex") })
+        .pipe(Effect.map(({ config }) => config.authorizationHeader));
+      const post = (authorization: string, message: string, sessionId?: string) =>
+        httpClient.post("/mcp", {
+          headers: {
+            accept: "application/json, text/event-stream",
+            authorization,
+            ...(sessionId === undefined ? {} : { "mcp-session-id": sessionId }),
+          },
+          body: HttpBody.text(message, "application/json"),
+        });
+      const initialize = (authorization: string) =>
+        post(
+          authorization,
+          `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"mcp-test","version":"1.0.0"}}}`,
+        );
+      const ping = (authorization: string, sessionId: string) =>
+        post(authorization, `{"jsonrpc":"2.0","id":2,"method":"ping","params":{}}`, sessionId);
+      const end = (authorization: string, sessionId: string) =>
+        httpClient.del("/mcp", { headers: { authorization, "mcp-session-id": sessionId } });
+
+      const oldToken = yield* issueToken;
+      const oldSession = (yield* initialize(oldToken)).headers["mcp-session-id"]!;
+      yield* registry.revokeThread(threadId);
+      const newToken = yield* issueToken;
+
+      expect((yield* initialize(oldToken)).status).toBe(401);
+      expect((yield* ping(oldToken, oldSession)).status).toBe(401);
+      expect((yield* end("Bearer never-issued", oldSession)).status).toBe(401);
+      expect((yield* ping(newToken, oldSession)).status).toBe(200);
+
+      expect((yield* end(oldToken, oldSession)).status).toBe(204);
+      expect((yield* ping(newToken, oldSession)).status).toBe(404);
+    }),
+  ).pipe(
+    Effect.provide(
+      McpSessionRegistry.layer.pipe(
+        Layer.provideMerge(
+          Layer.mock(ServerEnvironment.ServerEnvironment)({
+            getEnvironmentId: Effect.succeed(environmentId),
+          }),
+        ),
+        Layer.provideMerge(NodeHttpServer.layerTest),
+        Layer.provideMerge(NodeCrypto.layer),
+      ),
+    ),
+  ),
+);
+
 it.effect("answers 2026-07-28 discovery and keeps 2025-06-18 as the initialize fallback", () =>
   Effect.scoped(
     Effect.gen(function* () {
