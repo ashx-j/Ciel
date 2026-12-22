@@ -429,6 +429,24 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("carries cielR outside the asar when one was synced", () =>
+    Effect.gen(function* () {
+      const cielrResources = (cielrPlatform?: string) =>
+        createBuildConfig("win", "nsis", "0.2.0", cielrPlatform).pipe(
+          Effect.map((config) =>
+            (config.extraResources as Array<{ to: string }>)
+              .map((resource) => resource.to)
+              .filter((to) => to.includes("cielr")),
+          ),
+        );
+
+      assert.deepStrictEqual(yield* cielrResources(), []);
+      assert.deepStrictEqual(yield* cielrResources("win32-x64"), [
+        "apps/server/cielr/win32-x64/cielr.exe",
+      ]);
+    }),
+  );
+
   it.effect("names updatable AppImages without a version and apart per channel", () =>
     Effect.gen(function* () {
       const appImageName = (version: string) =>
