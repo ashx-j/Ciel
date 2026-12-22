@@ -12552,8 +12552,12 @@ describe("AcpAdapterV2", () => {
     let taskCompleted:
       | ((payload: unknown) => Effect.Effect<void, EffectAcpErrors.AcpError>)
       | undefined;
+    let onTermination: AcpAdapterV2RuntimeInput["onTermination"];
     const promptStarted = yield* Deferred.make<void>();
-    const promptGate = yield* Deferred.make<EffectAcpSchema.PromptResponse>();
+    const promptGate = yield* Deferred.make<
+      EffectAcpSchema.PromptResponse,
+      EffectAcpErrors.AcpError
+    >();
     const promptHeld = yield* Deferred.make<void>();
     const finalizeScheduled = yield* Deferred.make<Duration.Input>();
     const instanceId = ProviderInstanceId.make("acp-test");
@@ -12567,6 +12571,27 @@ describe("AcpAdapterV2", () => {
       },
       yield* HostProcess.HomeDirectory,
     );
+    const makeRuntime = makeMockRuntime({
+      childProcessSpawner,
+      mockAgentPath,
+      wrapRuntime: (runtime) => ({
+        ...runtime,
+        handleSessionUpdate: (handler) =>
+          Effect.sync(() => {
+            sessionUpdateHandler = handler;
+          }).pipe(Effect.andThen(runtime.handleSessionUpdate(handler))),
+        handleExtNotification: (method, schema, handler) =>
+          Effect.sync(() => {
+            if (method === "x.ai/task_completed") {
+              taskCompleted = (payload) => handler(Schema.decodeUnknownSync(schema)(payload));
+            }
+          }).pipe(Effect.andThen(runtime.handleExtNotification(method, schema, handler))),
+        prompt: () =>
+          Deferred.succeed(promptStarted, undefined).pipe(
+            Effect.andThen(Deferred.await(promptGate)),
+          ),
+      }),
+    });
     const adapter = yield* makeAcpAdapterV2({
       instanceId,
       selfInvocation,
@@ -12587,27 +12612,11 @@ describe("AcpAdapterV2", () => {
         isPersistentBackgroundTool: grokFlavor.isPersistentBackgroundTool!,
         registerExtensions: ({ runtime, applyBackgroundTaskMutation }) =>
           registerXAiBackgroundTaskTracking(runtime, applyBackgroundTaskMutation),
-        makeRuntime: makeMockRuntime({
-          childProcessSpawner,
-          mockAgentPath,
-          wrapRuntime: (runtime) => ({
-            ...runtime,
-            handleSessionUpdate: (handler) =>
-              Effect.sync(() => {
-                sessionUpdateHandler = handler;
-              }).pipe(Effect.andThen(runtime.handleSessionUpdate(handler))),
-            handleExtNotification: (method, schema, handler) =>
-              Effect.sync(() => {
-                if (method === "x.ai/task_completed") {
-                  taskCompleted = (payload) => handler(Schema.decodeUnknownSync(schema)(payload));
-                }
-              }).pipe(Effect.andThen(runtime.handleExtNotification(method, schema, handler))),
-            prompt: () =>
-              Deferred.succeed(promptStarted, undefined).pipe(
-                Effect.andThen(Deferred.await(promptGate)),
-              ),
+        makeRuntime: (runtimeInput) =>
+          Effect.suspend(() => {
+            onTermination = runtimeInput.onTermination;
+            return makeRuntime(runtimeInput);
           }),
-        }),
       },
     });
     const threadId = ThreadId.make(`thread-acp-${name}`);
@@ -12673,10 +12682,8 @@ describe("AcpAdapterV2", () => {
         },
       });
     });
-    /** Settles the prompt and returns the dev server rows emitted up to the turn terminal. */
-    const settle = Effect.gen(function* () {
-      const rows: Array<OrchestrationV2TurnItem> = [];
-      const takeTerminal = Effect.gen(function* () {
+    const takeTerminal = (rows: Array<OrchestrationV2TurnItem>) =>
+      Effect.gen(function* () {
         while (true) {
           const event = yield* Queue.take(events);
           if (
@@ -12687,17 +12694,28 @@ describe("AcpAdapterV2", () => {
           if (event.type === "turn.terminal") return event.status;
         }
       });
+    /** Settles the prompt and returns the dev server rows emitted up to the turn terminal. */
+    const settle = Effect.gen(function* () {
+      const rows: Array<OrchestrationV2TurnItem> = [];
       yield* Deferred.succeed(promptGate, { stopReason: "end_turn" });
       const status = yield* Effect.raceAll([
-        takeTerminal,
+        takeTerminal(rows),
         Deferred.await(finalizeScheduled).pipe(
           Effect.flatMap(TestClock.adjust),
-          Effect.andThen(takeTerminal),
+          Effect.andThen(takeTerminal(rows)),
         ),
         // The hold never ends on its own, so report it instead of waiting forever.
         Deferred.await(promptHeld).pipe(Effect.as("held open by the background shell")),
       ]);
       return { status, rows };
+    });
+    /** Ends the agent process inside the prompt and returns the rows up to the turn terminal. */
+    const exit = Effect.gen(function* () {
+      const rows: Array<OrchestrationV2TurnItem> = [];
+      const error = new EffectAcpErrors.AcpTransportError({ detail: "exited", cause: "test" });
+      yield* onTermination!(error);
+      yield* Deferred.fail(promptGate, error);
+      return { status: yield* takeTerminal(rows), rows };
     });
     /** Dev server rows emitted before a usage update fences them. */
     const takeRows = Effect.gen(function* () {
@@ -12713,7 +12731,7 @@ describe("AcpAdapterV2", () => {
           rows.push(event.turnItem);
       }
     });
-    return { update, complete, startDevServer, settle, takeRows, runId: turnInput.runId };
+    return { update, complete, startDevServer, settle, exit, takeRows, runId: turnInput.runId };
   });
 
   it.effect("completes a settled Grok turn while a background shell keeps running", () =>
@@ -12725,6 +12743,16 @@ describe("AcpAdapterV2", () => {
         content: { type: "text", text: "The dev server is running." },
       });
       assert.equal((yield* harness.settle).status, "completed");
+    }).pipe(Effect.provide(layerTest), Effect.scoped),
+  );
+
+  it.effect("ends a Grok background shell whose agent process exits in the same turn", () =>
+    Effect.gen(function* () {
+      const harness = yield* startGrokBackgroundShellTurn("grok-dev-server-exit");
+      yield* harness.startDevServer;
+      const exited = yield* harness.exit;
+      assert.equal(exited.status, "failed");
+      assert.equal(exited.rows.at(-1)?.status, "failed");
     }).pipe(Effect.provide(layerTest), Effect.scoped),
   );
 

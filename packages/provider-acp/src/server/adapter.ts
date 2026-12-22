@@ -3568,10 +3568,14 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (active !== null) {
             for (const toolCallId of active.unawaitedToolCallIds) owners.set(toolCallId, active);
           }
-          for (const [taskId, owner] of yield* Ref.getAndSet(
-            detachedBackgroundCommands,
-            new Map(),
-          )) {
+          const commandOwners = new Map(
+            yield* Ref.getAndSet(detachedBackgroundCommands, new Map()),
+          );
+          if (active !== null) {
+            for (const taskId of active.backgroundCommands.keys())
+              commandOwners.set(taskId, active);
+          }
+          for (const [taskId, owner] of commandOwners) {
             const toolCallId = owner.toolCallIdsByBackgroundTaskId.get(taskId);
             if (toolCallId !== undefined) owners.set(toolCallId, owner);
           }
