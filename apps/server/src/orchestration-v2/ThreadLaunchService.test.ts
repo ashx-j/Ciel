@@ -3120,7 +3120,11 @@ const withLayoutProject = <A, E>(
       path.join(shop, "ciel.json"),
       JSON.stringify({
         worktreeLayout: {
-          create: `echo create >> "${ran}" && git worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH"`,
+          // Windows runs it with cmd.exe.
+          create:
+            HostProcess.Platform.defaultValue() === "win32"
+              ? `(echo create)>>${ran} && git worktree add -q -b %CIEL_WORKTREE_BRANCH% %CIEL_WORKTREE_PROJECT_PATH%`
+              : `echo create >> "${ran}" && git worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH"`,
         },
       }),
     );
@@ -3133,17 +3137,17 @@ const withLayoutProject = <A, E>(
         taskFolders: Layer.succeed(TaskFolders.TaskFolders, yield* TaskFolders.TaskFolders),
       });
       return yield* test({
-        ran: fileSystem.readFileString(ran).pipe(Effect.orElseSucceed(() => "")),
+        ran: fileSystem.readFileString(ran).pipe(
+          Effect.map((text) => text.replaceAll("\r\n", "\n")),
+          Effect.orElseSucceed(() => ""),
+        ),
         harness,
       }).pipe(Effect.provide(harness.layer));
     }).pipe(Effect.provide(layerTaskFolders));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, layerGit)), Effect.scoped);
 };
 
-// The layout command is a POSIX shell script, and Windows runs it with cmd.exe.
-const layoutCommandRuns = HostProcess.Platform.defaultValue() !== "win32";
-
-it.live.skipIf(!layoutCommandRuns)(
+it.live(
   "a thread started through a link below full access gets no worktree from a project's layout command",
   () =>
     withLayoutProject(({ ran }) =>
@@ -3234,7 +3238,7 @@ it.live.skipIf(!layoutCommandRuns)(
     ),
 );
 
-it.live.skipIf(!layoutCommandRuns)(
+it.live(
   "an agent's launch runs a project's approved layout command only when the thread that asked is in Full access",
   () =>
     withLayoutProject(({ ran }) =>

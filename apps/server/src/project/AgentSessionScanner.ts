@@ -39,9 +39,11 @@ import { repositoryPathFromRemoteUrl } from "@t3tools/source-control-core/server
 import * as ServerConfig from "../config.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import { CLAUDE_COMPACTION_TITLE } from "../orchestration-v2/Adapters/claudePreparedCompaction.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
 import { CODEX_CLIENT_NAME } from "../provider/CodexProvider.ts";
 import { CLAUDE_CODE_ENTRYPOINT } from "../provider/Drivers/ClaudeHome.ts";
+import { CIELR_CLAUDE_CODE_ENTRYPOINT } from "@t3tools/provider-cielr/wire";
 import { resolveCodexHomeLayout } from "../provider/Drivers/CodexHomeLayout.ts";
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -532,6 +534,8 @@ function parseAgentSessionRecords(
   claudeFields: ClaudeFields,
   droppedMessageCount: number,
 ): AgentSessionThread | "empty" | null {
+  if (input.source === "claudeAgent" && claudeFields.customTitle === CLAUDE_COMPACTION_TITLE)
+    return "empty";
   const fallbackTimestamp = DateTime.formatIso(DateTime.makeUnsafe(input.lastActiveAtMs));
   // Claude filenames are session IDs. Codex rollout filenames include extra
   // timestamp text, so only transcript metadata can provide a resumable ID.
@@ -900,12 +904,14 @@ function hasT3CodeOriginator(parsed: unknown): boolean {
 }
 
 // T3 Code and Ciel start Claude with this entrypoint, and T3 Code may resume such a session later.
+// cielR's Claude route uses its own, and its threads belong to Ciel's cielR providers.
 function hasT3CodeEntrypoint(parsed: unknown): boolean {
   return (
     typeof parsed === "object" &&
     parsed !== null &&
     "entrypoint" in parsed &&
-    parsed.entrypoint === CLAUDE_CODE_ENTRYPOINT
+    (parsed.entrypoint === CLAUDE_CODE_ENTRYPOINT ||
+      parsed.entrypoint === CIELR_CLAUDE_CODE_ENTRYPOINT)
   );
 }
 

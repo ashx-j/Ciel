@@ -15,6 +15,7 @@ import * as Semaphore from "effect/Semaphore";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
+import { CIEL_RELEASE_REPOSITORY } from "@t3tools/shared/cielIdentity";
 import { ServerConfig } from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { hasValidClaudeManifestAdapters } from "./ClaudeModelManifest.ts";
@@ -25,12 +26,12 @@ import {
 } from "./providerCompatibility.ts";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 
-const MODEL_MANIFEST_URL =
-  "https://raw.githubusercontent.com/pingdotgg/t3code/main/apps/server/src/provider/model-manifest.json";
+/** The copy on Ciel's newest published release. When the fetch fails the server keeps its own. */
+const MODEL_MANIFEST_URL = `https://github.com/${CIEL_RELEASE_REPOSITORY.owner}/${CIEL_RELEASE_REPOSITORY.repo}/releases/latest/download/model-manifest.json`;
 
 const MANIFEST_TTL_MS = 60 * 60 * 1000;
 
-/** GitHub's raw CDN caches about this long, so a shorter window buys nothing. */
+/** The shortest gap between 2 on-demand fetches. */
 const MANIFEST_ON_DEMAND_TTL_MS = 5 * 60 * 1000;
 
 /** Back off failed fetches so offline health checks do not each wait on the network. */
@@ -261,7 +262,7 @@ export const make = Effect.gen(function* () {
       Effect.timeout(FETCH_TIMEOUT_MS),
       Effect.catchCause(() => Effect.succeed(null)),
     );
-    // Reject stale CDN edits just like stale disk caches to preserve bundled version gates.
+    // Reject a stale published copy just like stale disk caches to preserve bundled version gates.
     if (fetched === null || manifestUpdatedAtMs(fetched) < manifestUpdatedAtMs(manifest)) {
       return manifest;
     }

@@ -130,6 +130,7 @@ function BackgroundActivityAdvancedDialog({
         <DialogPanel>
           <fieldset
             disabled={!canWriteSettings}
+            data-section-card
             className="min-w-0 overflow-hidden rounded-xl border bg-card text-card-foreground"
           >
             <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">

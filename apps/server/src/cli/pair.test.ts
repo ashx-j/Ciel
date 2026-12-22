@@ -104,6 +104,9 @@ const withDescriptorServer = <A, E, R>(
     (server) => Effect.sync(() => server.close()),
   );
 
+// These hints are for a build without a release channel, unless a test provides one.
+const noReleaseChannel = Layer.succeed(UpdateChannelConfigured, false);
+
 describe("ciel pair", () => {
   it.effect("mints a token and prints a QR pairing URL for a live server", () =>
     withDescriptorServer((origin) =>
@@ -156,7 +159,7 @@ describe("ciel pair", () => {
         assert.include(withChannel, "To reach it from your other devices, run `ciel up`.");
       }),
     ).pipe(
-      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+      Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, noReleaseChannel)),
       Effect.provideService(HostProcess.Environment, {
         ...process.env,
         [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify({
@@ -197,7 +200,7 @@ describe("ciel pair", () => {
         );
         assert.notInclude(output, " serve ");
       }),
-    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, noReleaseChannel))),
   );
 
   it.effect("names no dev client in the LAN hint of a dev server without a web URL", () =>
@@ -220,7 +223,7 @@ describe("ciel pair", () => {
         // Its direct URL works, so nothing asks it to restart for a web origin.
         assert.notInclude(output, "web URL");
       }),
-    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, noReleaseChannel))),
   );
 
   it.effect("ignores runtime state whose recorded pid is no longer alive", () =>
@@ -252,7 +255,7 @@ describe("ciel pair", () => {
           assert.include(rendered, `\`${command}\``);
         }
       }),
-    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, noReleaseChannel))),
   );
 
   // regression: #10516 minting opens the target database with this checkout's
@@ -298,7 +301,7 @@ describe("ciel pair", () => {
           "server-runtime.json",
         ]);
       }),
-    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, noReleaseChannel))),
   );
 
   it.effect("names a linked worktree's home in the LAN hint", () =>
@@ -331,7 +334,7 @@ describe("ciel pair", () => {
           ` serve ${["--base-dir", worktreeHome, "--lan"].map(word).join(" ")}\`.`,
         );
       }),
-    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, noReleaseChannel))),
   );
 
   // regression: #15492 an older CLI minted into a V1 database the protocol 2
@@ -370,7 +373,7 @@ describe("ciel pair", () => {
         }),
       "127.0.0.1",
       { ...testDescriptor, serverVersion: "0.0.45", orchestrationProtocolVersion: 1 },
-    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+    ).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, noReleaseChannel))),
   );
 });
 

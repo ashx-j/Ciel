@@ -1081,6 +1081,63 @@ describe("DesktopShellEnvironment", () => {
     }),
   );
 
+  it.effect.each<{
+    readonly name: string;
+    readonly missing: ReadonlyArray<string>;
+    readonly failing: ReadonlyArray<string>;
+  }>([
+    { name: "falls back quietly when pwsh is missing", missing: ["pwsh.exe"], failing: [] },
+    {
+      name: "warns when no PowerShell is installed",
+      missing: ["pwsh.exe", "powershell.exe"],
+      failing: [],
+    },
+    { name: "warns when pwsh runs and fails", missing: [], failing: ["pwsh.exe"] },
+  ])("$name on Windows", ({ missing, failing }) =>
+    Effect.gen(function* () {
+      const env: NodeJS.ProcessEnv = { PATH: "C:\\Windows\\System32" };
+      const warned: Array<string> = [];
+      const isCommandError = Schema.is(DesktopShellEnvironment.DesktopShellEnvironmentCommandError);
+      const logger = Logger.make(({ logLevel, message }) => {
+        if (logLevel !== "Warn") return;
+        for (const entry of [message].flat()) {
+          if (isCommandError(entry)) warned.push(entry.executable);
+        }
+      });
+
+      const prepared = yield* runShellEnvironment({
+        env,
+        platform: "win32",
+        handler: () => "",
+        processSpawner: ChildProcessSpawner.make((command) => {
+          const executable = command._tag === "StandardCommand" ? command.command : "";
+          if (missing.includes(executable)) {
+            return Effect.fail(
+              PlatformError.systemError({
+                _tag: "NotFound",
+                module: "ChildProcess",
+                method: "spawn",
+                description: `spawn ${executable} ENOENT`,
+              }),
+            );
+          }
+          return Effect.succeed(
+            failing.includes(executable)
+              ? makeProcess("", 1)
+              : makeProcess(envOutput({ PATH: "C:\\Shell\\Bin" })),
+          );
+        }),
+      }).pipe(Effect.provide(Logger.layer([logger])));
+
+      const powershellMissing = missing.includes("powershell.exe");
+      assert.equal(prepared, !powershellMissing);
+      assert.deepEqual(
+        warned,
+        powershellMissing ? ["powershell.exe", "powershell.exe"] : failing.flatMap((e) => [e, e]),
+      );
+    }),
+  );
+
   it.effect("replaces a Path-spelled Windows PATH instead of adding a second key", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { Path: "C:\\Windows\\System32" };

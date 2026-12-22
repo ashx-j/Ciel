@@ -1,3 +1,4 @@
+import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
 import {
   CheckIcon,
   CopyIcon,
@@ -14,6 +15,7 @@ import { useEnvironmentThemeDefinitions } from "../../hooks/useEnvironmentTheme"
 import { readThemeHalvesRaw } from "../../hooks/useTheme";
 import { cn } from "../../lib/utils";
 import {
+  CIEL_THEME,
   getThemeDefinition,
   singleAppearanceOf,
   getThemeModes,
@@ -22,11 +24,6 @@ import {
   type ThemeAppearance,
   type ThemeDefinition,
   type ThemeHalves,
-  T3_CHAT_THEME,
-  EMBER_THEME,
-  GROVE_THEME,
-  IRIS_THEME,
-  OCEAN_THEME,
 } from "../../themePalette";
 import {
   AlertDialog,
@@ -44,7 +41,6 @@ import { ThemeImportDialog } from "./ThemeImportDialog";
 import { useSearchableSetting } from "./settingsSearch";
 import { useThemeEditorStore } from "./themeEditorStore";
 import {
-  STANDARD_THEME_CARDS,
   getThemeCardDefinition,
   previewColorsOf,
   ThemePreviewCircles,
@@ -54,14 +50,6 @@ import {
 } from "./ThemePreviewCircles";
 import { ThemeWireframe } from "./ThemeWireframe";
 import { T, useGT } from "gt-react";
-
-const MAINTAINER_THEMES: ReadonlyArray<ThemeDefinition> = [
-  T3_CHAT_THEME,
-  GROVE_THEME,
-  OCEAN_THEME,
-  EMBER_THEME,
-  IRIS_THEME,
-];
 
 function collectionVariantLabels(themes: ReadonlyArray<ThemeDefinition>): ReadonlyArray<string> {
   if (themes.length === 0) return [];
@@ -154,6 +142,7 @@ function ThemeLibraryCard({
               isActive && "bg-accent/30",
             )}
             data-theme-library-card={theme.id}
+            data-section-card
             onClick={onUse}
             style={isActive ? { boxShadow: "inset 0 0 0 1px var(--ring)" } : undefined}
           >
@@ -665,20 +654,7 @@ export function ThemeLibrary({
   const lightOwner = themeHalves?.light ?? baseCardId;
   const darkOwner = themeHalves?.dark ?? baseCardId;
 
-  const assignHalf = (appearance: ThemeAppearance, cardId: string | null) => {
-    const otherAppearance = appearance === "light" ? "dark" : "light";
-    // To restore one default appearance, move the themed base to the opposite explicit half.
-    if (cardId === null && baseCardId !== null) {
-      // Read raw before persistTheme clears the mix; unstreamed published halves must not fall back to the
-      // base.
-      const otherOwner = readThemeHalvesRaw()[otherAppearance] ?? baseCardId;
-      if (!persistTheme(appearanceMode === "system" ? "system" : appearanceMode)) return;
-      if (!setThemeHalf(otherAppearance, otherOwner)) {
-        setTheme(theme);
-        notifyThemeSaveFailure();
-      }
-      return;
-    }
+  const assignHalf = (appearance: ThemeAppearance, cardId: string) => {
     if (!setThemeHalf(appearance, cardId)) {
       notifyThemeSaveFailure();
     }
@@ -687,14 +663,8 @@ export function ThemeLibrary({
   const activeThemeForAppearance =
     getThemeDefinition((initialAppearance === "light" ? lightOwner : darkOwner) ?? "") ?? null;
 
-  const cardDefById = (id: string | null): ThemeCardDefinition => {
-    if (id === null) return STANDARD_THEME_CARDS[0]!;
-    const definition = getThemeDefinition(id);
-    return definition ? getThemeCardDefinition(definition) : STANDARD_THEME_CARDS[0]!;
-  };
-
   const pickColors = (id: string | null, appearance: ThemeAppearance) => {
-    const card = cardDefById(id);
+    const card = getThemeCardDefinition(getThemeDefinition(id ?? "") ?? CIEL_THEME);
     return previewColorsOf(card, appearance) ?? card.previews[0]!.colors;
   };
 
@@ -702,7 +672,7 @@ export function ThemeLibrary({
     if (!setAppearanceMode(mode)) notifyThemeSaveFailure();
   };
 
-  const handlePairPick = (cardId: string | null) => (mode: ThemeMode) => {
+  const handlePairPick = (cardId: string) => (mode: ThemeMode) => {
     if (mode === "system") return;
     assignHalf(mode, cardId);
   };
@@ -745,6 +715,7 @@ export function ThemeLibrary({
                   : gt("Use dark mode")
             }
             aria-pressed={isActive}
+            data-section-card
             className={cn(
               // The accent ring marks the picked tile; focus is a neutral ring set inside it with a gap.
               "flex cursor-pointer flex-col items-stretch gap-1.5 rounded-xl border p-2 outline-none transition-colors focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-7 focus-visible:outline-foreground/60",
@@ -791,25 +762,7 @@ export function ThemeLibrary({
         className="grid w-full gap-2"
         style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))" }}
       >
-        {STANDARD_THEME_CARDS.map((standardTheme) => (
-          <ThemeLibraryCard
-            activeModes={pickedModesFor(null)}
-            isActive={false}
-            key={standardTheme.id}
-            onDuplicate={() =>
-              openThemeEditor({
-                editingThemeId: null,
-                seedThemeId: null,
-                seedName: `${standardTheme.label} copy`,
-                initialAppearance,
-              })
-            }
-            onUse={() => persistTheme(appearanceMode === "system" ? "system" : appearanceMode)}
-            onUseMode={handlePairPick(null)}
-            theme={standardTheme}
-          />
-        ))}
-        {MAINTAINER_THEMES.map((maintainerTheme) => {
+        {BUILT_IN_THEMES.map((maintainerTheme) => {
           const card = getThemeCardDefinition(maintainerTheme);
           return (
             <ThemeLibraryCard

@@ -469,6 +469,35 @@ describe("DesktopBackendPool", () => {
     }),
   );
 
+  it.effect("an attached primary reports the running server and never spawns one", () => {
+    let readyCount = 0;
+    return Effect.gen(function* () {
+      const pool = yield* DesktopBackendPool.DesktopBackendPool;
+      const httpBaseUrl = new URL("http://127.0.0.1:4773");
+      const attached = yield* pool.attachPrimary({ httpBaseUrl, pid: 4242 });
+
+      assert.strictEqual(yield* pool.primary, attached);
+      assert.deepStrictEqual(yield* pool.list, [attached]);
+      yield* attached.start;
+      assert.equal(readyCount, 1);
+      const config = yield* attached.currentConfig;
+      assert.equal(Option.getOrThrow(config).httpBaseUrl.href, httpBaseUrl.href);
+
+      yield* attached.stop();
+      const snapshot = yield* attached.snapshot;
+      assert.equal(snapshot.desiredRunning, false);
+      assert.deepStrictEqual(snapshot.activePid, Option.some(4242));
+    }).pipe(
+      Effect.provide(
+        layerPool(Ref.makeUnsafe("Windows"), {
+          onReady: Effect.sync(() => {
+            readyCount += 1;
+          }),
+        }),
+      ),
+    );
+  });
+
   it.effect("unregister stops the registered instance", () =>
     Effect.gen(function* () {
       const id = DesktopBackendPool.BackendInstanceId("wsl:Ubuntu");

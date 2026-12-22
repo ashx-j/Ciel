@@ -30,6 +30,7 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 import {
   ComposerPickerOptions,
   ComposerUltracodeToggle,
+  ModelRowSpeedToggle,
   describeComposerEffort,
   describeModelRowEffort,
   ModelLevelsMenu,
@@ -43,6 +44,7 @@ import {
 } from "../../projectEffortStore";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+import { resolveRuntimeModeOption } from "./runtimeModeConfig";
 
 // Model and effort share one trigger; it stays filled while its popup is open.
 const MODEL_TRIGGER_STATES = "data-popup-open:bg-accent data-popup-open:text-foreground";
@@ -103,6 +105,11 @@ export function ComposerControlsBar(props: {
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
   /** Renders one control on its own, for a plugin that lays out the row itself. */
   piece?: "model" | "effort" | "access" | undefined;
+  /**
+   * The single control under a thread's composer bar: model, effort and an access icon in one
+   * trigger, whose picker also holds permissions. No separate permissions chip or overflow menu.
+   */
+  ledge?: boolean;
 }) {
   const {
     environmentId,
@@ -148,6 +155,7 @@ export function ComposerControlsBar(props: {
     modelPickerIconClassName,
     getModelDisabledReason,
     piece,
+    ledge = false,
   } = props;
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const {
@@ -158,7 +166,7 @@ export function ComposerControlsBar(props: {
     overflowShowsPermissions,
     pickerOwnsModeShortcut,
   } = resolveComposerControlsOwnership({
-    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip,
+    matchesDefault: accessMatchesDefault || props.permissionsShownInStrip || ledge,
     collapsed: composerControlsCollapsed,
     measuredHiddenBlockCount,
   });
@@ -182,6 +190,23 @@ export function ComposerControlsBar(props: {
     onPromptEdit,
   });
   const effort = describeComposerEffort(traitsInput, props.effortDisplay, controlSize, m);
+  const access =
+    compatibleRuntimeModeOptions.find((option) => option.mode === compatibleRuntimeMode) ??
+    resolveRuntimeModeOption(compatibleRuntimeMode, m);
+  const AccessIcon = access.icon;
+  const triggerSuffix = ledge ? (
+    <>
+      <span data-composer-ledge-detail className="contents">
+        {effort.suffix}
+      </span>
+      <AccessIcon aria-hidden="true" className="ms-px size-3.5 text-current" />
+    </>
+  ) : (
+    effort.suffix
+  );
+  const triggerDetail = ledge
+    ? [effort.detail, gt("Permissions: {mode}", { mode: access.label })].filter(Boolean).join(", ")
+    : effort.detail;
   const rememberedOptionsByModel = useComposerDraftStore(
     (store) => store.stickyOptionsByModelByProvider,
   );
@@ -190,9 +215,13 @@ export function ComposerControlsBar(props: {
   const projectEffortLevels = useProjectEffortLevels(project);
   /**
    * A model row's effort: the selected model's own. Another model would run at the level it last
-   * got in this project, or at High in a project where it has none.
+   * got in this project, or at High in a project where it has none. A change to another model's
+   * options picks it, unless `pick` is false, which only remembers them for its next pick.
    */
-  const rowTraits = (model: { instanceId: ProviderInstanceId; slug: string; active: boolean }) => {
+  const rowTraits = (
+    model: { instanceId: ProviderInstanceId; slug: string; active: boolean },
+    pick = true,
+  ) => {
     if (model.active) return traitsInput;
     // Several picked models share the selected model's options, so only its row offers levels.
     if (!traitsInput || multipleModelSelections !== null) return null;
@@ -216,7 +245,7 @@ export function ComposerControlsBar(props: {
       onModelOptionsChange: (options) => {
         // The pick reads the remembered options, so a refused pick changes no thread.
         rememberModelOptions(model.instanceId, model.slug, options);
-        onProviderModelSelect(model.instanceId, model.slug);
+        if (pick) onProviderModelSelect(model.instanceId, model.slug);
       },
     });
     return withReasoningLevel(
@@ -287,13 +316,17 @@ export function ComposerControlsBar(props: {
       triggerClassName={cn(
         "group/model-trigger",
         MODEL_TRIGGER_STATES,
-        composerControlsCollapsed ? "min-w-13 shrink text-xs!" : "min-w-13",
+        ledge
+          ? "h-6.5 min-w-13 gap-1.5 rounded-lg px-1.75 font-normal text-current hover:text-current [&_svg]:mx-0"
+          : composerControlsCollapsed
+            ? "min-w-13 shrink text-xs!"
+            : "min-w-13",
       )}
       {...(modelOnly
         ? { tooltip: true }
         : {
-            triggerSuffix: effort.suffix,
-            triggerDetail: effort.detail,
+            triggerSuffix,
+            triggerDetail,
             triggerShortcuts: pickerOwnsModeShortcut
               ? "composer.effort composer.mode"
               : "composer.effort",
@@ -303,6 +336,8 @@ export function ComposerControlsBar(props: {
               const { detail, hasLevels } = describeModelRowEffort(traits, m);
               return {
                 detail,
+                // The bolt switches a model's speed and leaves the selection as it is.
+                speed: <ModelRowSpeedToggle traits={rowTraits(model, false)} />,
                 menu: hasLevels
                   ? (close) => (
                       <ModelLevelsMenu
@@ -336,9 +371,7 @@ export function ComposerControlsBar(props: {
       terminalOpen={terminalOpen}
       open={modelPickerOpen}
       instanceIndicatorBackground={
-        composerControlsCollapsed
-          ? "color-mix(in srgb, var(--chat-composer-glass-surface) var(--glass-opacity), transparent)"
-          : "var(--contrast-input)"
+        composerControlsCollapsed ? "var(--chat-composer-glass-surface)" : "var(--contrast-input)"
       }
       {...(modelPickerIconClassName
         ? { activeProviderIconClassName: modelPickerIconClassName }

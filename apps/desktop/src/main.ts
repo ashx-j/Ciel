@@ -22,6 +22,7 @@ import * as Electron from "electron";
 import { CIEL_PRODUCT_NAME } from "@t3tools/shared/cielIdentity";
 import * as NetService from "@t3tools/shared/Net";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { makeSshAppKey } from "@t3tools/ssh/appKey";
 
 import * as DesktopIpc from "./ipc/DesktopIpc.ts";
 import * as ElectronApp from "./electron/ElectronApp.ts";
@@ -157,6 +158,7 @@ const layerDesktopSshEnvironment = Layer.unwrap(
           ),
         ),
       ),
+      appKey: yield* makeSshAppKey(environment.path.join(environment.stateDir, "ssh-app-key")),
     });
   }),
 );

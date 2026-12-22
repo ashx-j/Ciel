@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@plugin "./tailwindGroupHas.ts";
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
@@ -197,6 +198,17 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
      by the composer, its context strip and attached banners. */
   --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
   --shadow-composer-dark: 0 14px 32px -18px rgb(0 0 0 / 75%);
+  /* A thread's one-row composer bar and its white send disc. */
+  --radius-composer-bar: 18px;
+  --color-send-disc: #f2f2f2;
+  --color-send-disc-foreground: #1e1e1e;
+  --shadow-send-disc: 0 1px 3px rgb(0 0 0 / 35%);
+  /* The background work tab under the bar: its corners, its shadow, and its list's row titles. */
+  --radius-composer-tab: 11px;
+  --shadow-composer-tab: 0 1px 3px rgb(0 0 0 / 9%), 0 10px 20px -10px rgb(0 0 0 / 22%);
+  --shadow-composer-tab-dark: 0 1px 3px rgb(0 0 0 / 50%), 0 12px 24px -12px rgb(0 0 0 / 90%);
+  --text-2sm: 0.8125rem;
+  --text-2sm--line-height: calc(18 / 13);
   /* Overlap the lower toolbar backdrop by one pixel to cover the composer seam. */
   --spacing-composer-seam: calc(var(--spacing) * 4 - 1px);
   /* Dark-mode shade where an attached surface meets the composer: 10px of
@@ -275,6 +287,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-card-foreground: var(--contrast-card-foreground);
   --color-card: var(--card);
   --color-code: var(--code-background);
+  --color-code-muted-foreground: var(--code-muted-foreground);
   --color-foreground: var(--contrast-foreground);
   --color-background: var(--background);
   --color-message: var(--message-surface);
@@ -476,19 +489,11 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   }
 }
 
+/* Opaque, with no backdrop blur. A blurred popup over the glass composer left a light strip 3 blur
+   radii outside the popup on Windows whenever a hover repainted it. */
 @utility dropdown-glass {
-  background: color-mix(
-    in srgb,
-    var(--popover) 18%,
-    color-mix(in srgb, var(--popover) var(--glass-opacity), transparent)
-  );
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  background: var(--popover);
   border: 1px solid color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
-
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
-  }
 }
 
 @utility topbar-scroll-fade {
@@ -575,6 +580,113 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
     animation: live-tool-shine 2.2s steps(30) infinite;
     animation-play-state: var(--visible-animation-state, paused);
   }
+}
+
+/* The live tool row is one face of a slab that turns a quarter per tool. LiveRoll.tsx sets
+   data-rolling and the step variables, and drops both once the slab stops, so resting text is
+   drawn flat and stays sharp. */
+.live-roll-slab {
+  position: relative;
+}
+
+.live-roll-face:not([data-current]) {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.live-roll[data-rolling] {
+  --live-roll-duration: 320ms;
+  --live-roll-ease: cubic-bezier(0.2, 0.9, 0.25, 1);
+
+  perspective: 75rem;
+  perspective-origin: 30% 50%;
+}
+
+.live-roll[data-rolling] > .live-roll-slab {
+  transform-style: preserve-3d;
+  transform: translateZ(calc(var(--live-roll-depth) * -1))
+    rotateX(calc(var(--live-roll-step) * 90deg));
+}
+
+.live-roll[data-rolling="turning"] > .live-roll-slab {
+  transition: transform var(--live-roll-duration) var(--live-roll-ease);
+}
+
+.live-roll[data-rolling] .live-roll-face {
+  backface-visibility: hidden;
+  transform: rotateX(calc(var(--live-roll-face) * -90deg)) translateZ(var(--live-roll-depth));
+  opacity: 0;
+  transition: opacity var(--live-roll-duration) var(--live-roll-ease);
+}
+
+/* LiveRoll.tsx fades the new face in, so a first turn and a turn mid-turn fade alike. */
+.live-roll[data-rolling] .live-roll-face[data-current] {
+  opacity: 1;
+}
+
+@keyframes live-tool-extras-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes live-tool-output-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.375rem);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-tool-extras {
+    animation: live-tool-extras-in 200ms ease-out both;
+  }
+
+  .live-tool-output {
+    animation: live-tool-output-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+}
+
+/* typedReveal.ts paints the text it has not typed yet with this highlight. */
+::highlight(typed-reveal-untyped) {
+  color: transparent;
+}
+
+.typed-reveal-caret {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1.5px;
+  border-radius: 1px;
+  background: var(--contrast-foreground);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms;
+}
+
+.typed-reveal-caret[data-typing] {
+  opacity: 1;
+  transition: none;
+}
+
+/* tickRollingText.ts gives every character one cell. A changed digit leaves as its ::before. */
+.rolling-digit {
+  position: relative;
+  display: inline-block;
+  white-space: pre;
+}
+
+.rolling-digit > span {
+  display: inline-block;
+}
+
+.rolling-digit::before {
+  position: absolute;
+  top: 0;
+  inset-inline-start: 0;
+  content: attr(data-from);
+  opacity: 0;
 }
 
 @utility visible-animate-spin {
@@ -894,6 +1006,13 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   padding-right: max(env(safe-area-inset-right), 0px);
 }
 
+/* Text and icons over the user's own image in the sidebar corner. A halo in the sidebar's color
+   keeps them readable on a bright or a dark image. An ancestor that clips its overflow cuts the
+   halo into a box, so put it on the outermost element that clips. */
+@utility sidebar-corner-halo {
+  filter: drop-shadow(0 0 1px var(--sidebar)) drop-shadow(0 0 6px var(--sidebar));
+}
+
 /* Grain texture for chrome surfaces that float above the body (see the
    --surface-grain note). Layered over the element's background-color, so it
    composes with bg-* utilities. */
@@ -907,6 +1026,265 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    under it. */
 [data-slot="sidebar-inset"]:has(~ [data-app-route-page]) {
   display: none;
+}
+
+/* A custom chat background (ChatBackdrop) sits behind the app shell, and the sidebar wrapper
+   carries data-chat-backdrop. The thread's page covers it with the canvas color at the Dimming
+   setting's strength, and the surfaces inside the page clear their own fill. */
+[data-slot="sidebar-wrapper"][data-chat-backdrop] {
+  isolation: isolate;
+
+  & [data-chat-backdrop-surface] {
+    background-color: transparent;
+    background-image: none;
+  }
+
+  & [data-chat-backdrop-surface="veil"] {
+    background-color: color-mix(in srgb, var(--background) var(--chat-backdrop-dim), transparent);
+  }
+
+  /* The image fills the window, but #root keeps a resize strip free at the right edge on
+     Windows, so the veil continues over that strip. */
+  &::after {
+    content: "";
+    position: fixed;
+    inset-block: 0;
+    right: 0;
+    width: var(--desktop-window-right-resize-inset);
+    pointer-events: none;
+    background-color: color-mix(in srgb, var(--background) var(--chat-backdrop-dim), transparent);
+  }
+}
+
+/* The thread's top bar shows the image unblurred. Only the breadcrumb text gets a light blur
+   behind it, feathered at every edge so no box shows. The breadcrumb clips its overflow, so its
+   clip margin grows to fit the feather. */
+[data-slot="sidebar-wrapper"][data-chat-backdrop] [data-chat-header] nav {
+  overflow-clip-margin: 0.75rem;
+
+  & li > * {
+    position: relative;
+    isolation: isolate;
+  }
+
+  & li > *::before {
+    --text-blur-feather: 0.5rem;
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: 50%;
+    height: 2rem;
+    translate: 0 -50%;
+    inset-inline: calc(var(--text-blur-feather) * -1.5);
+    pointer-events: none;
+    backdrop-filter: blur(6px);
+    mask-image:
+      linear-gradient(
+        to right,
+        transparent,
+        black var(--text-blur-feather),
+        black calc(100% - var(--text-blur-feather)),
+        transparent
+      ),
+      linear-gradient(
+        to bottom,
+        transparent,
+        black var(--text-blur-feather),
+        black calc(100% - var(--text-blur-feather)),
+        transparent
+      );
+    mask-composite: intersect;
+  }
+}
+
+/* The glow behind a thread's composer bar (ComposerGlow.tsx): gray at rest, sunset once there is
+   something to send, and a larger copy breathing while the thread runs. */
+[data-composer-glow] {
+  --composer-glow-grain: url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20width%3D%27160%27%20height%3D%27160%27%3E%3Cfilter%20id%3D%27n%27%3E%3CfeTurbulence%20type%3D%27fractalNoise%27%20baseFrequency%3D%27.85%27%20numOctaves%3D%272%27%20stitchTiles%3D%27stitch%27%2F%3E%3CfeColorMatrix%20type%3D%27saturate%27%20values%3D%270%27%2F%3E%3C%2Ffilter%3E%3Crect%20width%3D%27100%25%27%20height%3D%27100%25%27%20filter%3D%27url%28%23n%29%27%2F%3E%3C%2Fsvg%3E");
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+
+  & > * {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 240px;
+    height: 100px;
+    background: radial-gradient(
+      ellipse 170px 110px at calc(100% - 26px) calc(100% - 26px),
+      #c97163 0,
+      #b8665f 38%,
+      #a97375 68%,
+      #8a7a84 100%
+    );
+    mask-position: right bottom;
+    mask-size: 240px 100px;
+    mask-repeat: no-repeat;
+    filter: grayscale(1);
+    opacity: 0.7;
+    transition:
+      filter 0.5s ease-out,
+      opacity 0.5s ease-out;
+  }
+
+  & > *::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--composer-glow-grain);
+    mix-blend-mode: overlay;
+    opacity: 0.55;
+  }
+
+  &:is([data-composer-glow="ready"], [data-composer-glow="running"]) > * {
+    filter: none;
+    opacity: 0.74;
+  }
+
+  & > [data-composer-glow-breathe] {
+    opacity: 0;
+  }
+
+  &[data-composer-glow="running"] > [data-composer-glow-breathe] {
+    animation: composer-glow-breathe 2.8s ease-in-out infinite alternate;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+      opacity: 0.5;
+    }
+  }
+}
+
+@keyframes composer-glow-breathe {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* The model control under a thread's composer bar has no fill, so a shadow keeps it readable on a
+   background image, where its text also turns white. */
+[data-composer-ledge-control] {
+  --composer-ledge-name: var(--foreground);
+  --composer-ledge-detail: var(--muted-foreground);
+  color: var(--composer-ledge-name);
+
+  & [data-chat-provider-model-picker] {
+    font-size: 12.5px;
+  }
+
+  & [data-composer-ledge-detail] > * {
+    color: var(--composer-ledge-detail);
+  }
+
+  @variant dark {
+    --composer-ledge-name: rgb(228 228 228 / 94%);
+    --composer-ledge-detail: rgb(180 180 180 / 72%);
+    filter: drop-shadow(0 1px 2px rgb(0 0 0 / 45%)) drop-shadow(0 6px 14px rgb(0 0 0 / 75%));
+  }
+}
+
+[data-slot="sidebar-wrapper"][data-chat-backdrop] [data-composer-ledge-control] {
+  @variant dark {
+    --composer-ledge-name: #fff;
+    --composer-ledge-detail: rgb(255 255 255 / 84%);
+  }
+}
+
+/* Over a background image the row's page-coloured glass would show as a band under the bar, so
+   only a feathered blur behind the model control hides messages scrolling under it. The blur sits
+   outside the control, because the control's drop shadow would cut it off from the page. */
+[data-slot="sidebar-wrapper"][data-chat-backdrop]
+  [data-chat-canvas]
+  .surface-glass:has(+ [data-slot="composer-context-strip"] > [data-composer-ledge]) {
+  display: none;
+}
+
+[data-slot="sidebar-wrapper"][data-chat-backdrop] [data-composer-ledge] {
+  --composer-ledge-backdrop: blur(18px) brightness(1.2) saturate(1.1);
+
+  @variant dark {
+    --composer-ledge-backdrop: blur(18px) brightness(0.6) saturate(1.1);
+  }
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -12px -30px;
+    pointer-events: none;
+    backdrop-filter: var(--composer-ledge-backdrop);
+    mask-image:
+      linear-gradient(90deg, transparent, #000 34px, #000 calc(100% - 34px), transparent),
+      linear-gradient(transparent, #000 46%, #000 54%, transparent);
+    mask-composite: intersect;
+  }
+}
+
+/* A thread with no messages yet has nothing scrolling behind the strip under the composer, so the
+   strip drops the page-coloured glass that hides it, which would show as a solid bar over the image. */
+[data-slot="sidebar-wrapper"][data-chat-backdrop]
+  [data-chat-canvas][data-chat-empty]
+  .surface-glass:has(+ [data-slot="composer-context-strip"]) {
+  display: none;
+}
+
+/* Center blur: a lane behind the message column and the composer blurs the image, and fades out
+   over the column's side gutters and under the header. It is laid out like `.chat-composer-lane`,
+   so it follows the column. A thread with no messages yet has no lane. */
+[data-slot="sidebar-wrapper"][data-chat-backdrop][data-center-blur]
+  [data-chat-canvas][data-chat-lane]::before {
+  --lane-gutter: 0.75rem;
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: calc(var(--chat-header-height, 0px) * -1);
+  bottom: 0;
+  inset-inline: var(--chat-lane-inset-start, 0px) var(--chat-lane-inset-end, 0px);
+  margin-inline: auto;
+  max-width: calc(var(--chat-content-max-width) + var(--lane-gutter) * 2);
+  pointer-events: none;
+  backdrop-filter: blur(var(--chat-backdrop-center-blur));
+  /* Eased stops, so the fade shows no line where it starts or ends. */
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    rgb(0 0 0 / 10%) calc(var(--lane-gutter) * 0.2),
+    rgb(0 0 0 / 50%) calc(var(--lane-gutter) * 0.5),
+    rgb(0 0 0 / 90%) calc(var(--lane-gutter) * 0.8),
+    black var(--lane-gutter),
+    black calc(100% - var(--lane-gutter)),
+    rgb(0 0 0 / 90%) calc(100% - var(--lane-gutter) * 0.8),
+    rgb(0 0 0 / 50%) calc(100% - var(--lane-gutter) * 0.5),
+    rgb(0 0 0 / 10%) calc(100% - var(--lane-gutter) * 0.2),
+    transparent
+  );
+
+  @media (min-width: 640px) {
+    --lane-gutter: 3rem;
+  }
+}
+
+/* Over a chat background the sidebar's border shows as a bright line, and the change from the
+   sidebar to the chat's veil already marks the edge. A transparent border would leave a 1 px strip
+   of bare image, so the border goes entirely. */
+html[data-theme-id]
+  [data-slot="sidebar-wrapper"][data-chat-backdrop]
+  [data-slot="sidebar-container"] {
+  border-inline-width: 0;
+}
+
+/* The desktop sidebar becomes a frosted pane over the same image. */
+[data-slot="sidebar-wrapper"][data-chat-backdrop="sidebar"]
+  [data-slot="sidebar-container"]
+  > [data-slot="sidebar-inner"] {
+  background-color: color-mix(in srgb, var(--sidebar) var(--chat-backdrop-dim), transparent);
+  background-image: none;
+  backdrop-filter: blur(40px) saturate(1.4);
 }
 
 /* Suppress all transitions during theme changes */
@@ -1102,14 +1480,6 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   @variant dark {
     --diff-modified-icon: color-mix(in srgb, var(--muted-foreground) 65%, transparent);
   }
-}
-
-/* Sections in the provider detail pane sit flat in its card instead of nesting cards inside
-   it. Headings and row dividers still separate them. */
-[data-provider-detail] [data-slot="settings-group"] {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
 }
 
 /* A diff header's copy button shows on file hover or focus. */
@@ -1342,19 +1712,6 @@ html[data-theme-id] :is(.chat-markdown, .composer-tiptap) .chat-markdown-codeblo
   color: color-mix(in srgb, var(--code-foreground) 72%, transparent);
 }
 
-/* T3 Chat renders inline code with its translucent
-   secondary surface flattened over the light chat canvas. The raw muted and
-   secondary tokens are substantially darker than those visible pixels. */
-html[data-theme-id="t3-chat"] {
-  @variant light {
-    & .chat-markdown :not(pre) > code {
-      background-color: var(--message-surface);
-      border-color: transparent;
-      color: var(--contrast-message-foreground);
-    }
-  }
-}
-
 html[data-theme-id] [data-app-sidebar] {
   --background: var(--app-theme-canvas);
   --foreground: var(--app-theme-text);
@@ -1383,17 +1740,88 @@ html[data-theme-id] [data-app-sidebar] {
   }
 }
 
-/* T3 Chat's panel divider is deliberately pink, and its resize affordance
-   keeps that color while hovered. Do not neutralize this branded edge. */
-html[data-theme-id="t3-chat"] [data-app-sidebar] {
+html[data-theme-id="ciel"] {
+  --surface-grain: none;
+  --ciel-section-shadow: 0 1px 2px rgb(0 0 0 / 6%), 0 8px 20px -10px rgb(0 0 0 / 14%);
+  --ciel-composer-shadow: 0 1px 3px rgb(0 0 0 / 9%), 0 10px 24px -10px rgb(0 0 0 / 22%);
+
   @variant dark {
-    border-color: var(--contrast-sidebar-border);
+    --ciel-section-shadow: 0 1px 2px rgb(0 0 0 / 45%), 0 12px 28px -10px rgb(0 0 0 / 75%);
+    --ciel-composer-shadow: 0 1px 3px rgb(0 0 0 / 60%), 0 14px 32px -10px rgb(0 0 0 / 95%);
+  }
+
+  /* The card's scroll area clips, so its bubbles use a shadow that fades out within the list's padding. */
+  & [data-slot="thread-details-card"] {
+    --ciel-section-shadow: 0 1px 3px rgb(0 0 0 / 9%), 0 8px 14px -7px rgb(0 0 0 / 24%);
+
+    @variant dark {
+      --ciel-section-shadow: 0 1px 3px rgb(0 0 0 / 70%), 0 8px 14px -7px rgb(0 0 0 / 100%);
+    }
+  }
+
+  /* Keeps Tailwind's ring layers so selected tiles still show their accent ring. */
+  & [data-section-card] {
+    box-shadow:
+      var(--tw-inset-shadow, 0 0 #0000), var(--tw-inset-ring-shadow, 0 0 #0000),
+      var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000),
+      var(--ciel-section-shadow);
+  }
+
+  /* The active theme card draws its ring as an inline box-shadow, which this rule must keep. */
+  & [data-section-card][style*="box-shadow"] {
+    box-shadow:
+      inset 0 0 0 1px var(--ring),
+      var(--ciel-section-shadow) !important;
+  }
+
+  & [data-slot="composer-shell"] {
+    --chat-composer-outline: var(--app-theme-border);
+  }
+
+  /* An attached banner draws its own shadow around the composer, so the composer drops this one. */
+  &
+    [data-slot="composer-shell"]:not(:has([data-composer-banner-surface="attached"]))
+    > [data-slot="composer-host"] {
+    box-shadow: var(--ciel-composer-shadow);
+  }
+
+  & [data-app-sidebar] {
+    border-color: var(--sidebar-border);
+  }
+
+  & .chat-markdown a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
+    color: var(--app-theme-accent);
+  }
+
+  & [data-slot="composer-send"]:not([data-send-disc]) {
+    background: var(--message-action);
+    color: var(--message-action-foreground);
+
+    &:disabled {
+      opacity: 0.64;
+    }
+    /* A faded sky looks like the live button, so an idle disabled button turns gray instead. */
+    &:disabled:not([aria-busy="true"]) {
+      opacity: 1;
+      filter: grayscale(1);
+    }
+    &:enabled:hover {
+      background: var(--message-action-hover);
+    }
+    &:enabled:active {
+      background: color-mix(in srgb, var(--message-action) 90%, black);
+    }
   }
 }
 
 /* Recompute contrast wherever a subtree owns its own semantic color palette. */
 :root,
-[data-app-sidebar] {
+[data-app-sidebar],
+:root[data-theme-background-tone] [data-workspace-area="conversation"] .messages-timeline-scroll,
+:root[data-theme-background-tone]
+  [data-workspace-area="conversation"]
+  .messages-timeline-scroll
+  :is(.chat-markdown-codeblock, .shell-command-block) {
   --contrast-toolbar-foreground: color-mix(
     in oklab,
     color-mix(
@@ -1506,6 +1934,135 @@ html[data-theme-id="t3-chat"] [data-app-sidebar] {
   );
 }
 
+/* Code surfaces keep the app appearance's colors inside the toned chat, because syntax
+   highlighting follows the appearance, not the image. */
+:root {
+  --code-muted-foreground: var(--contrast-muted-foreground);
+}
+
+:root[data-theme-background-tone] {
+  --code-background-opaque: var(--code-background);
+  --appearance-foreground: var(--foreground);
+  --appearance-muted-foreground: var(--muted-foreground);
+  --appearance-icon-muted: var(--icon-muted);
+  --appearance-accent: var(--accent);
+  --appearance-background: var(--background);
+  --appearance-root-contrast-target: var(--appearance-contrast-target);
+  --appearance-secondary: var(--secondary);
+  --appearance-secondary-foreground: var(--secondary-foreground);
+  --appearance-muted: var(--muted);
+  --appearance-border: var(--border);
+  --appearance-input: var(--input);
+}
+
+/* The chat over the theme's background image follows the image's brightness, not the theme's
+   appearance. Surfaces stay translucent so the image shows through them. */
+:root[data-theme-background-tone] [data-workspace-area="conversation"] .messages-timeline-scroll {
+  --placeholder: var(--muted-foreground);
+  --message-foreground: var(--foreground);
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --secondary-foreground: var(--foreground);
+  --guest-surface: color-mix(in srgb, var(--guest) 14%, var(--message-surface));
+  --destructive-foreground: var(--error-foreground);
+  --code-background: color-mix(in srgb, var(--code-background-opaque) 85%, transparent);
+  /* Links read as text over the photo; no single hue holds contrast on every image. */
+  --info-foreground: var(--foreground);
+  --context-chip-mention: var(--foreground);
+}
+
+/* Code keeps the appearance's syntax colors, so it keeps the appearance's palette on its surface. */
+:root[data-theme-background-tone]
+  [data-workspace-area="conversation"]
+  .messages-timeline-scroll
+  :is(.chat-markdown-codeblock, .shell-command-block) {
+  --foreground: var(--appearance-foreground);
+  --muted-foreground: var(--appearance-muted-foreground);
+  --secondary-label: var(--appearance-muted-foreground);
+  --icon-muted: var(--appearance-icon-muted);
+  --accent: var(--appearance-accent);
+  --accent-foreground: var(--appearance-foreground);
+  --background: var(--appearance-background);
+  --secondary: var(--appearance-secondary);
+  --secondary-foreground: var(--appearance-secondary-foreground);
+  --muted: var(--appearance-muted);
+  --border: var(--appearance-border);
+  --input: var(--appearance-input);
+  --card-foreground: var(--appearance-foreground);
+  --popover-foreground: var(--appearance-foreground);
+  --message-foreground: var(--appearance-foreground);
+  --appearance-contrast-target: var(--appearance-root-contrast-target);
+}
+
+:root[data-theme-background-tone]
+  [data-workspace-area="conversation"]
+  .messages-timeline-scroll
+  .shell-command-block {
+  background-color: var(--code-background);
+  border-radius: var(--radius-md);
+  padding: 0.25rem 0.5rem;
+}
+
+:root[data-theme-background-tone]
+  [data-workspace-area="conversation"]
+  .messages-timeline-scroll
+  .chat-markdown
+  a:not(.chat-markdown-file-link, :has([data-slot="context-chip-label"])) {
+  text-decoration-line: underline;
+  text-underline-offset: 0.2em;
+}
+
+:root[data-theme-background-tone="dark"]
+  [data-workspace-area="conversation"]
+  .messages-timeline-scroll {
+  --appearance-contrast-target: white;
+  --foreground: #fff;
+  --secondary-label: rgb(255 255 255 / 80%);
+  --muted-foreground: rgb(255 255 255 / 72%);
+  --icon-muted: rgb(255 255 255 / 80%);
+  --background: rgb(255 255 255 / 8%);
+  --card: rgb(255 255 255 / 10%);
+  --popover: rgb(255 255 255 / 10%);
+  --secondary: rgb(255 255 255 / 8%);
+  --muted: rgb(255 255 255 / 10%);
+  --accent: rgb(255 255 255 / 14%);
+  --border: rgb(255 255 255 / 16%);
+  --input: rgb(255 255 255 / 22%);
+  --message-surface: rgb(255 255 255 / 16%);
+  --tool-error-icon: #fca5a5;
+  --error-foreground: var(--color-red-400);
+  --success-foreground: var(--color-emerald-400);
+  --warning-foreground: var(--color-amber-400);
+  --diff-addition-foreground: var(--color-emerald-400);
+  --diff-deletion-foreground: var(--color-red-400);
+}
+
+:root[data-theme-background-tone="bright"]
+  [data-workspace-area="conversation"]
+  .messages-timeline-scroll {
+  --appearance-contrast-target: black;
+  --foreground: #0a0a0a;
+  --secondary-label: rgb(0 0 0 / 74%);
+  --muted-foreground: rgb(0 0 0 / 66%);
+  --icon-muted: rgb(0 0 0 / 74%);
+  --background: rgb(0 0 0 / 5%);
+  --card: rgb(0 0 0 / 6%);
+  --popover: rgb(0 0 0 / 6%);
+  --secondary: rgb(0 0 0 / 5%);
+  --muted: rgb(0 0 0 / 6%);
+  --accent: rgb(0 0 0 / 10%);
+  --border: rgb(0 0 0 / 14%);
+  --input: rgb(0 0 0 / 20%);
+  --message-surface: rgb(0 0 0 / 9%);
+  --tool-error-icon: #8f0d0d;
+  --error-foreground: var(--color-red-700);
+  --success-foreground: var(--color-emerald-700);
+  --warning-foreground: var(--color-amber-700);
+  --diff-addition-foreground: var(--color-emerald-700);
+  --diff-deletion-foreground: var(--color-red-700);
+}
+
 body {
   /* Reference the theme token (not a literal stack) so the Settings ->
      Appearance runtime override of --font-sans reaches all interface text. */
@@ -1564,14 +2121,6 @@ body {
 :root {
   --surface-grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
   --surface-grain-size: 256px 256px;
-}
-
-/* The live T3 Chat texture is a 128px grayscale tile with a constant 7/255
-   alpha. Keep our procedural texture cheap while matching that scale and
-   strength for the branded preset. */
-html[data-theme-id="t3-chat"] {
-  --surface-grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 128 128' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.02745'/%3E%3C/svg%3E");
-  --surface-grain-size: 128px 128px;
 }
 
 body {

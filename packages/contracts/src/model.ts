@@ -123,6 +123,8 @@ const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");
 const GROK_DRIVER_KIND = ProviderDriverKind.make("grok");
 const MUSE_DRIVER_KIND = ProviderDriverKind.make("muse");
 const PI_DRIVER_KIND = ProviderDriverKind.make("pi");
+const CIELR_CLAUDE_DRIVER_KIND = ProviderDriverKind.make("cielrClaude");
+const CIELR_CHATGPT_DRIVER_KIND = ProviderDriverKind.make("cielrChatgpt");
 
 export const DEFAULT_MODEL = "gpt-6-astra";
 
@@ -149,6 +151,9 @@ export const DEFAULT_MODEL_BY_PROVIDER: Partial<Record<ProviderDriverKind, strin
   // "default" defers to the user's own Pi settings.json model selection.
   [PI_DRIVER_KIND]: "default",
   [ProviderDriverKind.make("antigravity")]: ANTIGRAVITY_DEFAULT_MODEL,
+  // cielR's routes run the same models as Ciel's native Claude and Codex providers.
+  [CIELR_CLAUDE_DRIVER_KIND]: "claude-opus-5-5",
+  [CIELR_CHATGPT_DRIVER_KIND]: DEFAULT_MODEL,
 };
 
 export const DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER: Partial<
@@ -157,6 +162,8 @@ export const DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER: Partial<
   [CODEX_DRIVER_KIND]: DEFAULT_TEXT_GENERATION_MODEL,
   [ProviderDriverKind.make("antigravity")]: ANTIGRAVITY_DEFAULT_MODEL,
   [CLAUDE_DRIVER_KIND]: "claude-haiku-5-5",
+  [CIELR_CLAUDE_DRIVER_KIND]: "claude-haiku-5-5",
+  [CIELR_CHATGPT_DRIVER_KIND]: DEFAULT_TEXT_GENERATION_MODEL,
 };
 
 export const MODEL_SLUG_ALIASES_BY_PROVIDER: Partial<
@@ -180,4 +187,6 @@ export const PROVIDER_DISPLAY_NAMES: Partial<Record<ProviderDriverKind, string>>
   [GROK_DRIVER_KIND]: "Grok",
   [MUSE_DRIVER_KIND]: "Muse Code",
   [PI_DRIVER_KIND]: "Pi",
+  [CIELR_CLAUDE_DRIVER_KIND]: "Claude (cielR)",
+  [CIELR_CHATGPT_DRIVER_KIND]: "ChatGPT (cielR)",
 };

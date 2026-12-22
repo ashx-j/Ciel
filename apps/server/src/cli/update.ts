@@ -3,9 +3,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CLI_RELEASE_BASE_URL_ENV,
   CLI_RELEASE_CHANNELS,
-  cliReleaseIndexPageUrl,
   cliReleaseChannelOf,
-  newestCliReleaseVersion,
   releaseAssetUrl,
   updateFeedFileName,
   type CliReleaseChannel,
@@ -18,10 +16,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { Argument, Command, Flag, GlobalFlag, Prompt } from "effect/cli";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { Argument, CliError, Command, Flag, GlobalFlag, Prompt } from "effect/cli";
+import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 
 import packageJson from "../../package.json" with { type: "json" };
+import * as ReleaseFeed from "../ciel/releaseFeed.ts";
 import { UpdateChannelConfigured } from "../ciel/updateChannel.ts";
 import * as BootService from "../cloud/bootService.ts";
 import {
@@ -61,52 +60,22 @@ export class CliUpdateError extends Schema.TaggedError<CliUpdateError>()("CliUpd
   override get message(): string {
     return this.reason;
   }
+
+  // The reason is the whole answer, so the CLI prints it without a stack trace.
+  override get [CliError.userMessage]() {
+    return this.reason;
+  }
 }
 
-const ReleaseIndex = Schema.Array(
-  Schema.Struct({
-    tag_name: Schema.String,
-    draft: Schema.optional(Schema.Boolean),
-  }),
-);
-const decodeReleaseIndex = Schema.decodeUnknownEffect(Schema.fromJsonString(ReleaseIndex));
-
 const RELEASE_INDEX_TIMEOUT = Duration.seconds(30);
-const RELEASE_INDEX_MAX_PAGES = 10;
 
 export const resolveNewestVersion = Effect.fn("cli.update.resolve_newest")(function* (
   channel: CliReleaseChannel,
 ) {
-  const httpClient = yield* HttpClient.HttpClient;
-  const environment = yield* HostProcess.Environment;
-  const githubToken = environment.GH_TOKEN?.trim() || environment.GITHUB_TOKEN?.trim() || undefined;
-  for (let page = 1; page <= RELEASE_INDEX_MAX_PAGES; page += 1) {
-    const request = HttpClientRequest.get(cliReleaseIndexPageUrl(page)).pipe(
-      HttpClientRequest.setHeader("Accept", "application/vnd.github+json"),
-    );
-    const authenticatedRequest =
-      githubToken === undefined
-        ? request
-        : HttpClientRequest.setHeader(request, "Authorization", `Bearer ${githubToken}`);
-    const body = yield* httpClient.execute(authenticatedRequest).pipe(
-      Effect.flatMap(HttpClientResponse.filterStatusOk),
-      Effect.flatMap((response) => response.text),
-      Effect.mapError(() => new CliUpdateError({ reason: "Could not list ciel releases." })),
-      Effect.timeoutOrElse({
-        duration: RELEASE_INDEX_TIMEOUT,
-        orElse: () =>
-          Effect.fail(new CliUpdateError({ reason: "Timed out listing ciel releases." })),
-      }),
-    );
-    const releases = yield* decodeReleaseIndex(body).pipe(
-      Effect.mapError(
-        () => new CliUpdateError({ reason: "The ciel release index had an unexpected shape." }),
-      ),
-    );
-    const version = newestCliReleaseVersion(releases, channel);
-    if (version !== undefined) return version;
-    if (releases.length === 0) break;
-  }
+  const version = yield* ReleaseFeed.newestReleaseVersion(channel).pipe(
+    Effect.mapError((error) => new CliUpdateError({ reason: error.reason })),
+  );
+  if (version !== undefined) return version;
   return yield* new CliUpdateError({ reason: `No published ${channel} release was found.` });
 });
 
@@ -415,7 +384,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   if (targetChannel === "preview" && currentChannel !== "preview") {
     yield* Console.log(
       [
-        `t3@${targetVersion} is a preview build.`,
+        `ciel ${targetVersion} is a preview build.`,
         "  Preview builds are cut by maintainers from unreleased branches to exercise the release",
         "  pipeline. They can be broken, receive no fixes, and are never offered as updates; you",
         `  will have to switch back to ${currentChannel} yourself with \`ciel update --channel ${currentChannel} --allow-downgrade\`.`,
@@ -447,10 +416,13 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   const serviceVersion = serviceInstalled ? status.installedVersion : undefined;
   const executableCurrent = targetVersion === currentVersion;
   const restartPending = status.problems?.includes("restart-pending") === true;
+  // A CIEL_INSTALL_BIN_DIR in this shell only changes the unit; it is no reason to restart.
   const serviceCurrent =
     !serviceInstalled ||
     (serviceVersion === targetVersion &&
-      (executableCurrent ? status.current : (status.problems ?? []).length === 0));
+      (executableCurrent
+        ? status.current || status.installBinDirChanged === true
+        : (status.problems ?? []).length === 0));
   const newestInstalled =
     serviceVersion !== undefined && compareExactServiceVersions(serviceVersion, currentVersion) > 0
       ? serviceVersion
@@ -466,7 +438,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
   }
   if (!input.allowDowngrade && compareExactServiceVersions(targetVersion, newestInstalled) < 0) {
     return yield* new CliUpdateError({
-      reason: `t3@${targetVersion} is older than the installed ${newestInstalled}. Pass --allow-downgrade to install it anyway.`,
+      reason: `ciel ${targetVersion} is older than the installed ${newestInstalled}. Pass --allow-downgrade to install it anyway.`,
     });
   }
 
@@ -542,7 +514,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
                 ? error
                 : new PinnedRuntimePreflightBlockedError({
                     version: targetVersion,
-                    reason: `t3@${targetVersion} could not confirm it supports this database (its check exited with code ${error.exitCode}), so ciel did not switch to it.`,
+                    reason: `ciel ${targetVersion} could not confirm it supports this database (its check exited with code ${error.exitCode}), so ciel did not switch to it.`,
                   }),
             ),
         }),
@@ -552,17 +524,27 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
     Effect.catchTags({
       PinnedRuntimePreflightBlockedError: (error) =>
         Effect.fail(new CliUpdateError({ reason: error.reason })),
+      PinnedRuntimeInstallError: (error) => {
+        const details = [
+          error.exitCode === undefined ? undefined : `exit code ${error.exitCode}`,
+          error.httpStatus === undefined ? undefined : `HTTP ${error.httpStatus}`,
+          error.downloadHost === undefined ? undefined : `from ${error.downloadHost}`,
+        ]
+          .filter((part) => part !== undefined)
+          .join(" ");
+        const failedStep = `Could not install ciel ${targetVersion}. It failed while ${error.step}${details ? ` (${details})` : ""}.`;
+        return Effect.fail(
+          new CliUpdateError({
+            reason: !isUnpublishedRelease(error)
+              ? failedStep
+              : mirror === undefined
+                ? `No release archive was published for ciel ${targetVersion}.`
+                : `${mirror.organization}'s update mirror has no ciel ${targetVersion} for this machine.`,
+            cause: error,
+          }),
+        );
+      },
     }),
-    Effect.catchIf(isUnpublishedRelease, () =>
-      Effect.fail(
-        new CliUpdateError({
-          reason:
-            mirror === undefined
-              ? `No release archive was published for t3@${targetVersion}.`
-              : `${mirror.organization}'s update mirror has no t3@${targetVersion} for this machine.`,
-        }),
-      ),
-    ),
   );
 
   const launchedAs = (yield* HostProcess.IsExecutable) ? yield* resolveLauncherPath : undefined;
@@ -595,7 +577,7 @@ export const runUpdate = Effect.fn("cli.update.run")(function* (input: {
       Effect.mapError(
         (error) =>
           new CliUpdateError({
-            reason: `t3@${targetVersion} is installed but the background service could not be ${restartService ? "updated" : "pointed at it"}: ${error.message}`,
+            reason: `ciel ${targetVersion} is installed but the background service could not be ${restartService ? "updated" : "pointed at it"}: ${error.message}`,
           }),
       ),
     );

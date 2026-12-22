@@ -4281,7 +4281,7 @@ it.layer(
           decodeServerSettings(
             deepMerge(encodedDefaultServerSettings, {
               providerInstances: {
-                ...disabledDefaultSlots("claudeAgent", "grok"),
+                ...disabledDefaultSlots("claudeAgent", "grok", "cielrClaude", "cielrChatgpt"),
                 [ProviderInstanceId.make("codex")]: {
                   driver: ProviderDriverKind.make("codex"),
                   enabled: true,
@@ -4381,7 +4381,7 @@ it.layer(
           );
           yield* serverSettings.updateSettings({
             providerInstances: {
-              ...disabledDefaultSlots("claudeAgent", "grok"),
+              ...disabledDefaultSlots("claudeAgent", "grok", "cielrClaude", "cielrChatgpt"),
               [ProviderInstanceId.make("codex")]: {
                 driver: ProviderDriverKind.make("codex"),
                 enabled: true,

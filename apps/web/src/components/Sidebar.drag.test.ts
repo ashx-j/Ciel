@@ -5,6 +5,7 @@ import {
   createSidebarCollisionDetection,
   createSidebarSortingStrategy,
   restrictBelowSidebarLabel,
+  restrictCarriedRowsToScrollContent,
 } from "./Sidebar.drag";
 import {
   resolveSidebarDropTarget,
@@ -79,6 +80,62 @@ function preview(
 }
 
 describe("sidebar collision detection", () => {
+  it("moves a group by its leading edge and skips its own members", () => {
+    const items: SidebarListItem[] = [
+      pinnedHeader,
+      divider,
+      marker("active-placeholder"),
+      thread("a", "active"),
+      thread("b", "active"),
+      { kind: "group", key: "heading", section: "active", group: "G" },
+      ...["g1", "g2", "g3", "g4"].map((key): SidebarListItem => ({
+        kind: "thread",
+        key,
+        section: "active",
+        group: "G",
+      })),
+      thread("c", "active"),
+      settledHeader,
+    ];
+    const { rects, activeIndex } = layout(items, "heading", "heading");
+    const home = rects[activeIndex]!;
+    const rectOf = (id: string) =>
+      rects[items.findIndex((item) => sidebarListItemId(item) === id)]!;
+    const checked: string[] = [];
+    const detect = createSidebarCollisionDetection(
+      (id) => {
+        checked.push(id);
+        return true;
+      },
+      { items },
+    );
+    const over = (top: number) => {
+      const collisionRect = { ...home, top, bottom: top + home.height };
+      return detect({
+        active: {
+          id: "heading",
+          data: { current: {} },
+          rect: { current: { initial: home, translated: collisionRect } },
+        },
+        collisionRect,
+        droppableRects: new Map(
+          items.map((item, index) => [sidebarListItemId(item), rects[index]!]),
+        ),
+        droppableContainers: [],
+        pointerCoordinates: null,
+      })[0]?.id;
+    };
+    expect(over(home.top + 20)).toBe("heading");
+    expect(checked).toEqual([]);
+    // The top edge passes the middle of the row above: one row up.
+    expect(over(rectOf("b").top + 40)).toBe("b");
+    // The heading rests on the first row while the middle of the block is still far below it.
+    expect(over(rectOf("a").top)).toBe("a");
+    // The bottom edge passes the middle of the row below the last member.
+    expect(over(home.top + 42)).toBe("c");
+    expect(checked).not.toContain("g1");
+  });
+
   function collisionArgs(blockedAboveSource = false) {
     const rows = [thread("source", "active"), thread("blocked", "active")];
     const items = [
@@ -109,6 +166,45 @@ describe("sidebar collision detection", () => {
       pointerCoordinates: null,
     } satisfies Parameters<CollisionDetection>[0];
   }
+
+  it("uses the displayed heading and gap when drag labels push a group down", () => {
+    const items: SidebarListItem[] = [
+      pinnedHeader,
+      divider,
+      { kind: "group", key: "heading", section: "active", group: "G" },
+      { kind: "thread", key: "g1", section: "active", group: "G" },
+      { kind: "thread", key: "g2", section: "active", group: "G" },
+      thread("source", "active"),
+      settledHeader,
+    ];
+    const detect = createSidebarCollisionDetection(() => true, { items });
+    const args = collisionArgs();
+    const { rects } = layout(items, "source", "heading");
+    const over = (y: number) =>
+      detect({
+        ...args,
+        pointerCoordinates: { x: 130, y },
+        droppableRects: new Map(items.map((item, i) => [sidebarListItemId(item), rects[i]!])),
+        droppableContainers: items.map((item, i) => {
+          const rect = rects[i]!;
+          return {
+            ...args.droppableContainers[0]!,
+            id: sidebarListItemId(item),
+            node: {
+              current: {
+                getBoundingClientRect: () => ({
+                  ...rect,
+                  top: rect.top + 50,
+                  bottom: rect.bottom + 50,
+                }),
+              } as unknown as HTMLElement,
+            },
+          };
+        }),
+      })[0]?.id;
+    expect(over(rects[2]!.top + 68)).toBe("heading");
+    expect(over(rects[4]!.top + 50)).toBe("g2");
+  });
 
   it.each([
     [false, sidebarMarkerId("settled-header")],
@@ -274,14 +370,34 @@ describe("sidebar collision detection", () => {
 });
 
 describe("sidebar drag projection", () => {
+  it("keeps a group heading with its members while a thread or the group moves", () => {
+    const items: SidebarListItem[] = [
+      pinnedHeader,
+      divider,
+      thread("a", "active"),
+      { kind: "group", key: "heading", section: "active", group: "G" },
+      { kind: "thread", key: "g1", section: "active", group: "G" },
+      { kind: "thread", key: "g2", section: "active", group: "G" },
+      settledHeader,
+      marker("settled-placeholder"),
+    ];
+    const input = { items, settledOrder: [], settledExpanded: true };
+    // The card drops between the members: the heading and the first member close its gap.
+    const joined = preview(input, "a", "g1");
+    expect(["heading", "g1", "g2"].map((id) => joined.get(id)?.y)).toEqual([-83, -83, 0]);
+    // The heading drags both members above the card.
+    const lifted = preview(input, "heading", "a");
+    expect(["a", "g1", "g2"].map((id) => lifted.get(id)?.y)).toEqual([203, -83, -83]);
+  });
+
   it("keeps a group heading's height in place while its rows swap", () => {
     const items: SidebarListItem[] = [
       pinnedHeader,
       divider,
       marker("active-placeholder"),
-      { kind: "group", key: "group:active:g", section: "active" },
-      thread("a1", "active"),
-      thread("a2", "active"),
+      { kind: "group", key: "group:active:g", section: "active", group: "g" },
+      { kind: "thread", key: "a1", section: "active", group: "g" },
+      { kind: "thread", key: "a2", section: "active", group: "g" },
       settledHeader,
       marker("settled-placeholder"),
     ];
@@ -855,5 +971,45 @@ describe("lifted card clearance", () => {
   it("follows the list when it scrolls and includes content preceding Pins", () => {
     expect(511 + apply(511, 36, -500, 96).y).toBe(128);
     expect(511 + apply(511, 36, -500, 136, 114).y).toBe(250);
+  });
+});
+
+describe("carried group rows", () => {
+  const rect = (top: number, height: number) => ({
+    top,
+    bottom: top + height,
+    height,
+    left: 0,
+    right: 260,
+    width: 260,
+  });
+  // A 416px viewport at y=100 over 520px of content; the heading starts at y=442.
+  const apply = (y: number, scrollTop: number, carriedHeight = 74) =>
+    restrictCarriedRowsToScrollContent(
+      {
+        transform: { ...stationary, y },
+        containerNodeRect: null,
+        draggingNodeRect: rect(442, 36),
+        activatorEvent: null,
+        active: null,
+        activeNodeRect: null,
+        over: null,
+        overlayNodeRect: null,
+        scrollableAncestors: [{ scrollTop } as Element],
+        scrollableAncestorRects: [rect(100, 416)],
+        windowRect: null,
+      },
+      { height: carriedHeight, contentHeight: 520 },
+    );
+
+  // regression: #52953 members carried past the content end grew the scroll range without limit
+  it("stops the heading where its members reach the end of the scroll content", () => {
+    expect(apply(200, 0).y).toBe(620 - 74 - 478);
+    expect(apply(200, 104).y).toBe(516 - 74 - 478);
+  });
+
+  it("lets a group whose members already run past the fold follow the pointer", () => {
+    expect(apply(40, 0).y).toBe(40);
+    expect(apply(-40, 0).y).toBe(-40);
   });
 });

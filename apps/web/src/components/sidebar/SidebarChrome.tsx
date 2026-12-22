@@ -4,7 +4,6 @@ import { T, useGT } from "gt-react";
 import { memo } from "react";
 import { Link, useLocation, useNavigate } from "@tanstack/react-router";
 
-import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import { useIssuesSupported, usePullRequestsSupported } from "../../state/environments";
 import {
@@ -28,7 +27,8 @@ import {
   useNavigateToMainApp,
 } from "./mainAppLocation";
 import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
-import { CielSunWordmark, SidebarSky } from "./SidebarSky";
+import { CielSunWordmark, SidebarBackgroundCorner, SidebarSky } from "./SidebarSky";
+import { useSidebarCorner } from "../../chatBackground/ChatBackdrop";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
@@ -39,7 +39,8 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
 }: {
   isElectron: boolean;
 }) {
-  const showSky = useEnvironmentIdentificationMode() === "artwork";
+  const corner = useSidebarCorner();
+  const showSky = corner === "artwork";
   const gt = useGT();
 
   return (
@@ -50,14 +51,25 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
       )}
     >
       {showSky ? <SidebarSky /> : null}
-      <div className="relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)+1px-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden">
+      {corner === "background" ? <SidebarBackgroundCorner /> : null}
+      <div
+        className={cn(
+          "relative top-[calc(var(--workspace-controls-top)-env(safe-area-inset-top))] z-10 ml-[calc(var(--workspace-controls-left)+1px-env(safe-area-inset-left))] flex shrink-0 items-center md:hidden",
+          corner === "background" && "[&_svg]:sidebar-corner-halo",
+        )}
+      >
         <SidebarTrigger
           variant={showSky ? "media-navigation" : "ghost"}
           className="relative top-auto translate-y-0"
           aria-label={gt("Toggle main sidebar")}
         />
       </div>
-      <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
+      <div
+        className={cn(
+          "relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5",
+          corner === "background" && "sidebar-corner-halo",
+        )}
+      >
         <SidebarBrand onSky={showSky} />
       </div>
     </div>

@@ -10,6 +10,9 @@ type InputProps = Omit<InputPrimitive.Props & React.RefAttributes<HTMLInputEleme
   nativeInput?: boolean;
 };
 
+// `data-ui-input` lets styles behind a `:has()` name the input element. A type target such as
+// `input`, or the shared `data-slot`, makes Chrome restyle every such element in the app whenever
+// the `:has()` may have changed.
 function Input({
   className,
   size = "default",
@@ -40,6 +43,7 @@ function Input({
       <input
         className={inputClassName}
         data-slot="input"
+        data-ui-input=""
         size={typeof size === "number" ? size : undefined}
         style={nativeStyle}
         {...(nativeInputProps as React.ComponentProps<"input">)}
@@ -50,6 +54,7 @@ function Input({
       <InputPrimitive
         className={inputClassName}
         data-slot="input"
+        data-ui-input=""
         size={typeof size === "number" ? size : undefined}
         {...props}
       />

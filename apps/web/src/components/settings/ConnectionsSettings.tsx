@@ -1476,7 +1476,7 @@ function ConnectionsSettingsContent({
               routeTarget={routeTarget}
               initialHost={addBackendHost}
               error={savedBackendError}
-              savedEnvironments={savedEnvironments}
+              savedEnvironments={environments}
               onOpenChange={handleAddBackendDialogOpenChange}
               onErrorChange={setSavedBackendError}
             />

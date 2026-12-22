@@ -25,6 +25,7 @@ import {
   DEFAULT_PREVIEW_ZOOM_FACTOR,
   DEFAULT_SERVER_SETTINGS,
   FILL_PREVIEW_VIEWPORT,
+  PREVIEW_RENDER_SCALES,
   PREVIEW_VIEWPORT_MAX_AREA,
   PREVIEW_VIEWPORT_MAX_DIMENSION,
   PREVIEW_VIEWPORT_MIN_DIMENSION,
@@ -1148,6 +1149,61 @@ function AgentBrowserAccessSetting() {
   );
 }
 
+function PreviewRenderScaleSetting() {
+  const searchableSetting = useSearchableSetting();
+  const gt = useGT();
+  const { scope } = useSettingsScope();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  if (scope.kind === "project" || scope.kind === "checkout") return null;
+  const scale = settings.previewRenderScale;
+
+  return (
+    <SettingsRow
+      serverScoped
+      settingKeys={["previewRenderScale"]}
+      {...searchableSetting("preview-render-scale")}
+      description={gt(
+        "Pixel density of browser tabs this server streams. 1x streams about twice as fast but looks soft on high-density screens. Applies after the server restarts.",
+      )}
+      resetAction={
+        scale !== DEFAULT_SERVER_SETTINGS.previewRenderScale ? (
+          <SettingResetButton
+            ariaLabel={gt("Reset streamed browser pixel density to default")}
+            onClick={() =>
+              updateSettings({ previewRenderScale: DEFAULT_SERVER_SETTINGS.previewRenderScale })
+            }
+          />
+        ) : null
+      }
+      control={
+        <Select
+          value={String(scale)}
+          onValueChange={(value) => {
+            const next = PREVIEW_RENDER_SCALES.find((option) => String(option) === value);
+            if (next !== undefined) updateSettings({ previewRenderScale: next });
+          }}
+        >
+          <SelectTrigger
+            size="sm"
+            className="w-full sm:w-40"
+            aria-label={gt("Streamed browser pixel density")}
+          >
+            <SelectValue>{scale}x</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {PREVIEW_RENDER_SCALES.map((option) => (
+              <SelectItem hideIndicator key={option} value={String(option)}>
+                {option}x
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+    />
+  );
+}
+
 function BrowserAutoShowFloatingPreviewSetting({ disabled }: { readonly disabled: boolean }) {
   const searchableSetting = useSearchableSetting();
   const gt = useGT();
@@ -1711,6 +1767,7 @@ export function BrowserSettingsPanel() {
         </SettingsUnavailableGroup>
         {/* Not desktop-only: web clients search from server-run browser tabs too. */}
         <BrowserSearchEngineSetting />
+        <PreviewRenderScaleSetting />
         <AdvancedSettings
           targetIds={[
             searchableSetting("browser-default-viewport").id,

@@ -466,6 +466,17 @@ export interface AcpAdapterV2Flavor {
     readonly promptCapabilities: EffectAcpSchema.AgentCapabilities["promptCapabilities"];
   }) => Effect.Effect<ReadonlyArray<EffectAcpSchema.ContentBlock>, EffectAcpErrors.AcpError>;
   readonly promptFailure?: (cause: unknown) => OrchestrationV2ProviderFailure;
+  /**
+   * Whether a prompt's message entered the agent's history, read from its answer or its error.
+   * `true` records T3's instructions as delivered and `false` as not, whatever the stop reason,
+   * and a failed prompt can be kept. `undefined` falls back to the stop reason: only a prompt
+   * that ends without `cancelled`, `refusal` or an error delivers them.
+   */
+  readonly promptKept?: (
+    outcome:
+      | { readonly result: EffectAcpSchema.PromptResponse }
+      | { readonly error: EffectAcpErrors.AcpError },
+  ) => boolean | undefined;
   /** The flavor's runtime refuses a version the policy rates broken when it starts. */
   readonly checksVersionAtHandshake?: boolean;
   /**
@@ -803,6 +814,12 @@ export interface AcpAdapterV2Flavor {
    * open. A turn that ends on the deferred finalize waits for it instead of the short debounce.
    */
   readonly replyEndsWithUsageUpdate?: boolean;
+  /**
+   * With `replyEndsWithUsageUpdate`: only the `usage_update` this accepts ends the reply, so a
+   * run the agent woke settles on its turn's last update. An open reply settles after
+   * `ACP_OPEN_REPLY_QUIET_LIMIT` of silence only with no foreground tool call or user request.
+   */
+  readonly isTurnEndUpdate?: (notification: EffectAcpSchema.SessionNotification) => boolean;
   /**
    * True when the agent has a queued wake or in-flight reply that has not streamed yet (for
    * example, a second background task finished while the first wake's reply was running).
@@ -3623,7 +3640,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   held.promptSettled &&
                   !held.finalized &&
                   ((held.promptSettledStatus === "cancelled" && !held.interrupted) ||
-                    (flavor.toolOutlivesPrompt !== undefined &&
+                    ((flavor.toolOutlivesPrompt !== undefined ||
+                      flavor.isTurnEndUpdate !== undefined) &&
                       (hasDeferredBackgroundWork(held) || held.replyOpen)));
                 if (failHeldTurn) {
                   // Releasing the request hold below would let a sleeping deferred finalize
@@ -7597,7 +7615,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               }
             } else if (context.nativeThreadId === notification.sessionId) {
               if (update.sessionUpdate === "usage_update") {
-                context.replyOpen = false;
+                context.replyOpen = flavor.isTurnEndUpdate?.(notification) === false;
                 yield* reconcileOutlivingSubagents(context);
                 yield* rearmDeferredFinalize(context);
                 yield* scheduleUnsettledReplyVerification(context);
@@ -10750,6 +10768,22 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           yield* Deferred.succeed(context.completed, undefined).pipe(Effect.ignore);
         });
 
+        /** A foreground tool call of the run, or a permission or question request, is open. */
+        const hasOpenForegroundWork = Effect.fnUntraced(function* (context: ActiveAcpTurn) {
+          if ((yield* Ref.get(pendingRuntimeRequests)).size > 0) return true;
+          // A background task's call stays running while its task runs, and so does a call the
+          // agent released with `awaited: false`.
+          const backgroundToolCallIds = new Set(context.toolCallIdsByBackgroundTaskId.values());
+          return context.tools.values().some((tool) => {
+            const status = toolStatus(tool.status);
+            return (
+              (status === "pending" || status === "running" || status === "waiting") &&
+              !backgroundToolCallIds.has(tool.toolCallId) &&
+              !context.unawaitedToolCallIds.has(tool.toolCallId)
+            );
+          });
+        });
+
         scheduleDeferredFinalize = Effect.fn("scheduleDeferredFinalize")(function* (context) {
           if (!defersFinalizeForBackgroundWork) return;
           if (!context.promptSettled || context.finalized || context.interrupted) return;
@@ -10766,6 +10800,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               context.backgroundFinalizeGeneration === generation &&
               !hasDeferredBackgroundWork(context);
             if (!stillCurrent()) return;
+            // An agent that marks its turn end is still in that turn while it runs a tool or
+            // waits on the user, however long that takes.
+            if (
+              replyOpen &&
+              flavor.isTurnEndUpdate !== undefined &&
+              (yield* hasOpenForegroundWork(context))
+            ) {
+              yield* scheduleDeferredFinalize(context);
+              return;
+            }
             const pendingReply =
               !replyOpen && flavor.hasPendingReply !== undefined
                 ? yield* flavor.hasPendingReply(context.nativeThreadId)
@@ -11287,6 +11331,34 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           });
         });
 
+        /** Records the instructions a prompt carried as held by the session's agent. */
+        const recordDeliveredInstructions = Effect.fnUntraced(function* (
+          sessionId: string,
+          promptParts: Effect.Success<ReturnType<typeof resolvePromptParts>> | null,
+        ) {
+          yield* Ref.update(promptInstructionStates, (current) => {
+            if (promptParts?.instructionState === undefined) return current;
+            const updated = new Map(current);
+            updated.set(sessionId, promptParts.instructionState);
+            return updated;
+          });
+          yield* Ref.update(promptRuntimeInstructions, (current) => {
+            if (promptParts?.runtimeInstructions === undefined) return current;
+            const updated = new Map(current);
+            updated.set(sessionId, promptParts.runtimeInstructions);
+            return updated;
+          });
+          yield* Ref.update(compactionMarkers, (current) => {
+            if (promptParts?.instructionState === undefined) return current;
+            const observedMarker = promptParts.compactionMarker;
+            if (observedMarker === undefined || current.get(sessionId) !== observedMarker)
+              return current;
+            const updated = new Map(current);
+            updated.delete(sessionId);
+            return updated;
+          });
+        });
+
         /** Follows a turn's `session/prompt`; a prompt-steer's prompt supersedes the one before. */
         const followPrompt = (
           context: ActiveAcpTurn,
@@ -11339,31 +11411,23 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 settle.generation,
                 Effect.gen(function* () {
                   // Record delivery only for this runtime: a replacement can reuse the session id.
-                  // Grok cancels locally, refusals discard the prompt, and errors need a retry.
+                  // Grok cancels locally, refusals discard the prompt, and errors need a retry,
+                  // unless the flavor's `promptKept` says whether the agent kept the prompt.
                   // Native compaction sends no prompt, and the compacted session needs the notes.
+                  const kept = flavor.promptKept?.({ result });
                   if (settle.compactSession !== undefined) {
                     yield* markSessionCompacted(context.nativeThreadId);
                   } else if (
-                    result.stopReason !== "cancelled" &&
-                    result.stopReason !== "refusal" &&
-                    result.stopReason !== "error"
+                    kept ??
+                    (result.stopReason !== "cancelled" &&
+                      result.stopReason !== "refusal" &&
+                      result.stopReason !== "error")
                   ) {
-                    const promptParts = settle.promptParts;
-                    yield* Ref.update(promptInstructionStates, (current) => {
-                      if (promptParts?.instructionState === undefined) return current;
-                      const updated = new Map(current);
-                      updated.set(context.nativeThreadId, promptParts.instructionState);
-                      return updated;
-                    });
-                    yield* Ref.update(promptRuntimeInstructions, (current) => {
-                      if (promptParts?.runtimeInstructions === undefined) return current;
-                      const updated = new Map(current);
-                      updated.set(context.nativeThreadId, promptParts.runtimeInstructions);
-                      return updated;
-                    });
+                    // A kept prompt's app context reached the agent even if the turn stopped.
                     if (
-                      !context.interrupted &&
-                      !(context.finalized && context.finalizedStatus !== "completed")
+                      kept === true ||
+                      (!context.interrupted &&
+                        !(context.finalized && context.finalizedStatus !== "completed"))
                     ) {
                       if (settle.appContext !== undefined) {
                         yield* commitAcpAppContext({
@@ -11376,18 +11440,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     } else {
                       rollbackOfferedAppContext();
                     }
-                    yield* Ref.update(compactionMarkers, (current) => {
-                      if (promptParts?.instructionState === undefined) return current;
-                      const observedMarker = promptParts.compactionMarker;
-                      if (
-                        observedMarker === undefined ||
-                        current.get(context.nativeThreadId) !== observedMarker
-                      )
-                        return current;
-                      const updated = new Map(current);
-                      updated.delete(context.nativeThreadId);
-                      return updated;
-                    });
+                    yield* recordDeliveredInstructions(context.nativeThreadId, settle.promptParts);
                   } else {
                     rollbackOfferedAppContext();
                   }
@@ -11547,9 +11600,27 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               runRuntimeCallbackAtGeneration(
                 settle.generation,
                 Effect.gen(function* () {
-                  rollbackOfferedAppContext();
-                  if (context.finalized || superseded()) return;
                   const error = Cause.findError(cause);
+                  // A failed prompt the agent says it kept holds the notes and app context it
+                  // carried.
+                  if (
+                    settle.compactSession === undefined &&
+                    Result.isSuccess(error) &&
+                    flavor.promptKept?.({ error: error.success }) === true
+                  ) {
+                    if (settle.appContext !== undefined) {
+                      yield* commitAcpAppContext({
+                        context,
+                        entries: settle.appContext.entries,
+                        compactionMarker: settle.appContext.compactionMarker,
+                        sequence: settle.appContext.sequence,
+                      });
+                    }
+                    yield* recordDeliveredInstructions(context.nativeThreadId, settle.promptParts);
+                  } else {
+                    rollbackOfferedAppContext();
+                  }
+                  if (context.finalized || superseded()) return;
                   // Native close rejects prompts cancelled before insertion with -32800.
                   const interrupted =
                     context.interrupted ||

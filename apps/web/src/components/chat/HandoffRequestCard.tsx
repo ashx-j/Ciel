@@ -191,6 +191,7 @@ function PendingHandoffRequest(props: {
   return (
     <section
       data-v2-item-type={item.type}
+      data-section-card
       aria-label={m(TITLE)}
       className="flex min-w-0 flex-col gap-3 rounded-xl border border-border/60 bg-card p-4"
     >

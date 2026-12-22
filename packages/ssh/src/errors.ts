@@ -60,3 +60,8 @@ export class SshPasswordPromptError extends Schema.TaggedError<SshPasswordPrompt
     cause: Schema.optional(Schema.Defect()),
   },
 ) {}
+
+export class SshAppKeyError extends Schema.TaggedError<SshAppKeyError>()("SshAppKeyError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+}) {}

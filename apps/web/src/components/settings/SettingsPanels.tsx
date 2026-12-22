@@ -30,7 +30,7 @@ import {
   managedUpdatesDenial,
   managedUpdatesMessage,
 } from "@t3tools/client-runtime/contract-labels";
-import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
+import { cliReleaseChannelOf, desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { CIEL_UNOFFICIAL_NOTICE } from "@t3tools/shared/cielIdentity";
 import { resolvePastedPath } from "@t3tools/shared/path";
@@ -196,6 +196,8 @@ function AboutVersionSection() {
     hasDesktopBridge && primaryPolicy?.limits?.updates?.allowNightly === false
       ? primaryPolicy.organization
       : undefined;
+  // A preview build follows prereleases whichever track is saved, so it has no track to pick.
+  const previewBuild = cliReleaseChannelOf(APP_VERSION) === "preview";
   const selectedHostedAppChannel = hasDesktopBridge ? null : HOSTED_APP_CHANNEL;
   // A switch that failed part way leaves this app or a server on the other track.
   // With its updater off, a switch cannot move this app, so it is not counted.
@@ -336,7 +338,9 @@ function AboutVersionSection() {
     action === "download" || action === "install"
       ? gt("Update available.")
       : (getDesktopUpdateDisabledReason(updateState, updatesDenial, messages) ??
-        gt("Current version of the application."));
+        (updateState?.status === "error"
+          ? getDesktopUpdateButtonTooltip(updateState, messages)
+          : gt("Current version of the application.")));
 
   return (
     <>
@@ -367,7 +371,9 @@ function AboutVersionSection() {
         <SettingsRow
           {...setting("update-track")}
           description={
-            nightlyDeniedBy !== undefined ? (
+            previewBuild ? (
+              gt("This preview build updates to newer prereleases.")
+            ) : nightlyDeniedBy !== undefined ? (
               selectedUpdateChannel === "nightly" ? (
                 gt(
                   "{policy} Nightly builds are not available; switch to Stable to keep getting updates.",
@@ -420,9 +426,13 @@ function AboutVersionSection() {
                 size="sm"
                 className="w-full sm:w-40"
                 aria-label={gt("Update track")}
-                disabled={switchChannel !== null || updateRun !== null}
+                disabled={previewBuild || switchChannel !== null || updateRun !== null}
               >
-                <SelectValue>{channelSwitchLabel(selectedUpdateChannel, messages)}</SelectValue>
+                <SelectValue>
+                  {previewBuild
+                    ? gt("Preview", { $context: "release track" })
+                    : channelSwitchLabel(selectedUpdateChannel, messages)}
+                </SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
                 <SelectItem hideIndicator value="latest">
@@ -507,6 +517,19 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.glassOpacity !== DEFAULT_UNIFIED_SETTINGS.glassOpacity
       ? [gt("Glass opacity")]
       : []),
+    ...(settings.chatBackgroundDim !== DEFAULT_UNIFIED_SETTINGS.chatBackgroundDim
+      ? [gt("Background dimming")]
+      : []),
+    ...(settings.chatBackgroundBlurPx !== DEFAULT_UNIFIED_SETTINGS.chatBackgroundBlurPx
+      ? [gt("Background blur")]
+      : []),
+    ...(settings.chatBackgroundCenterBlur !== DEFAULT_UNIFIED_SETTINGS.chatBackgroundCenterBlur
+      ? [gt("Center blur")]
+      : []),
+    ...(settings.chatBackgroundBehindSidebar !==
+    DEFAULT_UNIFIED_SETTINGS.chatBackgroundBehindSidebar
+      ? [gt("Background behind the sidebar")]
+      : []),
     ...(settings.diffColorScheme !== DEFAULT_UNIFIED_SETTINGS.diffColorScheme
       ? [gt("Diff colors")]
       : []),
@@ -525,7 +548,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       : []),
     ...(settings.environmentIdentificationMode !==
     DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode
-      ? [gt("Environment identification")]
+      ? [gt("Sidebar corner")]
       : []),
     ...(settings.language !== DEFAULT_UNIFIED_SETTINGS.language ? [gt("Language")] : []),
     ...(settings.timestampFormat !== DEFAULT_UNIFIED_SETTINGS.timestampFormat
@@ -566,10 +589,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       ? [gt("Snooze options")]
       : []),
     ...(settings.wordWrap !== DEFAULT_UNIFIED_SETTINGS.wordWrap ? [gt("Word wrap")] : []),
-    ...(settings.persistComposerContextStrip !==
-    DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip
-      ? [gt("Composer context")]
-      : []),
     ...getChangedTypographySettingLabels(settings, messages),
     ...(settings.diffFilesCollapsed !== DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed
       ? [gt("Default diff file state")]
@@ -653,6 +672,9 @@ export function useSettingsRestore(onRestored?: () => void) {
     ...(settings.enableAgentBrowserAccess !== DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess
       ? [gt("Agent browser access")]
       : []),
+    ...(settings.previewRenderScale !== DEFAULT_UNIFIED_SETTINGS.previewRenderScale
+      ? [gt("Streamed browser pixel density")]
+      : []),
   ];
 
   const restoreDefaults = async () => {
@@ -719,7 +741,6 @@ export function useSettingsRestore(onRestored?: () => void) {
       notificationMode: DEFAULT_UNIFIED_SETTINGS.notificationMode,
       inAppNotificationsEnabled: DEFAULT_UNIFIED_SETTINGS.inAppNotificationsEnabled,
       wordWrap: DEFAULT_UNIFIED_SETTINGS.wordWrap,
-      persistComposerContextStrip: DEFAULT_UNIFIED_SETTINGS.persistComposerContextStrip,
       diffFilesCollapsed: DEFAULT_UNIFIED_SETTINGS.diffFilesCollapsed,
       diffIgnoreWhitespace: DEFAULT_UNIFIED_SETTINGS.diffIgnoreWhitespace,
       diffLayout: DEFAULT_UNIFIED_SETTINGS.diffLayout,
@@ -734,6 +755,10 @@ export function useSettingsRestore(onRestored?: () => void) {
       screenReaderWindowTitle: DEFAULT_UNIFIED_SETTINGS.screenReaderWindowTitle,
       environmentIdentificationMode: DEFAULT_UNIFIED_SETTINGS.environmentIdentificationMode,
       glassOpacity: DEFAULT_UNIFIED_SETTINGS.glassOpacity,
+      chatBackgroundDim: DEFAULT_UNIFIED_SETTINGS.chatBackgroundDim,
+      chatBackgroundBlurPx: DEFAULT_UNIFIED_SETTINGS.chatBackgroundBlurPx,
+      chatBackgroundCenterBlur: DEFAULT_UNIFIED_SETTINGS.chatBackgroundCenterBlur,
+      chatBackgroundBehindSidebar: DEFAULT_UNIFIED_SETTINGS.chatBackgroundBehindSidebar,
       panelAnimationDurationMs: DEFAULT_UNIFIED_SETTINGS.panelAnimationDurationMs,
       sidebarProjectGroupingMode: DEFAULT_UNIFIED_SETTINGS.sidebarProjectGroupingMode,
       sidebarProjectSortOrder: DEFAULT_UNIFIED_SETTINGS.sidebarProjectSortOrder,
@@ -783,6 +808,7 @@ export function useSettingsRestore(onRestored?: () => void) {
       browserAutoShowFloatingPreview: DEFAULT_UNIFIED_SETTINGS.browserAutoShowFloatingPreview,
       pullRequestLinksOpenInApp: DEFAULT_UNIFIED_SETTINGS.pullRequestLinksOpenInApp,
       enableAgentBrowserAccess: DEFAULT_UNIFIED_SETTINGS.enableAgentBrowserAccess,
+      previewRenderScale: DEFAULT_UNIFIED_SETTINGS.previewRenderScale,
     });
     onRestored?.();
   };

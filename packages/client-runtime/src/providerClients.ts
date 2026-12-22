@@ -7,6 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { makeProviderClientRegistry, type ProviderIcon } from "@t3tools/provider-core/client";
 import { modelShortName } from "@t3tools/provider-core/modelShortName";
+import { cielrChatgptClient, cielrClaudeClient } from "@t3tools/provider-cielr/client";
 import { grokClient } from "@t3tools/provider-grok/client";
 import { museClient } from "@t3tools/provider-muse/client";
 import { piClient } from "@t3tools/provider-pi/client";
@@ -35,6 +36,8 @@ export const providerClients = makeProviderClientRegistry([
     modelFamilies: ["Claude "],
     settingsSchema: ClaudeSettings,
   },
+  cielrClaudeClient,
+  cielrChatgptClient,
   grokClient,
   {
     driverKind: ProviderDriverKind.make("antigravity"),

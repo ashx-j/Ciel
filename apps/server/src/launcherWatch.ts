@@ -1,6 +1,10 @@
+// @effect-diagnostics nodeBuiltinImport:off - Reads the stop request from a desktop bootstrap fd.
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as NodeNet from "node:net";
 
 const DEFAULT_POLL_INTERVAL = Duration.seconds(2);
 // The desktop's SIGTERM grace before it escalates to SIGKILL; a lost launcher cannot escalate.
@@ -66,3 +70,39 @@ export const stopOnLauncherLoss = <A, E, R>(
       Effect.andThen(Effect.interrupt),
     ),
   );
+
+class DesktopStopChannelUnavailable extends Schema.TaggedError<DesktopStopChannelUnavailable>()(
+  "DesktopStopChannelUnavailable",
+  { fd: Schema.Number, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `Desktop stop channel on fd ${this.fd} is unavailable.`;
+  }
+}
+
+/**
+ * Completes when the desktop app writes to `fd`. On Windows the desktop's kill is `taskkill /F`,
+ * which skips shutdown, so there the desktop asks for a stop here first. An fd that closes without data asks nothing.
+ */
+export const awaitDesktopStop = Effect.fn("launcherWatch.awaitDesktopStop")(function* (
+  fd: number | undefined,
+): Effect.fn.Return<void, never, Scope.Scope> {
+  if (fd === undefined) return yield* Effect.never;
+  // A socket read is cancellable; a filesystem pipe read would keep Node alive after shutdown.
+  const socket = yield* Effect.acquireRelease(
+    Effect.try({
+      try: () => new NodeNet.Socket({ fd, readable: true, writable: false }),
+      catch: (cause) => new DesktopStopChannelUnavailable({ fd, cause }),
+    }),
+    (socket) => Effect.sync(() => socket.destroy()),
+  ).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(error.message, { cause: error.cause }).pipe(Effect.andThen(Effect.never)),
+    ),
+  );
+  yield* Effect.callback<void>((resume) => {
+    socket.once("data", () => resume(Effect.void));
+    socket.on("error", () => {});
+  });
+  yield* Effect.logInfo("desktop app asked the backend to stop");
+}, Effect.scoped);

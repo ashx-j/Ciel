@@ -17,7 +17,6 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -31,6 +30,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../config.ts";
+import { linkPath } from "../fileLinks.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as ProviderSessionRuntime from "../persistence/ProviderSessionRuntime.ts";
@@ -481,38 +481,36 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
-    it.effect.skipIf(!symlinksSupported)(
-      "returns the imported project ID through a realpath alias",
-      () =>
-        Effect.gen(function* () {
-          const path = yield* Path.Path;
-          const fileSystem = yield* FileSystem.FileSystem;
-          const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
-          const codexHomePath = yield* makeTempDir("t3code-codex-home-");
-          const workspace = yield* makeTempDir("t3code-workspace-");
-          const linkParent = yield* makeTempDir("t3code-scanner-links-");
-          const workspaceAlias = path.join(linkParent, "workspace-alias");
-          yield* fileSystem.symlink(workspace, workspaceAlias);
+    it.effect("returns the imported project ID through a realpath alias", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+        const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+        const workspace = yield* makeTempDir("t3code-workspace-");
+        const linkParent = yield* makeTempDir("t3code-scanner-links-");
+        const workspaceAlias = path.join(linkParent, "workspace-alias");
+        yield* linkPath(fileSystem, yield* HostProcess.Platform, workspace, workspaceAlias);
 
-          yield* writeTranscript({
-            filePath: path.join(claudeHomePath, "projects", "-slug", "a.jsonl"),
-            contents: claudeSessionLine(workspaceAlias),
-            mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
-          });
+        yield* writeTranscript({
+          filePath: path.join(claudeHomePath, "projects", "-slug", "a.jsonl"),
+          contents: claudeSessionLine(workspaceAlias),
+          mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+        });
 
-          const result = yield* runScan({
-            claudeHomePath,
-            codexHomePath,
-            importedWorkspaceRoots: [workspace],
-          });
+        const result = yield* runScan({
+          claudeHomePath,
+          codexHomePath,
+          importedWorkspaceRoots: [workspace],
+        });
 
-          expect(result.candidates[0]).toMatchObject({
-            path: workspace,
-            projectId: ProjectId.make("project-1"),
-            alreadyImported: true,
-            git: null,
-          });
-        }),
+        expect(result.candidates[0]).toMatchObject({
+          path: workspace,
+          projectId: ProjectId.make("project-1"),
+          alreadyImported: true,
+          git: null,
+        });
+      }),
     );
 
     it.effect("merges case aliases and preserves the persisted project path", () =>
@@ -1047,135 +1045,135 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
-    it.effect.skipIf(!symlinksSupported)(
-      "folds linked git worktrees into their checkout and reports real origins",
-      () =>
-        Effect.gen(function* () {
-          const path = yield* Path.Path;
-          const fileSystem = yield* FileSystem.FileSystem;
-          const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
-          const codexHomePath = yield* makeTempDir("t3code-codex-home-");
-          const repo = yield* makeTempDir("t3code-workspace-repo-");
-          const worktree = yield* makeTempDir("t3code-workspace-worktree-");
-          const plain = yield* makeTempDir("t3code-workspace-plain-");
-          const noRemote = yield* makeTempDir("t3code-workspace-noremote-");
-          const submodule = yield* makeTempDir("t3code-workspace-submodule-");
+    it.effect("folds linked git worktrees into their checkout and reports real origins", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+        const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+        const repo = yield* makeTempDir("t3code-workspace-repo-");
+        const worktree = yield* makeTempDir("t3code-workspace-worktree-");
+        const plain = yield* makeTempDir("t3code-workspace-plain-");
+        const noRemote = yield* makeTempDir("t3code-workspace-noremote-");
+        const submodule = yield* makeTempDir("t3code-workspace-submodule-");
 
-          yield* fileSystem.makeDirectory(path.join(repo, ".git"));
-          yield* fileSystem.writeFileString(
-            path.join(repo, ".git", "config"),
-            '[core]\n\tbare = false\n[remote "origin"]\n\turl = git@github.com:pingdotgg/t3code.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n',
-          );
-          const worktreeGitDir = path.join(repo, ".git", "worktrees", "wt");
-          yield* fileSystem.makeDirectory(worktreeGitDir, { recursive: true });
-          yield* fileSystem.writeFileString(path.join(worktreeGitDir, "commondir"), "../..\n");
-          yield* fileSystem.writeFileString(
-            path.join(worktree, ".git"),
-            `gitdir: ${worktreeGitDir}\n`,
-          );
-          yield* fileSystem.makeDirectory(path.join(noRemote, ".git"));
-          yield* fileSystem.writeFileString(path.join(noRemote, ".git", "config"), "[core]\n");
-          const submoduleGitDir = path.join(repo, ".git", "modules", "vendor");
-          yield* fileSystem.makeDirectory(submoduleGitDir, { recursive: true });
-          yield* fileSystem.writeFileString(
-            path.join(submoduleGitDir, "config"),
-            '[remote "origin"]\n\turl = ssh://gitlab.com/pingdotgg/libs/vendor.git\n',
-          );
-          yield* fileSystem.writeFileString(
-            path.join(submodule, ".git"),
-            `gitdir: ${submoduleGitDir}\n`,
-          );
-          // A repository whose sessions all ran in a linked worktree is still offered.
-          const worktreeOnly = yield* makeTempDir("t3code-workspace-worktree-only-");
-          const worktreeOnlyCheckout = yield* makeTempDir("t3code-workspace-worktree-only-wt-");
-          const worktreeOnlyGitDir = path.join(worktreeOnly, ".git", "worktrees", "wt");
-          yield* fileSystem.makeDirectory(worktreeOnlyGitDir, { recursive: true });
-          yield* fileSystem.writeFileString(
-            path.join(worktreeOnly, ".git", "config"),
-            '[remote "origin"]\n\turl = git@github.com:pingdotgg/other.git\n',
-          );
-          yield* fileSystem.writeFileString(path.join(worktreeOnlyGitDir, "commondir"), "../..\n");
-          yield* fileSystem.writeFileString(
-            path.join(worktreeOnlyCheckout, ".git"),
-            `gitdir: ${worktreeOnlyGitDir}\n`,
-          );
+        yield* fileSystem.makeDirectory(path.join(repo, ".git"));
+        yield* fileSystem.writeFileString(
+          path.join(repo, ".git", "config"),
+          '[core]\n\tbare = false\n[remote "origin"]\n\turl = git@github.com:pingdotgg/t3code.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n',
+        );
+        const worktreeGitDir = path.join(repo, ".git", "worktrees", "wt");
+        yield* fileSystem.makeDirectory(worktreeGitDir, { recursive: true });
+        yield* fileSystem.writeFileString(path.join(worktreeGitDir, "commondir"), "../..\n");
+        yield* fileSystem.writeFileString(
+          path.join(worktree, ".git"),
+          `gitdir: ${worktreeGitDir}\n`,
+        );
+        yield* fileSystem.makeDirectory(path.join(noRemote, ".git"));
+        yield* fileSystem.writeFileString(path.join(noRemote, ".git", "config"), "[core]\n");
+        const submoduleGitDir = path.join(repo, ".git", "modules", "vendor");
+        yield* fileSystem.makeDirectory(submoduleGitDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(submoduleGitDir, "config"),
+          '[remote "origin"]\n\turl = ssh://gitlab.com/pingdotgg/libs/vendor.git\n',
+        );
+        yield* fileSystem.writeFileString(
+          path.join(submodule, ".git"),
+          `gitdir: ${submoduleGitDir}\n`,
+        );
+        // A repository whose sessions all ran in a linked worktree is still offered.
+        const worktreeOnly = yield* makeTempDir("t3code-workspace-worktree-only-");
+        const worktreeOnlyCheckout = yield* makeTempDir("t3code-workspace-worktree-only-wt-");
+        const worktreeOnlyGitDir = path.join(worktreeOnly, ".git", "worktrees", "wt");
+        yield* fileSystem.makeDirectory(worktreeOnlyGitDir, { recursive: true });
+        yield* fileSystem.writeFileString(
+          path.join(worktreeOnly, ".git", "config"),
+          '[remote "origin"]\n\turl = git@github.com:pingdotgg/other.git\n',
+        );
+        yield* fileSystem.writeFileString(path.join(worktreeOnlyGitDir, "commondir"), "../..\n");
+        yield* fileSystem.writeFileString(
+          path.join(worktreeOnlyCheckout, ".git"),
+          `gitdir: ${worktreeOnlyGitDir}\n`,
+        );
 
-          // Not offered: the config is unreadable, so the repository could be bare; and
-          // the main checkout is reached through a symlink into T3's own state.
-          const configBaseDir = yield* fileSystem.realPath(
-            yield* makeTempDir("t3code-scanner-base-"),
-          );
-          const links = yield* makeTempDir("t3code-workspace-links-");
-          const unknown = yield* makeTempDir("t3code-workspace-unknown-");
-          yield* fileSystem.makeDirectory(path.join(configBaseDir, "state-repo"));
-          yield* fileSystem.symlink(
-            path.join(configBaseDir, "state-repo"),
-            path.join(links, "repo"),
-          );
-          const hiddenCheckouts: Array<string> = [];
-          for (const [main, config] of [
-            [unknown, null],
-            [path.join(links, "repo"), "[core]\n"],
-          ] as const) {
-            const gitDir = path.join(main, ".git", "worktrees", "wt");
-            yield* fileSystem.makeDirectory(gitDir, { recursive: true });
-            if (config !== null) {
-              yield* fileSystem.writeFileString(path.join(main, ".git", "config"), config);
-            }
-            yield* fileSystem.writeFileString(path.join(gitDir, "commondir"), "../..\n");
-            const checkout = yield* makeTempDir("t3code-workspace-hidden-wt-");
-            yield* fileSystem.writeFileString(path.join(checkout, ".git"), `gitdir: ${gitDir}\n`);
-            hiddenCheckouts.push(checkout);
+        // Not offered: the config is unreadable, so the repository could be bare; and
+        // the main checkout is reached through a symlink into T3's own state.
+        const configBaseDir = yield* fileSystem.realPath(
+          yield* makeTempDir("t3code-scanner-base-"),
+        );
+        const links = yield* makeTempDir("t3code-workspace-links-");
+        const unknown = yield* makeTempDir("t3code-workspace-unknown-");
+        yield* fileSystem.makeDirectory(path.join(configBaseDir, "state-repo"));
+        yield* linkPath(
+          fileSystem,
+          yield* HostProcess.Platform,
+          path.join(configBaseDir, "state-repo"),
+          path.join(links, "repo"),
+        );
+        const hiddenCheckouts: Array<string> = [];
+        for (const [main, config] of [
+          [unknown, null],
+          [path.join(links, "repo"), "[core]\n"],
+        ] as const) {
+          const gitDir = path.join(main, ".git", "worktrees", "wt");
+          yield* fileSystem.makeDirectory(gitDir, { recursive: true });
+          if (config !== null) {
+            yield* fileSystem.writeFileString(path.join(main, ".git", "config"), config);
           }
+          yield* fileSystem.writeFileString(path.join(gitDir, "commondir"), "../..\n");
+          const checkout = yield* makeTempDir("t3code-workspace-hidden-wt-");
+          yield* fileSystem.writeFileString(path.join(checkout, ".git"), `gitdir: ${gitDir}\n`);
+          hiddenCheckouts.push(checkout);
+        }
 
-          const sessionDirectories = [
-            repo,
-            worktree,
-            plain,
-            noRemote,
-            submodule,
-            worktreeOnlyCheckout,
-            ...hiddenCheckouts,
-          ];
-          for (const [index, cwd] of sessionDirectories.entries()) {
-            yield* writeTranscript({
-              filePath: path.join(claudeHomePath, "projects", `-slug-${index}`, "a.jsonl"),
-              contents: claudeSessionLine(cwd),
-              mtimeMs: Date.parse(`2026-01-0${index + 1}T00:00:00.000Z`),
-            });
-          }
+        const sessionDirectories = [
+          repo,
+          worktree,
+          plain,
+          noRemote,
+          submodule,
+          worktreeOnlyCheckout,
+          ...hiddenCheckouts,
+        ];
+        for (const [index, cwd] of sessionDirectories.entries()) {
+          yield* writeTranscript({
+            filePath: path.join(claudeHomePath, "projects", `-slug-${index}`, "a.jsonl"),
+            contents: claudeSessionLine(cwd),
+            mtimeMs: Date.parse(`2026-01-0${index + 1}T00:00:00.000Z`),
+          });
+        }
 
-          const result = yield* runScan({ claudeHomePath, codexHomePath, configBaseDir });
+        const result = yield* runScan({ claudeHomePath, codexHomePath, configBaseDir });
 
-          expect(
-            result.candidates.map((candidate) => ({
-              path: candidate.path,
-              git: candidate.git,
-              threadCount: candidate.threadCount,
-            })),
-          ).toEqual([
-            {
-              path: worktreeOnly,
-              git: { remoteKey: "github.com/pingdotgg/other", repository: "pingdotgg/other" },
-              threadCount: 1,
+        expect(
+          result.candidates.map((candidate) => ({
+            path: candidate.path,
+            git: candidate.git,
+            threadCount: candidate.threadCount,
+          })),
+        ).toEqual([
+          {
+            path: worktreeOnly,
+            git: { remoteKey: "github.com/pingdotgg/other", repository: "pingdotgg/other" },
+            threadCount: 1,
+          },
+          {
+            path: submodule,
+            git: {
+              remoteKey: "gitlab.com/pingdotgg/libs/vendor",
+              repository: "pingdotgg/libs/vendor",
             },
-            {
-              path: submodule,
-              git: {
-                remoteKey: "gitlab.com/pingdotgg/libs/vendor",
-                repository: "pingdotgg/libs/vendor",
-              },
-              threadCount: 1,
-            },
-            { path: noRemote, git: { remoteKey: null, repository: null }, threadCount: 1 },
-            { path: plain, git: null, threadCount: 1 },
-            {
-              path: repo,
-              git: { remoteKey: "github.com/pingdotgg/t3code", repository: "pingdotgg/t3code" },
-              threadCount: 2,
-            },
-          ]);
-        }),
+            threadCount: 1,
+          },
+          { path: noRemote, git: { remoteKey: null, repository: null }, threadCount: 1 },
+          { path: plain, git: null, threadCount: 1 },
+          {
+            path: repo,
+            git: { remoteKey: "github.com/pingdotgg/t3code", repository: "pingdotgg/t3code" },
+            threadCount: 2,
+          },
+        ]);
+      }),
     );
 
     it.effect(
@@ -1333,93 +1331,83 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
-    it.effect.skipIf(!symlinksSupported)(
-      "excludes sandboxes reached through a symlink into the worktrees dir",
-      () =>
-        Effect.gen(function* () {
-          const path = yield* Path.Path;
-          const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
-          const codexHomePath = yield* makeTempDir("t3code-codex-home-");
-          const configBaseDir = yield* makeTempDir("t3code-scanner-base-");
-          const linkParent = yield* makeTempDir("t3code-scanner-links-");
-          const fileSystem = yield* FileSystem.FileSystem;
+    it.effect("excludes sandboxes reached through a symlink into the worktrees dir", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+        const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+        const configBaseDir = yield* makeTempDir("t3code-scanner-base-");
+        const linkParent = yield* makeTempDir("t3code-scanner-links-");
+        const fileSystem = yield* FileSystem.FileSystem;
 
-          const worktreeCwd = path.join(configBaseDir, "worktrees", "t3code", "wt-3");
-          yield* fileSystem.makeDirectory(worktreeCwd, { recursive: true });
-          const symlinkCwd = path.join(linkParent, "innocent-project");
-          yield* fileSystem.symlink(worktreeCwd, symlinkCwd);
-          yield* writeTranscript({
-            filePath: path.join(claudeHomePath, "projects", "-slug", "a.jsonl"),
-            contents: claudeSessionLine(symlinkCwd),
-            mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
-          });
+        const worktreeCwd = path.join(configBaseDir, "worktrees", "t3code", "wt-3");
+        yield* fileSystem.makeDirectory(worktreeCwd, { recursive: true });
+        const symlinkCwd = path.join(linkParent, "innocent-project");
+        yield* linkPath(fileSystem, yield* HostProcess.Platform, worktreeCwd, symlinkCwd);
+        yield* writeTranscript({
+          filePath: path.join(claudeHomePath, "projects", "-slug", "a.jsonl"),
+          contents: claudeSessionLine(symlinkCwd),
+          mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+        });
 
-          const result = yield* runScan({ claudeHomePath, codexHomePath, configBaseDir });
+        const result = yield* runScan({ claudeHomePath, codexHomePath, configBaseDir });
 
-          expect(result.candidates).toEqual([]);
-        }),
+        expect(result.candidates).toEqual([]);
+      }),
     );
 
-    it.effect.skipIf(!symlinksSupported)(
-      "excludes sandboxes recorded by their real path when the base dir is a symlink",
-      () =>
-        Effect.gen(function* () {
-          const path = yield* Path.Path;
-          const fileSystem = yield* FileSystem.FileSystem;
-          const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
-          const codexHomePath = yield* makeTempDir("t3code-codex-home-");
-          const realBaseDir = yield* fileSystem.realPath(
-            yield* makeTempDir("t3code-scanner-base-"),
-          );
-          const linkParent = yield* makeTempDir("t3code-scanner-links-");
-          const configBaseDir = path.join(linkParent, "t3-home");
-          yield* fileSystem.symlink(realBaseDir, configBaseDir);
+    it.effect("excludes sandboxes recorded by their real path when the base dir is a symlink", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+        const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+        const realBaseDir = yield* fileSystem.realPath(yield* makeTempDir("t3code-scanner-base-"));
+        const linkParent = yield* makeTempDir("t3code-scanner-links-");
+        const configBaseDir = path.join(linkParent, "t3-home");
+        yield* linkPath(fileSystem, yield* HostProcess.Platform, realBaseDir, configBaseDir);
 
-          const worktreeCwd = path.join(realBaseDir, "worktrees", "t3code", "wt-4");
-          yield* fileSystem.makeDirectory(worktreeCwd, { recursive: true });
-          yield* writeTranscript({
-            filePath: path.join(claudeHomePath, "projects", "-slug", "a.jsonl"),
-            contents: claudeSessionLine(worktreeCwd),
-            mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
-          });
+        const worktreeCwd = path.join(realBaseDir, "worktrees", "t3code", "wt-4");
+        yield* fileSystem.makeDirectory(worktreeCwd, { recursive: true });
+        yield* writeTranscript({
+          filePath: path.join(claudeHomePath, "projects", "-slug", "a.jsonl"),
+          contents: claudeSessionLine(worktreeCwd),
+          mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+        });
 
-          const result = yield* runScan({ claudeHomePath, codexHomePath, configBaseDir });
+        const result = yield* runScan({ claudeHomePath, codexHomePath, configBaseDir });
 
-          expect(result.candidates).toEqual([]);
-        }),
+        expect(result.candidates).toEqual([]);
+      }),
     );
 
-    it.effect.skipIf(!symlinksSupported)(
-      "offers an outside project reached through a link inside a symlinked base dir",
-      () =>
-        Effect.gen(function* () {
-          const path = yield* Path.Path;
-          const fileSystem = yield* FileSystem.FileSystem;
-          const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
-          const codexHomePath = yield* makeTempDir("t3code-codex-home-");
-          const projectDir = yield* fileSystem.realPath(
-            yield* makeTempDir("t3code-scanner-project-"),
-          );
-          const realBaseDir = yield* fileSystem.realPath(
-            yield* makeTempDir("t3code-scanner-base-"),
-          );
-          const linkParent = yield* makeTempDir("t3code-scanner-links-");
-          const configBaseDir = path.join(linkParent, "t3-home");
-          yield* fileSystem.symlink(realBaseDir, configBaseDir);
-          const projectLink = path.join(realBaseDir, "project-link");
-          yield* fileSystem.symlink(projectDir, projectLink);
-          yield* writeTranscript({
-            filePath: path.join(claudeHomePath, "projects", "-slug", "a.jsonl"),
-            contents: claudeSessionLine(projectLink),
-            mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
-          });
+    it.effect("offers an outside project reached through a link inside a symlinked base dir", () =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fileSystem = yield* FileSystem.FileSystem;
+        const claudeHomePath = yield* makeTempDir("t3code-claude-home-");
+        const codexHomePath = yield* makeTempDir("t3code-codex-home-");
+        const projectDir = yield* fileSystem.realPath(
+          yield* makeTempDir("t3code-scanner-project-"),
+        );
+        const realBaseDir = yield* fileSystem.realPath(yield* makeTempDir("t3code-scanner-base-"));
+        const linkParent = yield* makeTempDir("t3code-scanner-links-");
+        const configBaseDir = path.join(linkParent, "t3-home");
+        yield* linkPath(fileSystem, yield* HostProcess.Platform, realBaseDir, configBaseDir);
+        const projectLink = path.join(realBaseDir, "project-link");
+        yield* linkPath(fileSystem, yield* HostProcess.Platform, projectDir, projectLink);
+        yield* writeTranscript({
+          filePath: path.join(claudeHomePath, "projects", "-slug", "a.jsonl"),
+          contents: claudeSessionLine(projectLink),
+          mtimeMs: Date.parse("2026-01-01T00:00:00.000Z"),
+        });
 
-          const result = yield* runScan({ claudeHomePath, codexHomePath, configBaseDir });
+        const result = yield* runScan({ claudeHomePath, codexHomePath, configBaseDir });
 
-          expect(result.candidates.map(({ path, threadCount }) => ({ path, threadCount }))).toEqual(
-            [{ path: projectLink, threadCount: 1 }],
-          );
-        }),
+        expect(result.candidates.map(({ path, threadCount }) => ({ path, threadCount }))).toEqual([
+          { path: projectLink, threadCount: 1 },
+        ]);
+      }),
     );
 
     it.effect("finds the cwd on a later line when the first records carry none", () =>
@@ -1618,9 +1606,11 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         const codexHomePath = yield* makeTempDir("t3code-codex-home-");
         const t3CodeWorkspace = yield* makeTempDir("t3code-workspace-t3-");
         const terminalWorkspace = yield* makeTempDir("t3code-workspace-terminal-");
+        const cielrWorkspace = yield* makeTempDir("t3code-workspace-cielr-");
 
         for (const [name, entrypoint, cwd] of [
           ["t3.jsonl", "t3-code", t3CodeWorkspace],
+          ["cielr.jsonl", "cielr", cielrWorkspace],
           ["terminal.jsonl", "sdk-cli", terminalWorkspace],
         ] as const) {
           yield* writeTranscript({
@@ -2304,11 +2294,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
-    it.effect.each(
-      ([{ layout: "plain" }, { layout: "symlinked into Downloads" }] as const).filter(
-        ({ layout }) => layout === "plain" || symlinksSupported,
-      ),
-    )(
+    it.effect.each([{ layout: "plain" }, { layout: "symlinked into Downloads" }] as const)(
       "does not file T3 sandbox chats under the Codex project they were moved into ($layout base dir)",
       ({ layout }) =>
         Effect.gen(function* () {
@@ -2326,7 +2312,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
             realBaseDir = path.join(homeDir, "Downloads", "t3-data");
             yield* fileSystem.makeDirectory(realBaseDir, { recursive: true });
             configBaseDir = path.join(homeDir, "t3-link");
-            yield* fileSystem.symlink(realBaseDir, configBaseDir);
+            yield* linkPath(fileSystem, yield* HostProcess.Platform, realBaseDir, configBaseDir);
           }
           const projectDir = path.join(homeDir, "code", "my-project");
           const sandboxDir = path.join(realBaseDir, "worktrees", "my-project", "wt-1");
@@ -2431,11 +2417,7 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
         }),
     );
 
-    it.effect.each(
-      ([{ layout: "plain" }, { layout: "symlinked" }] as const).filter(
-        ({ layout }) => layout === "plain" || symlinksSupported,
-      ),
-    )(
+    it.effect.each([{ layout: "plain" }, { layout: "symlinked" }] as const)(
       "does not file T3 Code's chats under the Codex project they were moved into ($layout ~/.t3)",
       ({ layout }) =>
         Effect.gen(function* () {
@@ -2451,7 +2433,12 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
           if (layout === "symlinked") {
             t3CodeHome = path.join(homeDir, "elsewhere", "t3-real");
             yield* fileSystem.makeDirectory(t3CodeHome, { recursive: true });
-            yield* fileSystem.symlink(t3CodeHome, path.join(homeDir, ".t3"));
+            yield* linkPath(
+              fileSystem,
+              yield* HostProcess.Platform,
+              t3CodeHome,
+              path.join(homeDir, ".t3"),
+            );
           }
           const projectDir = path.join(homeDir, "code", "my-project");
           const t3CodeDir = path.join(t3CodeHome, "projects", "other");
@@ -3395,101 +3382,92 @@ it.layer(NodeServices.layer)("AgentSessionScanner", (it) => {
       }),
     );
 
-    for (const source of ["claudeAgent", "codex"] as const) {
-      for (const replacement of [
-        "same root",
-        "other root",
-        "symlink alias",
-        "other then same",
-      ] as const) {
-        it.effect.skipIf(replacement === "symlink alias" && !symlinksSupported)(
-          `rechecks ${source} snapshot cwd after replacement with ${replacement}`,
-          () =>
-            Effect.gen(function* () {
-              const path = yield* Path.Path;
-              const fileSystem = yield* FileSystem.FileSystem;
-              const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
-              yield* TestClock.setTime(nowMs);
-              const fixture = yield* makeTempDir("t3code-replaced-cwd-");
-              const workspace = path.join(fixture, "original");
-              const otherWorkspace = path.join(fixture, "other");
-              const alias = path.join(fixture, "alias");
-              const claudeHomePath = path.join(fixture, "claude");
-              const codexHomePath = path.join(fixture, "codex");
-              yield* fileSystem.makeDirectory(workspace);
-              yield* fileSystem.makeDirectory(otherWorkspace);
-              if (replacement === "symlink alias") yield* fileSystem.symlink(workspace, alias);
-              const filePath =
-                source === "codex"
-                  ? path.join(
-                      codexHomePath,
-                      "sessions",
-                      "2026",
-                      "08",
-                      "24",
-                      "rollout-replaced.jsonl",
-                    )
-                  : path.join(claudeHomePath, "projects", "p", "replaced.jsonl");
-              const makeContents = (cwd: string, text: string, laterCwd?: string) =>
-                [
-                  ...(source === "codex"
-                    ? [
-                        { type: "session_meta", payload: { id: "replacement-session", cwd } },
-                        { type: "event_msg", payload: { type: "user_message", message: text } },
-                      ]
-                    : [
-                        {
-                          type: "user",
-                          cwd,
-                          sessionId: "replacement-session",
-                          message: { content: text },
-                        },
-                      ]),
-                  ...(laterCwd === undefined ? [] : [{ cwd: laterCwd }]),
-                ]
-                  .map((record) => encodeTranscriptRecord(record))
-                  .join("\n");
-              yield* writeTranscript({
-                filePath,
-                contents: makeContents(workspace, "Original prompt"),
-                mtimeMs: nowMs,
-              });
+    it.effect.each(
+      (["claudeAgent", "codex"] as const).flatMap((source) =>
+        (["same root", "other root", "symlink alias", "other then same"] as const).map(
+          (replacement) => ({ source, replacement }),
+        ),
+      ),
+    )(
+      "rechecks $source snapshot cwd after replacement with $replacement",
+      ({ source, replacement }) =>
+        Effect.gen(function* () {
+          const path = yield* Path.Path;
+          const fileSystem = yield* FileSystem.FileSystem;
+          const nowMs = Date.parse("2026-08-24T12:00:00.000Z");
+          yield* TestClock.setTime(nowMs);
+          const fixture = yield* makeTempDir("t3code-replaced-cwd-");
+          const workspace = path.join(fixture, "original");
+          const otherWorkspace = path.join(fixture, "other");
+          const alias = path.join(fixture, "alias");
+          const claudeHomePath = path.join(fixture, "claude");
+          const codexHomePath = path.join(fixture, "codex");
+          yield* fileSystem.makeDirectory(workspace);
+          yield* fileSystem.makeDirectory(otherWorkspace);
+          if (replacement === "symlink alias")
+            yield* linkPath(fileSystem, yield* HostProcess.Platform, workspace, alias);
+          const filePath =
+            source === "codex"
+              ? path.join(codexHomePath, "sessions", "2026", "08", "24", "rollout-replaced.jsonl")
+              : path.join(claudeHomePath, "projects", "p", "replaced.jsonl");
+          const makeContents = (cwd: string, text: string, laterCwd?: string) =>
+            [
+              ...(source === "codex"
+                ? [
+                    { type: "session_meta", payload: { id: "replacement-session", cwd } },
+                    { type: "event_msg", payload: { type: "user_message", message: text } },
+                  ]
+                : [
+                    {
+                      type: "user",
+                      cwd,
+                      sessionId: "replacement-session",
+                      message: { content: text },
+                    },
+                  ]),
+              ...(laterCwd === undefined ? [] : [{ cwd: laterCwd }]),
+            ]
+              .map((record) => encodeTranscriptRecord(record))
+              .join("\n");
+          yield* writeTranscript({
+            filePath,
+            contents: makeContents(workspace, "Original prompt"),
+            mtimeMs: nowMs,
+          });
 
-              yield* Effect.gen(function* () {
-                const scanner = yield* AgentSessionScanner.AgentSessionScanner;
-                const scan = yield* scanner.scan;
-                expect(scan.candidates.map((candidate) => candidate.path)).toEqual([workspace]);
-                const replacementCwd =
-                  replacement === "symlink alias"
-                    ? alias
-                    : replacement === "same root"
-                      ? workspace
-                      : otherWorkspace;
-                yield* fileSystem.remove(filePath);
-                yield* writeTranscript({
-                  filePath,
-                  contents: makeContents(
-                    replacementCwd,
-                    "Replacement prompt",
-                    replacement === "other then same" ? workspace : undefined,
-                  ),
-                  mtimeMs: nowMs,
-                });
-                const outcomes = yield* scanner.recentThreads(workspace).pipe(Stream.runCollect);
-                if (replacement === "same root" || replacement === "symlink alias") {
-                  expect(outcomes).toHaveLength(1);
-                  expect(outcomes[0]).toMatchObject({
-                    _tag: "Importable",
-                    thread: { messages: [{ text: "Replacement prompt" }] },
-                  });
-                } else {
-                  expect(outcomes).toEqual([{ _tag: "Skipped" }]);
-                }
-              }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
-            }),
-        );
-      }
-    }
+          yield* Effect.gen(function* () {
+            const scanner = yield* AgentSessionScanner.AgentSessionScanner;
+            const scan = yield* scanner.scan;
+            expect(scan.candidates.map((candidate) => candidate.path)).toEqual([workspace]);
+            const replacementCwd =
+              replacement === "symlink alias"
+                ? alias
+                : replacement === "same root"
+                  ? workspace
+                  : otherWorkspace;
+            yield* fileSystem.remove(filePath);
+            yield* writeTranscript({
+              filePath,
+              contents: makeContents(
+                replacementCwd,
+                "Replacement prompt",
+                replacement === "other then same" ? workspace : undefined,
+              ),
+              mtimeMs: nowMs,
+            });
+            const outcomes = yield* scanner.recentThreads(workspace).pipe(Stream.runCollect);
+            if (replacement === "same root" || replacement === "symlink alias") {
+              expect(outcomes).toHaveLength(1);
+              expect(outcomes[0]).toMatchObject({
+                _tag: "Importable",
+                thread: { messages: [{ text: "Replacement prompt" }] },
+              });
+            } else {
+              expect(outcomes).toEqual([{ _tag: "Skipped" }]);
+            }
+          }).pipe(Effect.provide(layerScannerTest({ claudeHomePath, codexHomePath })));
+        }),
+    );
 
     it.effect("checks file identity and provider before skipping completed history", () =>
       Effect.gen(function* () {

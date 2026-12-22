@@ -84,6 +84,7 @@
   "b37aca07d3c644d9": "Se produjo un error desconocido. Vuelve a intentarlo más tarde.",
   "c8c23435e780a60c": "Actualizaciones no disponibles",
   "aecf7c98b81bef7a": "Las actualizaciones automáticas no están disponibles ahora mismo.",
+  "35e74f77abefd86a": "Plugins",
   "835247f842c92bc9": "Acerca de {appName}",
   "959e09151d75e25b": "Buscar actualizaciones...",
   "0c753e71e2dca0d0": "Ajustes...",
@@ -126,6 +127,7 @@
   "202e13f15a3dcd30": "Copiar enlace",
   "8af79268f2349f4c": "Copiar dirección de correo",
   "a9f9254d458e49fe": "Copiar imagen",
+  "d8aab1aef42f6257": "Show {appName}",
   "9c1b20fbc881de5d": "Configuración de escritorio",
   "1b14230874f19eb9": "Imágenes"
 }

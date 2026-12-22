@@ -23,6 +23,7 @@ import * as FileSystem from "effect/FileSystem";
 import { HttpClient } from "effect/http";
 import { ChildProcessSpawner } from "effect/process";
 
+import * as DesktopAttachedServer from "./DesktopAttachedServer.ts";
 import * as DesktopBackendConfiguration from "./DesktopBackendConfiguration.ts";
 import * as DesktopBackendManager from "./DesktopBackendManager.ts";
 import * as DesktopBackendRecoveryProcess from "./DesktopBackendRecoveryProcess.ts";
@@ -101,6 +102,10 @@ export class DesktopBackendPool extends Context.Service<
     readonly get: (id: BackendInstanceId) => Effect.Effect<Option.Option<DesktopBackendInstance>>;
     readonly list: Effect.Effect<readonly DesktopBackendInstance[]>;
     readonly primary: Effect.Effect<DesktopBackendInstance>;
+    /** Makes a server this app did not start the primary backend, in place of the one the app would spawn. */
+    readonly attachPrimary: (
+      server: DesktopAttachedServer.AttachedServer,
+    ) => Effect.Effect<DesktopBackendInstance>;
     readonly register: (
       spec: BackendInstanceSpec,
     ) => Effect.Effect<DesktopBackendInstance, DesktopBackendPoolInstanceAlreadyRegisteredError>;
@@ -306,6 +311,34 @@ export const layer = Layer.effect(
         ],
       ]),
     );
+    const primaryRef = yield* Ref.make<DesktopBackendInstance>(primary);
+
+    const attachPrimary: DesktopBackendPool["Service"]["attachPrimary"] = Effect.fn(
+      "DesktopBackendPool.attachPrimary",
+    )(function* (server) {
+      const attached = yield* DesktopAttachedServer.makeInstance({
+        id: DesktopBackendManager.PRIMARY_INSTANCE_ID,
+        label: configuration.resolvePrimaryLabel,
+        server,
+        onReady: desktopWindow.handleBackendReady(server.httpBaseUrl).pipe(
+          Effect.andThen(SubscriptionRef.set(primaryBackendStartup, { _tag: "Ready" })),
+          Effect.catch((error) =>
+            logBackendPoolWarning("failed to open main window for the attached server", {
+              error: error.message,
+            }),
+          ),
+        ),
+      });
+      yield* SynchronizedRef.update(instancesRef, (current) =>
+        new Map(current).set(DesktopBackendManager.PRIMARY_INSTANCE_ID, {
+          _tag: "Active",
+          instance: attached,
+          scope: Option.none(),
+        }),
+      );
+      yield* Ref.set(primaryRef, attached);
+      return attached;
+    });
 
     const register: DesktopBackendPool["Service"]["register"] = (spec) =>
       Effect.suspend(() =>
@@ -427,7 +460,8 @@ export const layer = Layer.effect(
           ),
         ),
       ),
-      primary: Effect.succeed(primary),
+      primary: Ref.get(primaryRef),
+      attachPrimary,
       register,
       unregister,
     });
@@ -453,6 +487,9 @@ export const layerTest = (
         }),
         list: Effect.succeed(Array.from(byId.values())),
         primary: Effect.succeed(primary),
+        attachPrimary: Effect.fn("DesktopBackendPool.attachPrimary")(function () {
+          return Effect.die("DesktopBackendPool.layerTest does not support attachPrimary");
+        }),
         register: Effect.fn("DesktopBackendPool.register")(function () {
           return Effect.die("DesktopBackendPool.layerTest does not support register");
         }),

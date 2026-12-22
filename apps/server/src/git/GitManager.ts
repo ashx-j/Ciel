@@ -1042,12 +1042,14 @@ export const make = Effect.gen(function* () {
       case "repo_conventions": {
         const subjects = yield* readRecentCommitSubjects(cwd);
         const agentInstructions = yield* readRepositoryInstructions(cwd, "AGENTS.md");
+        // A Claude model writes on these drivers, so it also gets the local CLAUDE.md.
+        const claudeDrivers: ReadonlyArray<string> = ["claudeAgent", "cielrClaude"];
         const isClaudeWriter =
-          settings.modelSelection.instanceId === "claudeAgent" ||
+          claudeDrivers.includes(settings.modelSelection.instanceId) ||
           (yield* providerRegistry.getProviders).some(
             (provider) =>
               provider.instanceId === settings.modelSelection.instanceId &&
-              provider.driver === "claudeAgent",
+              claudeDrivers.includes(provider.driver),
           );
         const claudeInstructions = isClaudeWriter
           ? yield* readRepositoryInstructions(cwd, "CLAUDE.md")

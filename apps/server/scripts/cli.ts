@@ -161,7 +161,7 @@ const buildExeCmd = Command.make(
         platform: cielrPlatform,
       });
       yield* Effect.log(
-        `[cli] Built dist-exe/ciel with cielr/ (cielR ${cielrLock.version}) beside it (expects client/, resource-monitor/, and the runtime-external node_modules beside it)`,
+        `[cli] Built dist-exe/ciel with cielr/ (cielR ${cielrLock.version}) beside it (expects the runtime-external node_modules beside it)`,
       );
     }),
 ).pipe(
