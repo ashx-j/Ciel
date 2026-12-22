@@ -25,6 +25,7 @@ export const cielrClaudeClient = defineProviderClient({
   modelFamilies: CIELR_ROUTES.claude.modelFamilies,
   settingsSchema: CielrClaudeSettings,
   icon: cielrIcon,
+  featured: false,
 });
 
 export const cielrChatgptClient = defineProviderClient({
@@ -34,4 +35,5 @@ export const cielrChatgptClient = defineProviderClient({
   modelFamilies: CIELR_ROUTES.chatgpt.modelFamilies,
   settingsSchema: CielrChatgptSettings,
   icon: cielrIcon,
+  featured: false,
 });

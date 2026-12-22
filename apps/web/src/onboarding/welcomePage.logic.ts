@@ -1,3 +1,4 @@
+import { providerClients } from "@t3tools/client-runtime/provider-clients";
 import {
   isProviderAvailable,
   type ProviderInstanceConfig,
@@ -53,6 +54,7 @@ export function groupWelcomeAgents(
   for (const provider of providers ?? []) {
     if (!isAllowed(provider)) continue;
     const state = welcomeAgentState(provider, settings);
+    if (state === "disabled" && providerClients.get(provider.driver)?.featured === false) continue;
     if (state === "ready") readyCount += 1;
     if (state === "checking") checking = true;
     if (isFoundState(state)) found.push({ provider, state });
