@@ -385,9 +385,9 @@ describe("partitioning with the hosts' own priority reads", () => {
       updatedAt: "2026-06-02T00:00:00Z",
     });
     const groups = partitionPullRequestsWithPriority([], [both], [both, requestedOlder, requested]);
-    expect(groups.map((group) => group.key)).toEqual(["authored", "reviewRequested"]);
-    expect(groups[0]!.entries.map((item) => item.number)).toEqual([1]);
-    expect(groups[1]!.entries.map((item) => item.number)).toEqual([2, 3]);
+    expect(groups.map((group) => group.key)).toEqual(["reviewRequested", "authored"]);
+    expect(groups[0]!.entries.map((item) => item.number)).toEqual([2, 3]);
+    expect(groups[1]!.entries.map((item) => item.number)).toEqual([1]);
   });
 
   it("lists a pull request once when another environment's authored read supplies it", () => {

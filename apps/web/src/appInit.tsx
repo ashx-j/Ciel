@@ -16,6 +16,7 @@ import { startPreviewTitleRecording } from "./browserHistoryStore";
 import { retainThreadOverlaysForThread } from "./components/chat/threadOverlayRetention";
 import { resolveWindowTitleThreadStatus } from "./components/Sidebar.logic";
 import { startBackgroundThreadAnnouncements } from "./components/BackgroundThreadAnnouncer";
+import { startSshHostKeyPromptQueue } from "./components/desktop/SshHostKeyPromptDialog";
 import { startSshPasswordPromptQueue } from "./components/desktop/SshPasswordPromptDialog";
 import { startHostFreezeToasts } from "./components/HostFreezeToastCoordinator";
 import { startKeybindingsUpdateToasts } from "./components/KeybindingsUpdateToast";
@@ -103,6 +104,19 @@ function startClientAppearance(): void {
       } else {
         root.style.removeProperty("--glass-blur");
       }
+    }
+    if (previous?.chatBackgroundDim !== settings.chatBackgroundDim) {
+      root.style.setProperty("--chat-backdrop-dim", `${settings.chatBackgroundDim}%`);
+    }
+    if (
+      previous?.chatBackgroundBlurPx !== settings.chatBackgroundBlurPx ||
+      previous.chatBackgroundCenterBlur !== settings.chatBackgroundCenterBlur
+    ) {
+      // Center blur moves the blur from the whole image to the lane behind the message column.
+      const blur = `${settings.chatBackgroundBlurPx}px`;
+      const center = settings.chatBackgroundCenterBlur;
+      root.style.setProperty("--chat-backdrop-blur", center ? "0px" : blur);
+      root.style.setProperty("--chat-backdrop-center-blur", center ? blur : "0px");
     }
     if (
       previous?.fontFamilySans !== settings.fontFamilySans ||
@@ -299,6 +313,7 @@ export function startAppServices(): AppRouter {
   startBackgroundThreadAnnouncements(appAtomRegistry, router);
   startThreadVisitedMigration(appAtomRegistry);
   startSshPasswordPromptQueue();
+  startSshHostKeyPromptQueue();
 
   startKeybindingsUpdateToasts();
   startSlowRpcRequestToasts();

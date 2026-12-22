@@ -552,11 +552,16 @@ const readPageMetrics = async (cdp: CDPSession) => {
 // in any capture it shrinks.
 export const captureViewport = async (
   cdp: CDPSession,
-  options: { readonly format: "png" | "jpeg"; readonly quality?: number },
+  options: {
+    readonly format: "png" | "jpeg";
+    readonly quality?: number;
+    readonly optimizeForSpeed?: boolean;
+  },
 ) => {
   const capture = cdp.send("Page.captureScreenshot", {
     format: options.format,
     ...(options.quality === undefined ? {} : { quality: options.quality }),
+    ...(options.optimizeForSpeed ? { optimizeForSpeed: true } : {}),
   });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<never>((_, reject) => {

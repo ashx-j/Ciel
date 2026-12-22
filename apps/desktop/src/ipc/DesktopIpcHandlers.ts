@@ -9,6 +9,7 @@ import {
 } from "./methods/appleSpeech.ts";
 import * as DesktopIpc from "./DesktopIpc.ts";
 import { installNotificationBadge } from "./methods/notificationBadge.ts";
+import { installPluginCommands } from "./methods/pluginCommands.ts";
 import { getClientSettings, setClientSettings } from "./methods/clientSettings.ts";
 import { getConnectionCatalog, setConnectionCatalog } from "./methods/connectionCatalog.ts";
 import {
@@ -17,6 +18,7 @@ import {
   setLocalEnvironmentEnabled,
 } from "./methods/localEnvironment.ts";
 import {
+  discoverLanServers,
   getAdvertisedEndpoints,
   getServerExposureState,
   setServerExposureMode,
@@ -29,6 +31,7 @@ import {
   fetchSshEnvironmentDescriptor,
   fetchSshSessionState,
   resolveSshHost,
+  resolveSshHostKeyPrompt,
   resolveSshPasswordPrompt,
 } from "./methods/sshEnvironment.ts";
 import {
@@ -96,6 +99,7 @@ import {
 export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers")(function* () {
   const ipc = yield* DesktopIpc.DesktopIpc;
   yield* installNotificationBadge();
+  yield* installPluginCommands();
   yield* PreviewIpc.installPreviewEventForwarding();
 
   yield* ipc.handle(AppActivationIpc.setReady);
@@ -143,10 +147,12 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(bootstrapSshBearerSession);
   yield* ipc.handle(fetchSshSessionState);
   yield* ipc.handle(resolveSshPasswordPrompt);
+  yield* ipc.handle(resolveSshHostKeyPrompt);
 
   yield* ipc.handle(getServerExposureState);
   yield* ipc.handle(setServerExposureMode);
   yield* ipc.handle(getAdvertisedEndpoints);
+  yield* ipc.handle(discoverLanServers);
 
   yield* ipc.handle(getWslState);
   yield* ipc.handle(setWslBackendEnabled);

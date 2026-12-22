@@ -25,6 +25,7 @@
   "eebc538e25b09fe2": "La política de {organization} no permite importar cookies del navegador.",
   "7642a133db05f164": "La política de {organization} no permite abrir los servidores locales de esta máquina en otros dispositivos.",
   "e0856d6a402ad821": "La política de {organization} no permite comandos de diseño de worktrees de proyectos.",
+  "767baa46791fbdd6": "Prepara el contexto mientras el agente trabaja con {providers}. En pruebas con Codex, las pausas pasaron de 7–8 segundos a unos 20 ms. Codex necesita compactación remota v2 y aplica los cambios en el siguiente turno.",
   "39f6771b49f9b3b6": "Usar valor predeterminado",
   "45bb0e90e1c42046": "Cuando vuelvas",
   "d8fa0a55446bbb0d": "Antes de que caduque la caché (beta)",
@@ -2839,6 +2840,16 @@
   ],
   "921be6ec5588b322": "{plugin} hit an error",
   "939740d16d01d113": "Part of it stopped working until the plugin reloads.",
+  "499e71af86299eb6": "{shortcut} is taken",
+  "494d55560e49ce81": "Another app uses it, so {plugin}''s \"{command}\" has no global shortcut.",
+  "63a7183ba2633f72": "{holderPlugin}''s \"{holderCommand}\" uses it, so {plugin}''s \"{command}\" has no global shortcut.",
+  "bc9e8fa4265bed70": "Your SnapShot shortcut uses it, so {plugin}''s \"{command}\" has no global shortcut.",
+  "24cd9634d274140a": "{shortcut} isn't a valid shortcut",
+  "6026b856bc359e86": "The desktop app can't bind it, so {plugin}''s \"{command}\" has no global shortcut.",
+  "f7086f2beafcdafc": "{shortcut} needs a modifier key",
+  "a4647ffaa31d572e": "Without Ctrl or Alt, or Command on macOS, it would take that key from every app, so {plugin}''s \"{command}\" has no global shortcut.",
+  "76d23863b22783db": "{shortcut} doesn't work on Wayland",
+  "33f7895f2ebf1b13": "Wayland doesn't let the desktop app bind global shortcuts, so {plugin}''s \"{command}\" has no global shortcut.",
   "5fb4c9e1733eeca9": "{name} has no {manifest}, so it is not a Ciel plugin.",
   "af3bf569d3f95265": "{name} is too large. A plugin folder can have up to {files} files and {megabytes} MB. Build the plugin and add the folder with only what it needs.",
   "c5de9ed1a09d70d7": "{name} is too large. A plugin folder can have up to {files} files and {megabytes} MB, and most of it is in {entry}. Build the plugin and add the folder with only what it needs.",
@@ -3161,6 +3172,7 @@
   "da13069e7a3a8ffd": "Expandir el cuadro de mensaje",
   "d3356b4524173b25": "Activa un proveedor en Ajustes",
   "3d3f30f1a1c4fc52": "Pregunta lo que quieras...",
+  "f6f962de62b3e462": "Pregunta lo que quieras",
   "305d6d72f1220d98": "Buscando la pull request...",
   "cf855794f7b8ddb5": "Buscando skills del espacio de trabajo...",
   "e159e35b83a86404": "Buscando archivos del espacio de trabajo...",
@@ -3323,6 +3335,7 @@
   "f59314a884aae1ff": "Predeterminado",
   "ed3b9ada396031c5": "Normal",
   "3bd2282029241bc5": "Rápida",
+  "caaef21e8722857d": "Modo rápido",
   "9fe9687b0d482c7d": "Cancelar",
   "be5989cafc1c0759": "Rechazar",
   "98392ae1bfb83082": "Permitir siempre en esta sesión",
@@ -3420,8 +3433,7 @@
     " para empezar"
   ],
   "99c183d2407cd36d": "Añade un proyecto para empezar",
-  "06b6bb85f2e34802": "¿Qué construimos en {project}?",
-  "5a405f15d9985bd6": "¿Qué construimos?",
+  "0cdf0f772aa775d2": "Iniciando un hilo en {project}",
   "613f8257a433cec4": "Multimedia",
   "e3baa1d5c822a835": "Mostrar captura de pantalla",
   "267cc83b60e5e771": "Mostrar JSON de accesibilidad",
@@ -3661,31 +3673,9 @@
   "9f53a68da14181e5": "No se pudo cargar el trabajo. Haz clic para reintentarlo.",
   "2e5c8e3a72fe169b": "Cargando el historial de trabajo",
   "70267e0b78c1df51": "Envía un mensaje para empezar la conversación.",
-  "fcb06624d70ce0f1": [
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "k": "_gt_value_2",
-      "v": "v"
-    },
-    {
-      "t": "ArrowRightIcon",
-      "i": 3
-    },
-    {
-      "i": 4,
-      "k": "_gt_value_4",
-      "v": "v"
-    },
-    " tokens"
-  ],
-  "2f41c67ef702413b": [
-    "Contexto compactado ",
+  "34cd7ecdba15034c": "Contexto compactado",
+  "0ef507551b6c4248": [
+    "(",
     {
       "i": 1,
       "k": "_gt_value_1",
@@ -3700,7 +3690,7 @@
       "k": "_gt_value_3",
       "v": "v"
     },
-    " tokens"
+    " tokens)"
   ],
   "5e304d3afa0b58f1": "Cortado por una redirección",
   "60a0764e22592973": "Modelo nuevo",
@@ -3773,6 +3763,11 @@
   "d47ad54e98d33190": "El panel derecho no está disponible",
   "7e4b0afa9879fd43": "Restaurar el tamaño del panel",
   "8381e38420ae57f3": "Maximizar el panel",
+  "e9ff1d25e9c9c45e": "No se pudo guardar la clave. Inténtalo de nuevo.",
+  "f328fbfb33490200": "Clave de API detectada",
+  "c2ca1458ae40d4ec": "Guarda la clave en un archivo privado durante 24 horas. Ciel pega la ruta del archivo en el chat.",
+  "b743aaea0b186bba": "Pegar como texto",
+  "d62ed17d1c3a02ea": "Guardar en privado",
   "7d49da3c635828ce": "La API del portapapeles no está disponible al copiar el plan.",
   "ef0e4fcee07194f4": "No se pudo copiar el plan al portapapeles.",
   "7e2c4488f8ea9b23": "No se pudo copiar el plan",
@@ -3946,6 +3941,9 @@
   ],
   "58ac05b9fbce58ce": "Deteniendo...",
   "4bf9327818b58241": "Detener",
+  "ca044defb833e55e": "Waiting for",
+  "33e82fd4a68c73ef": "Running",
+  "bc40b89717bf7cb1": "Stop all",
   "8fe132a05b04a8dc": [
     "Este hilo se ejecutó por última vez en ",
     {
@@ -4826,8 +4824,28 @@
   "db17fa37872a436a": "Falló la instantánea",
   "e84541d1c938a462": "Captura {id}: {error}",
   "6b53bd2fc7aaf21e": "Vuelve a intentar la captura.",
+  "aed17ea1183fca8d": "Esta solicitud ha caducado. Vuelve a intentar conectarte.",
+  "91cab82f96717bea": "Si conoces la huella de la máquina, comprueba que coincide. Ciel la recuerda y se niega a conectarse si alguna vez cambia.",
+  "ca919cf0b253d044": "¿Confiar en esta máquina?",
+  "4968facf314d647f": [
+    "Ciel no se ha conectado antes a ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    ". La máquina se identifica con esta huella de clave."
+  ],
+  "b8abbab1fd431910": "Confiar y conectar",
   "ff734d1382e017f3": "Falló la solicitud de verificación SSH.",
   "d2e686fdfa6ea0d5": "Esta solicitud de verificación SSH caducó. Vuelve a intentar conectarte.",
+  "3a118b6668bfecc3": "No volver a preguntar en esta máquina",
+  "cd1e507bc206cc13": "Ciel añade su propia clave SSH a la máquina y a partir de ahora inicia sesión con ella.",
+  "1c26f62937f27d39": "Las claves SSH pueden sustituir a una contraseña, pero tu servidor puede seguir pidiendo un código de verificación.",
   "f76ea65218a25f9f": "Verificación SSH necesaria",
   "e3da542cf586e267": [
     "Introduce la contraseña o el código de verificación que pide",
@@ -4843,7 +4861,6 @@
     },
     ". Ciel pasa tu respuesta al proceso SSH local y la mantiene en memoria para reutilizarla con este host. Ciel no la escribe en el disco."
   ],
-  "1c26f62937f27d39": "Las claves SSH pueden sustituir a una contraseña, pero tu servidor puede seguir pidiendo un código de verificación.",
   "7ac4455553fe632a": "Continuar",
   "7f8953447668d0be": "Se agotó el tiempo del comando de plegado.",
   "650a0c4c97430f03": "No se pudo cambiar la postura de plegado.",
@@ -5618,19 +5635,56 @@
   "9a50b20569f2c9e7": "No se pudieron cargar tus ajustes guardados.",
   "78e6695aa09197ea": "Ciel no pudo confirmar este espacio de trabajo.",
   "573a9e6b17f4e9e3": "Recargar",
-  "d6c31ff9bb97570e": "Se alcanzó el límite de escaneo. Puede que falten algunos proyectos o conversaciones.",
+  "6dda7d41c8ce826b": "No se pudo añadir esa máquina.",
+  "39d556ff64ded4b4": "En tu red",
+  "78fe566629329484": "Añadir {name}",
+  "ca3202650329da4c": "Token de emparejamiento",
+  "1db7acce0f66f678": "Token de ciel pair",
+  "516ee4643142eaa2": "Máquina que añadir por SSH",
+  "d917c9de1e1a00ad": "Enlace de emparejamiento",
+  "dc51c934660723ad": "user@host o un nombre de tu configuración SSH",
+  "6627f5d804bac724": "Este equipo",
+  "75aa16ade5095511": "Omitir por ahora",
+  "4abb24d836ca2536": "Copiar",
+  "445511757fcd365a": "Conectando…",
+  "da9ea829d0a7e1f0": "Añadir",
+  "768a43e55fa58bb2": "Añade tus otras máquinas",
+  "85d42bb9a461f2d1": "Ciel puede ejecutar agentes en tus otras máquinas. Indica una a la que accedas por SSH, y Ciel instala allí su servidor y se conecta a él.",
+  "f939f269b6b99cb2": "Ciel puede ejecutar agentes en tus otras máquinas. Cada una necesita el servidor de Ciel, y un solo comando lo instala.",
+  "109e74463dc276f8": "Conectando. La primera vez, Ciel se instala allí, lo que puede tardar un minuto.",
+  "784300d9f70d761b": "Conectando.",
+  "071174c51f84ed3e": "Ejecuta esto en un terminal de la otra máquina",
+  "41c7b7b355577e58": "Instala Ciel en Linux, permite que tu red local llegue a él y muestra un enlace de emparejamiento.",
+  "0fa79beb905a4fdc": "Pega el enlace que muestra",
+  "c8b480f14964fa73": [
+    "¿Ciel ya está en esa máquina? Ejecuta ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    " allí para obtener un enlace."
+  ],
+  "22415f9e3364e20e": "De tu configuración SSH",
+  "0ac8e20f5e85f46c": "¿Sin SSH en esa máquina? Usa un enlace de emparejamiento",
+  "ad7177c320faa811": "Usar SSH en su lugar",
+  "5062a410edb4f60d": "Puedes añadir máquinas más tarde en Ajustes.",
+  "82e3634c640ed980": "Lista",
+  "fc05a3512bf05489": "Comprobando…",
+  "3192bf72bf0fd252": "Configurar un agente",
   "da6f86321113fb7b": "Esta conexión no puede importar proyectos ni historial de hilos.",
   "1cdf16e5edb6bd99": "este equipo",
   "8893cd596459e03f": "Terminando la configuración",
   "761c68c5ba05cd29": "Un momento.",
-  "bfce9883d7ef1bf7": "Parte del historial no se importó",
+  "5e0e380e1154b19b": "No se importó todo",
+  "538f609b70627234": "{count, plural, one {No se pudo añadir {count} proyecto.} other {No se pudieron añadir {count} proyectos.}}",
+  "ed2f3077617c32f8": "No se pudo importar parte del historial de hilos.",
   "7f1520773b596b7a": "{count, plural, one {Se importó {count} hilo} other {Se importaron {count} hilos}}",
   "b923ddc935ea2555": "No se pudo terminar la configuración",
   "152184c4aefef5d1": "No se pudieron guardar tus ajustes. Vuelve a intentarlo.",
   "23ec0110d2170502": "Te damos la bienvenida",
   "fd8f75f97a5c0e6d": "Importando…",
   "cd609620fafff02b": "{count, plural, one {Importar {count} proyecto y empezar} other {Importar {count} proyectos y empezar}}",
-  "99decfb4ea686b61": "Importar hilos y empezar",
   "88ddebac4d96eb62": "Empezar",
   "9877b52c6722fe99": "No se pudo activar {agent}",
   "15903f7ea6a43f95": "{action}: {agent}",
@@ -5646,12 +5700,7 @@
   "598d1d38b945c279": "Añadir más agentes",
   "615a8310fb4afa0b": "Configurar un agente",
   "878c6bcda7eb5adc": "No se pudieron comprobar los proyectos. {error}",
-  "e6bcf138d25188d7": "{count, plural, one {Importar {count} proyecto y sus hilos} other {Importar {count} proyectos y sus hilos}}",
-  "d72f296745294c3a": "Importar proyectos y sus hilos",
   "18d144bcd97f0371": "Ocultar",
-  "54fc1526df1c0cce": "{count, plural, one {Revisar {count}} other {Revisar los {count}}}",
-  "bd2304f25f6f999e": "{selected, plural, one {{selected} de {total} seleccionado} other {{selected} de {total} seleccionados}}",
-  "228cd9fd55a55070": "No se pudieron volver a comprobar los proyectos. {error}",
   "a8c7bd8349214c14": "No se pudo guardar la configuración de Codex",
   "5d973795984549fc": "Instalar",
   "4c180d45134b7da4": "Revisa el comando y pulsa Enter para ejecutarlo.",
@@ -5660,9 +5709,7 @@
   "f3889aa139ecefa7": "Instalar {agent}",
   "b79e42281b0acc9e": "{count, plural, one {Se importó {count} hilo.} other {Se importaron {count} hilos.}}",
   "686dd0744640be73": "{count, plural, one {No se pudo importar {count} hilo.} other {No se pudieron importar {count} hilos.}}",
-  "ce247a620407cec4": "{count, plural, one {Se importó {count} hilo. Parte del historial de hilos no se pudo importar.} other {Se importaron {count} hilos. Parte del historial de hilos no se pudo importar.}}",
   "a0fd24f965eb070b": "No se pudo importar el historial de hilos.",
-  "a506c135c2183ac3": "{count, plural, one {{count} carpeta} other {{count} carpetas}}",
   "efc48b9736a534bc": "ahora",
   "c13271db140ebbbb": "Te damos la bienvenida a Ciel",
   "3cc77f9daa7eeafd": [
@@ -5679,8 +5726,14 @@
     },
     "."
   ],
-  "501ce2d99da8bfd1": "Configura un agente para empezar.",
-  "216ab7514aea1d61": "Empezar sin agente",
+  "a6d3661c2829473e": "Configura un agente para continuar.",
+  "213af6e148b238ba": "Continuar sin agente",
+  "d77b6dd21b7edc01": "Ya añadidos",
+  "7403c723c0ec360d": "No se encontraron proyectos",
+  "76e446f5c28bd758": "Importar desde {source}",
+  "e02767564e6fc0ae": "Añade tu primer proyecto",
+  "fcb059c4dd992d04": "Añadir un proyecto",
+  "5316e49de93aa61f": "Elige una carpeta, clona un repositorio o empieza uno nuevo",
   "f77d000c0710f066": "Activar",
   "4ed27bf946e504db": "Configurar",
   "7a26eaacff0607f7": [
@@ -5692,25 +5745,7 @@
     },
     "…"
   ],
-  "479c0cfec556167f": [
-    "Buscando proyectos en tu historial de ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    },
-    "…"
-  ],
-  "45194b35dc6d858a": [
-    "De tu historial de ",
-    {
-      "i": 1,
-      "k": "_gt_value_1",
-      "v": "v"
-    }
-  ],
   "2eb756ce7da7d95d": "Listo",
-  "fc05a3512bf05489": "Comprobando…",
   "cade8b9f59f4b690": [
     "Ejecuta",
     " ",
@@ -5726,7 +5761,6 @@
     " ",
     "en esta terminal."
   ],
-  "9d9b9624c7bd95df": "Otras carpetas",
   "d812fd8729a382df": [
     "Añadido a ",
     {
@@ -5760,6 +5794,22 @@
     "."
   ],
   "f5d986fad54b4670": "Añadir al PATH",
+  "c404674ac931b4cd": "Conectando…",
+  "4a844955db4e63af": "Inicia sesión en esta máquina",
+  "438b17ce307c4e44": [
+    "Introduce lo que pide ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    ". Ciel lo pasa a SSH y no lo escribe en el disco."
+  ],
+  "e84af159f721fc19": "Paso {number} de {total}",
   "7f5a37821edc1814": "Permitido",
   "86a2917f997a6e61": "Permitir",
   "40baaf84b74b6875": "No se pudieron comprobar los permisos. Lo volveremos a intentar automáticamente.",
@@ -6419,6 +6469,9 @@
   "1df18577b47fe833": "Nadie con acceso coincide.",
   "605ed234cd084078": "No se pudo leer quién tiene acceso.",
   "3e63297ce2f404d6": "Ya se ha pedido",
+  "665abe47a0f4612b": "Comprobaciones fallidas",
+  "6d7ada707cae4c31": "Conflictos",
+  "1f17e910bd35a7f8": "Cambios solicitados",
   "ad822604a0059e71": "coincide en la descripción",
   "3625557b4fc8ba68": "Coincide en la descripción",
   "ff1f73cd2455d0f6": "No hay ningún método de fusión disponible para este repositorio.",
@@ -6626,9 +6679,6 @@
   "4df7e2ef5ba0996e": "Filtrar por estado",
   "aa438f6db9597d39": "Filtrar por participación",
   "97741cf036d64f60": "Filtrar por host",
-  "0a5b811066a10ee6": "Ruta de navegación de pull requests",
-  "d650b40b3b6eab7b": "Filtrar por proveedor",
-  "15edc3a1b4b9d332": "Todos",
   "54f15ec501a87fa2": "Actualizar pull requests",
   "3e68dc9ebf575f54": "Pull requests",
   "17254ae3d749b406": "La API del portapapeles no está disponible al copiar el enlace de la {term, select, mr {merge request} cr {solicitud de cambios} other {pull request}}.",
@@ -6817,6 +6867,15 @@
   "9b24ef052b321e57": "Introduce un host de backend y un código de emparejamiento.",
   "3e20f17f71edf0ad": "Usa la configuración SSH local, el agente y los túneles para el backend.",
   "e147ee6a5a38e6cd": "Host",
+  "38a6d9ba4e5d3c3f": [
+    "Comprueba la dirección en el servidor e introduce el token de ",
+    {
+      "t": "code",
+      "i": 1,
+      "c": "ciel pair"
+    },
+    "."
+  ],
   "5e11277c0af743da": "Pega aquí una URL de emparejamiento completa para rellenar ambos campos automáticamente.",
   "5cb52026e1ff75f1": "Host o alias SSH",
   "41f365a84e96f8ec": "Cargando hosts…",
@@ -6936,9 +6995,6 @@
   "cda243654f5bf0a7": "Restablecer las animaciones de paneles al valor predeterminado",
   "c5e730293c781df4": "Restablecer la identificación del entorno al valor predeterminado",
   "11385321578620f5": "Identificación del entorno",
-  "c9f0ae0132e5debb": "Mantén los controles de rama y worktree debajo del cuadro de mensaje después de que empiece un hilo.",
-  "997a837b4d1a3c62": "Restablecer el contexto del cuadro de mensaje al valor predeterminado",
-  "170455e28b72bdb0": "Mantener visible el contexto del cuadro de mensaje en los hilos activos",
   "8e944f7583a727fd": "Desarchivar",
   "9e4e731164d1d283": "Desarchivar {title}",
   "8e4a82fb94d107bb": "No se pudo desarchivar el hilo",
@@ -6971,7 +7027,6 @@
   "b463498eb60d012a": "No se pudo copiar el código de emparejamiento",
   "aae314b2280acb6a": "No se puede copiar al portapapeles",
   "bd9006753fdddbd9": "Se muestra el valor completo.",
-  "d917c9de1e1a00ad": "Enlace de emparejamiento",
   "c6c1dd8adab73cf5": "Enlace creado a las {time}",
   "94acd731773b99c7": "Ámbitos del enlace de emparejamiento",
   "e5b2f1800e17c1d2": "Mostrar enlace",
@@ -7878,7 +7933,6 @@
   "2d3dc930fd1cdd55": "desde {source}: {summary}",
   "911bc3bcde1aba3b": "{count, plural, one {# vínculo entrante} other {# vínculos entrantes}}",
   "930f9e01fc4591b4": "Desactivado",
-  "445511757fcd365a": "Conectando…",
   "aabd9632196ee7e5": "Reconectando…",
   "4a84ad9b7f8e4909": "Cargando vínculos…",
   "9c88c8e716354091": "No se pudieron cargar los vínculos",
@@ -7986,6 +8040,9 @@
   "a6a6dc235b108747": "Permite que los agentes usen el navegador compartido. Los proyectos pueden anularlo.",
   "ea5fed973bfc1aca": "Restablecer el acceso predeterminado al navegador al valor predeterminado",
   "19e1f74805f4a1fb": "Acceso de agentes al navegador",
+  "cfa898762120d28d": "Pixel density of browser tabs this server streams. 1x streams about twice as fast but looks soft on high-density screens. Applies after the server restarts.",
+  "e3e90e65e7b8930d": "Reset streamed browser pixel density to default",
+  "f3b17a7c74ace80b": "Streamed browser pixel density",
   "b395b88284e3bca2": "Muestra la vista previa flotante cuando un agente abre un navegador o dispositivo, salvo que el agente indique lo contrario.",
   "6aadfd59cf60b4b5": "Restablecer mostrar automáticamente la vista previa flotante al valor predeterminado",
   "e4a7ec61190bc1f9": "Mostrar automáticamente la vista previa flotante",
@@ -8216,6 +8273,7 @@
   "d52b3d6bf9f2a013": "Mixto",
   "13e86eb5d8287a71": "Muestra un mensaje siguiente previsto en el cuadro de mensaje vacío tras un turno de Claude o Codex. Tab lo usa. Cada uno es una solicitud extra en caché de tu plan. Requiere Codex 0.165+. Los hilos de Claude se actualizan al reiniciar.",
   "d4b2a2ec812aafb0": "Sugerir el siguiente prompt",
+  "4fd62ecdaafad38f": "Compactación en segundo plano",
   "298c7150a7621c80": "Hosts de dispositivos Simlock",
   "2e4d7c3e1c44ca09": "En un Mac, clona los nuevos worktrees desde un checkout en caché en la carpeta de inicio de Ciel en lugar de escribir cada archivo. Usa el checkout normal de Git cuando no puede. Al desactivarlo se elimina la caché.",
   "f9904f78d3003f58": "Checkout rápido de worktrees",
@@ -8247,6 +8305,9 @@
     },
     ". Es una versión alfa que puede cambiar o fallar. Ciel nunca instala Simlock."
   ],
+  "ceb5bdabc39fa4ea": "Buscar servidores en la red local",
+  "dc713a1062d3b9b2": "No se pudo buscar en la red local. Vuelve a intentarlo o introduce el host abajo.",
+  "89ee4e1ddb9db990": "No se encontraron servidores nuevos. Comprueba que el acceso a la red esté activado y que ambos dispositivos estén en la misma red.",
   "3836976622328d61": "Qué pueden hacer allí los agentes de aquí",
   "b20c269e7ad96f42": "Un agente nunca tiene allí más acceso que su propio modo aquí. Por debajo del acceso total, solo puede cambiar los hilos que inició este vínculo, no los hilos, proyectos ni ajustes propios de esa máquina.",
   "4474db19bf5700c9": "Otra dirección…",
@@ -8762,19 +8823,23 @@
   "6be86a17d8d0a4d7": "Actualizando",
   "a9e6030663c96f18": "Instalar {version}",
   "9830a1c71816a262": "Actualizar ahora",
-  "1613e6d0303bb4d2": "Seleccionar {provider}",
   "d82f4bc0bf95323b": "Actualizando · {progress}",
   "b4c59aa205b3d30a": "Restablecer la activación de {provider} al valor predeterminado",
   "65835a837c643c09": "Restablecer al ajuste del dispositivo",
-  "aea940c95ef946b1": "Activar {provider}",
   "74abd6f7968e9fe0": "Eliminar la instancia {instanceId}",
-  "eee76b40711fd902": "Controlador",
+  "aea940c95ef946b1": "Activar {provider}",
   "21d0ef064eefa159": "Estado",
+  "eee76b40711fd902": "Controlador",
+  "288c2d92df27a68c": "Modelos",
+  "75191b82aba347d7": "{count, plural, one {{count} oculto} other {{count} ocultos}}",
+  "e0810db5db59b5bf": "Done",
+  "df3cf096dc75d93f": "Edit",
   "f31ce60f3f118c0d": "Nombre visible",
   "c45028de5c2f6cbb": "Etiqueta de la instancia",
-  "cf69675106e4bf46": "Configuración",
-  "22078dd501ba3102": "Entorno de ejecución",
-  "288c2d92df27a68c": "Modelos",
+  "4e46d93e383d27fa": "Reset to defaults",
+  "070fdef38aee308e": "Removes this provider's saved settings.",
+  "b0481e41f335f1d2": "Restablecer los ajustes del proveedor {provider} al valor predeterminado",
+  "b855019619f4c3d8": "Reset",
   "68a76cecbc1e0b6d": "Añadir variable",
   "e141c49816ed7a1f": "Anulado para este proyecto",
   "ab4e8ccc69c28a8c": [
@@ -8787,6 +8852,7 @@
     }
   ],
   "04f54f84318fea01": "o actualiza manualmente con",
+  "0d5b3b39f92c04e4": "Quitar proveedor",
   "7138ee745e248c17": [
     "Esta instancia usa",
     " ",
@@ -8802,7 +8868,6 @@
     ", que no está disponible en esta compilación. Se conserva su configuración."
   ],
   "b534d4cd528ede39": "Las preferencias de modelos y los modelos personalizados se guardan en el entorno seleccionado y se comparten entre los dispositivos conectados.",
-  "caaef21e8722857d": "Modo rápido",
   "a860db2b1bb3aa31": "Sin razonamiento",
   "3b67fce5df949e14": "Introduce el slug de un modelo.",
   "18960889a6495ebf": "Ese modelo ya está integrado.",
@@ -8812,7 +8877,6 @@
   "e988564bf678ea40": "Activar todos",
   "e9b965739869e86f": "Desactivar todos",
   "2439b61eb85cb5be": "{count, plural, one {{count} favorito} other {{count} favoritos}}",
-  "75191b82aba347d7": "{count, plural, one {{count} oculto} other {{count} ocultos}}",
   "d318e899fdd202ff": "Ningún modelo coincide.",
   "9c3e12c7db9ab3d7": "Este proveedor aún no ha informado de ningún modelo.",
   "69c75bdf9ec757d2": "Todos",
@@ -8894,7 +8958,7 @@
   "645c01974c7f9b1c": "¿Restablecer el proveedor {provider} a sus valores predeterminados?",
   "1d93f73e64764962": "También se desactivará.",
   "44eac2e9f0540171": "No se pudo restablecer la instancia del proveedor",
-  "e58b52d05807b929": "Actualizando proveedores",
+  "6f12b76458e2ac1a": "Refresh provider status",
   "1d7cade347f52bbd": "Permisos limitados",
   "c165e95dd1b35bfd": "Esta sesión puede ver los proveedores de {environment}, pero no cambiar sus ajustes.",
   "909f245bc73b0f32": "Esta instancia del proveedor ya no está disponible en este dispositivo.",
@@ -8906,9 +8970,8 @@
   "0e6c155d1fa85649": "Reducir el intervalo de comprobación de estado de proveedores",
   "aca42a9ff5f0242d": "Intervalo de comprobación de estado de proveedores en segundos",
   "6d23b21d23259063": "Aumentar el intervalo de comprobación de estado de proveedores",
-  "b0481e41f335f1d2": "Restablecer los ajustes del proveedor {provider} al valor predeterminado",
-  "1a0c999db1e9896a": "Añadir proveedor",
   "5f4280344b1853ea": "Actualizar estado del proveedor",
+  "1a0c999db1e9896a": "Añadir proveedor",
   "b298eb788d3443ee": "Configuración de Antigravity",
   "21668b75015a6d1d": "Dispositivo que ejecuta este proveedor.",
   "b9ddc0d5fbea1b16": "Configuración no disponible",
@@ -8928,6 +8991,7 @@
   "4dfb87332675da72": "Falló la configuración del proveedor.",
   "33bd075fbcde88a2": "¿Quitar el runtime de Antigravity descargado de {environment}? Se conservan el inicio de sesión de Google y el historial de los hilos.",
   "1ab98e8059875ed1": "Quitando runtime",
+  "22078dd501ba3102": "Entorno de ejecución",
   "9274c5a7e8fb2404": "Instala y gestiona Antigravity.",
   "35615b4203c5edee": "Descarga de Antigravity",
   "fefc0f1520b2f872": "Cancelando la instalación",
@@ -9333,7 +9397,6 @@
     },
     "?"
   ],
-  "0d5b3b39f92c04e4": "Quitar proveedor",
   "c52bdbe39649742c": [
     "Nada lee de ",
     {
@@ -9423,11 +9486,13 @@
   "943047215ad556d5": "Buscar actualizaciones",
   "a474bef3f2ff5815": "Actualización disponible.",
   "8bf01d9bb1aee8ad": "Versión actual de la aplicación.",
+  "1450a7c132a9bdf5": "This preview build updates to newer prereleases.",
   "04252d1e180b2731": "{policy} Las compilaciones Nightly no están disponibles; cambia a Stable para seguir recibiendo actualizaciones.",
   "7636fc45b55353dd": "{policy} Las compilaciones Nightly no están disponibles.",
   "c14b0386a7b5ea1e": "{count, plural, one {{count} máquina aún ejecuta {track}.} other {{count} máquinas aún ejecutan {track}.}}",
   "d549b07e6da417d6": "Cambia esta app y todas las máquinas conectadas cuya base de datos admita la versión de destino.",
   "a7963e0a4a243657": "Canal de actualizaciones",
+  "212f118675551539": "Preview",
   "0dbc9c6e12b33a8f": "Cambia el canal de versiones de la app alojada.",
   "fe5ee6266a8106e0": "Tema",
   "3540317917c8f48b": "Seguir al sistema",
@@ -9447,7 +9512,6 @@
   "20e3a8aab5f9426a": "Posponer hasta que se restablezcan los límites",
   "beef8e501e1ac466": "Opciones de posponer",
   "81cf438219f0a618": "Ajuste de línea",
-  "8dc3e3036cfebeaa": "Contexto del cuadro de mensaje",
   "95be9d8739887c7f": "Estado predeterminado de los archivos del diff",
   "04fb467bba7698e2": "Cambios de espacios en blanco en el diff",
   "71d047b3f6ea9497": "Abrir los paneles de pull requests y cambios de forma proactiva",
@@ -11201,6 +11265,7 @@
   "bc0b409d89ce086e": "beta flujo de trabajo workflow ejecuciones duraderas automatización pasos programación webhook carpeta",
   "4b2669dcdb7d3776": "workflow flujo historial retención eliminar antiguas ejecuciones omitidas webhook history retention skipped runs",
   "4a21cf825a2045b0": "beta tab autocompletar predecir siguiente mensaje claude codex texto fantasma",
+  "64fb7e3e525b166c": "beta compactar compactación contexto ventana de contexto resumir pausa codex claude pi",
   "fea2dc36585c4a20": "Hosts de dispositivos Simlock (alfa)",
   "9d834d178130180e": "beta alfa simlock callstack simulador emulador ios android grupo préstamo gateway",
   "bcb520297a9ae143": "beta worktree rápido checkout clonar apfs copy-on-write caché macos velocidad",
@@ -11294,6 +11359,7 @@
   "9ad596e5c79fbd05": "vista previa tamaño ancho alto dispositivo escritorio móvil girar",
   "4d557352caddc4da": "vista previa página escala pestañas porcentaje",
   "fa3bb9e3238bd587": "vista previa esquema de color claro oscuro sistema so",
+  "86bfa650c6ca39e5": "preview stream sharp blurry resolution device scale retina hidpi 1x 2x fast",
   "c14c2b7110e58fb7": "navegador vista previa atajos de teclado pulsaciones superposición captura",
   "768ca5021a6de78a": "navegador vista previa clics botones arrastrar superposición captura",
   "f6f5c578ec375f63": "enlaces navegador predeterminado navegador integrado externo abrir",

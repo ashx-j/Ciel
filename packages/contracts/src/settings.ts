@@ -44,7 +44,9 @@ import {
   DEFAULT_PREVIEW_APPEARANCE,
   DEFAULT_PREVIEW_ZOOM_FACTOR,
   FILL_PREVIEW_VIEWPORT,
+  DEFAULT_PREVIEW_RENDER_SCALE,
   PreviewAppearancePreference,
+  PreviewRenderScale,
   PreviewViewportSetting,
   PreviewZoomFactor,
 } from "./preview.ts";
@@ -147,6 +149,21 @@ export const GlassOpacity = Schema.Int.check(
 export type GlassOpacity = typeof GlassOpacity.Type;
 const DEFAULT_GLASS_OPACITY: GlassOpacity = 80;
 
+/** How much of the theme's canvas color covers the chat background image, in percent. */
+export const MIN_CHAT_BACKGROUND_DIM = 30;
+export const MAX_CHAT_BACKGROUND_DIM = 95;
+export const ChatBackgroundDim = Schema.Int.check(
+  Schema.isBetween({ minimum: MIN_CHAT_BACKGROUND_DIM, maximum: MAX_CHAT_BACKGROUND_DIM }),
+);
+export type ChatBackgroundDim = typeof ChatBackgroundDim.Type;
+const DEFAULT_CHAT_BACKGROUND_DIM: ChatBackgroundDim = 70;
+
+export const MAX_CHAT_BACKGROUND_BLUR_PX = 40;
+export const ChatBackgroundBlurPx = Schema.Int.check(
+  Schema.isBetween({ minimum: 0, maximum: MAX_CHAT_BACKGROUND_BLUR_PX }),
+);
+export type ChatBackgroundBlurPx = typeof ChatBackgroundBlurPx.Type;
+
 export const MIN_APPEARANCE_CONTRAST = 50;
 export const MAX_APPEARANCE_CONTRAST = 200;
 export const AppearanceContrast = Schema.Int.check(
@@ -197,8 +214,9 @@ export const TerminalFontSize = Schema.Int.check(
 export type TerminalFontSize = typeof TerminalFontSize.Type;
 const DEFAULT_TERMINAL_FONT_SIZE: TerminalFontSize = 12;
 
-// "artwork" shows the sky in the sidebar header and the running channel's art on the send button.
-export const EnvironmentIdentificationMode = Schema.Literals(["artwork", "none"]);
+// The Appearance setting "Sidebar corner": "artwork" shows the sunset sky at the top of the sidebar,
+// and "background" shows the chat background there, lined up so the sidebar looks see-through.
+export const EnvironmentIdentificationMode = Schema.Literals(["artwork", "background", "none"]);
 export type EnvironmentIdentificationMode = typeof EnvironmentIdentificationMode.Type;
 export const DEFAULT_ENVIRONMENT_IDENTIFICATION_MODE: EnvironmentIdentificationMode = "artwork";
 
@@ -508,6 +526,14 @@ export const ClientSettingsSchema = Schema.Struct({
   glassOpacity: GlassOpacity.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_GLASS_OPACITY)),
   ),
+  chatBackgroundDim: ChatBackgroundDim.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_CHAT_BACKGROUND_DIM)),
+  ),
+  chatBackgroundBlurPx: ChatBackgroundBlurPx.pipe(Schema.withDecodingDefault(Effect.succeed(0))),
+  chatBackgroundCenterBlur: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  chatBackgroundBehindSidebar: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   fontSizeInterface: InterfaceFontSize.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_INTERFACE_FONT_SIZE)),
   ),
@@ -529,9 +555,6 @@ export const ClientSettingsSchema = Schema.Struct({
   // Older installs also decode to null; onboarding must additionally require an empty workspace.
   onboardingCompletedAt: Schema.NullOr(Schema.String).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
-  ),
-  persistComposerContextStrip: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(false)),
   ),
 
   favorites: ModelFavorites.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
@@ -1451,6 +1474,10 @@ export const ServerSettings = Schema.Struct({
   enableAgentBrowserAccess: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** Lets clients reach this machine's loopback ports over `/api/preview/tunnel`. */
   enablePreviewTunnel: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Chrome fixes its scale at launch, so a change applies after the server restarts. */
+  previewRenderScale: PreviewRenderScale.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_PREVIEW_RENDER_SCALE)),
+  ),
   cloudSpeechCredentials: CloudSpeechCredentials.pipe(
     Schema.withDecodingDefault(Effect.succeed({ openai: "", xai: "", openrouter: "" })),
   ),
@@ -1550,6 +1577,10 @@ export const ServerSettings = Schema.Struct({
   ),
   /** Beta: Claude and Codex predict the next prompt after completed turns. Codex follows a change at once; open Claude threads after they restart. */
   promptSuggestionsEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  /** Beta: harnesses compact a thread's context beside the turn. Codex threads follow a change at the next turn that starts with no background work running. */
+  backgroundCompactionEnabled: Schema.Boolean.pipe(
+    Schema.withDecodingDefault(Effect.succeed(false)),
+  ),
   sidebarAutoSettleKeepPullRequests: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
@@ -1922,6 +1953,7 @@ export const ServerSettingsPatch = Schema.Struct({
   keepAwakeWhileAgentsWork: Schema.optionalKey(Schema.Boolean),
   enableAgentBrowserAccess: Schema.optionalKey(Schema.Boolean),
   enablePreviewTunnel: Schema.optionalKey(Schema.Boolean),
+  previewRenderScale: Schema.optionalKey(PreviewRenderScale),
   cloudSpeechCredentials: Schema.optionalKey(
     Schema.Struct({
       openai: Schema.optionalKey(SettingsSecretValue),
@@ -1985,6 +2017,7 @@ export const ServerSettingsPatch = Schema.Struct({
   workflowsEnabled: Schema.optionalKey(Schema.Boolean),
   workflowSkippedRunsKept: Schema.optionalKey(WorkflowSkippedRunsKept),
   promptSuggestionsEnabled: Schema.optionalKey(Schema.Boolean),
+  backgroundCompactionEnabled: Schema.optionalKey(Schema.Boolean),
   backgroundActivity: Schema.optionalKey(
     Schema.Struct({
       schemaVersion: Schema.optionalKey(Schema.Literal(1)),
@@ -2161,6 +2194,10 @@ export const ClientSettingsPatch = Schema.Struct({
   diffLayout: Schema.optionalKey(DiffLayout),
   environmentIdentificationMode: Schema.optionalKey(EnvironmentIdentificationModeSetting),
   glassOpacity: Schema.optionalKey(GlassOpacity),
+  chatBackgroundDim: Schema.optionalKey(ChatBackgroundDim),
+  chatBackgroundBlurPx: Schema.optionalKey(ChatBackgroundBlurPx),
+  chatBackgroundCenterBlur: Schema.optionalKey(Schema.Boolean),
+  chatBackgroundBehindSidebar: Schema.optionalKey(Schema.Boolean),
   onboardingCompletedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   fontSizeInterface: Schema.optionalKey(InterfaceFontSize),
   fontSizePrompt: Schema.optionalKey(PromptFontSize),
@@ -2171,7 +2208,6 @@ export const ClientSettingsPatch = Schema.Struct({
   fontFamilySans: Schema.optionalKey(FontFamilyPreference),
   fontFamilyTerminal: Schema.optionalKey(FontFamilyPreference),
   fontSmoothing: Schema.optionalKey(Schema.Boolean),
-  persistComposerContextStrip: Schema.optionalKey(Schema.Boolean),
   favorites: Schema.optionalKey(ModelFavorites),
   providerModelPreferences: Schema.optionalKey(ProviderModelPreferences),
   pullRequestMergeMethodOverrides: Schema.optionalKey(

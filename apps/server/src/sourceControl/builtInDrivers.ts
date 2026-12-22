@@ -74,7 +74,7 @@ export const makePluginDrivers = Effect.gen(function* () {
     add: Effect.fn("SourceControlPluginDrivers.add")(function* (driver) {
       const taken = (reason: string) =>
         new SourceControlDriverKindTakenError({ kind: driver.kind, reason });
-      if (builtInKinds.has(driver.kind)) return yield* taken("T3 Code provides it.");
+      if (builtInKinds.has(driver.kind)) return yield* taken("Ciel provides it.");
       if (entries.some((entry) => entry.driver.kind === driver.kind)) {
         return yield* taken("another plugin provides it.");
       }

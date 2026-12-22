@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./appKey": {
+      "types": "./src/appKey.ts",
+      "import": "./src/appKey.ts"
+    },
     "./auth": {
       "types": "./src/auth.ts",
       "import": "./src/auth.ts"

@@ -3,10 +3,13 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Schedule from "effect/Schedule";
+import * as Stream from "effect/Stream";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as LanDiscovery from "@t3tools/shared/lanDiscovery";
 import {
   formatHostForUrl,
   isTailnetHost,
@@ -26,6 +29,7 @@ type NetworkInterfacesMap = ReturnType<typeof NodeOS.networkInterfaces>;
 export class DirectEndpoints extends Context.Service<
   DirectEndpoints,
   {
+    readonly advertise: (port: number) => Effect.Effect<void>;
     readonly resolveAvailable: () => Effect.Effect<ReadonlyArray<ServerDirectEndpoint>>;
     readonly resolve: () => Effect.Effect<ReadonlyArray<ServerDirectEndpoint>>;
   }
@@ -167,7 +171,7 @@ export const make = Effect.gen(function* () {
     : Effect.succeed(false);
   yield* Effect.forkDetach(onCloudVm);
 
-  const resolveAvailable = Effect.fn("DirectEndpoints.resolveAvailable")(function* () {
+  const snapshot = Effect.fn("DirectEndpoints.snapshot")(function* () {
     const interfaces = NodeOS.networkInterfaces();
     const isolatedBridges =
       platform === "linux" && isWildcardHost(config.host)
@@ -175,7 +179,7 @@ export const make = Effect.gen(function* () {
             Effect.provideService(FileSystem.FileSystem, fileSystem),
           )
         : undefined;
-    return resolveBoundEndpoints({
+    const endpoints = resolveBoundEndpoints({
       platform,
       host: config.host,
       port: config.port,
@@ -183,9 +187,40 @@ export const make = Effect.gen(function* () {
       onCloudVm: yield* onCloudVm,
       ...(isolatedBridges === undefined ? {} : { isolatedBridges }),
     });
+    return { interfaces, endpoints };
   });
 
-  return DirectEndpoints.of({ resolveAvailable, resolve: resolveAvailable });
+  const resolveAvailable = () => Effect.map(snapshot(), ({ endpoints }) => endpoints);
+
+  const advertise = Effect.fn("DirectEndpoints.advertise")(function* (port: number) {
+    if (!config.advertiseOnLan) return;
+    yield* Stream.tick("30 seconds").pipe(
+      Stream.mapEffect(() => snapshot()),
+      Stream.map(({ interfaces, endpoints }) => {
+        const hosts = new Set(
+          endpoints.filter((e) => e.kind === "lan").map((e) => new URL(e.httpBaseUrl).hostname),
+        );
+        return LanDiscovery.lanInterfaces(interfaces).filter((entry) => hosts.has(entry.address));
+      }),
+      Stream.changes,
+      Stream.switchMap((addresses) =>
+        Stream.fromEffect(
+          Effect.forEach(
+            addresses,
+            (local) =>
+              LanDiscovery.advertise(local, port).pipe(
+                Effect.catch(() => Effect.logDebug("Could not announce Ciel over mDNS")),
+                Effect.repeat(Schedule.spaced("1 minute")),
+              ),
+            { concurrency: "unbounded", discard: true },
+          ),
+        ),
+      ),
+      Stream.runDrain,
+    );
+  });
+
+  return DirectEndpoints.of({ resolveAvailable, resolve: resolveAvailable, advertise });
 });
 
 export const layer = Layer.effect(DirectEndpoints, make);

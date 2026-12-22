@@ -102,6 +102,7 @@ export function PullRequestSearchInput({
   placeholder,
   onChange,
   onSubmit,
+  variant = "default",
 }: {
   value: string;
   busy?: boolean;
@@ -109,10 +110,11 @@ export function PullRequestSearchInput({
   placeholder: string;
   onChange: (value: string) => void;
   onSubmit: (value: string) => void;
+  variant?: "default" | "filled";
 }) {
   const [draft, setDraft] = useState<string | null>(null);
   return (
-    <InputGroup className="min-w-0 flex-1 **:[input]:h-9 sm:**:[input]:h-8">
+    <InputGroup variant={variant} className="min-w-0 flex-1 **:[input]:h-9 sm:**:[input]:h-8">
       <InputGroupAddon>
         {busy ? <Spinner aria-hidden /> : <SearchIcon aria-hidden />}
       </InputGroupAddon>
@@ -614,13 +616,13 @@ export function PullRequestFiltersMenu({
   ];
   return (
     <Menu onOpenChange={onOpenChange}>
-      <MenuTrigger render={<Button variant="outline" />}>
+      <MenuTrigger render={<Button variant="ghost-muted" />}>
         <ListFilterIcon className="size-4" />
         <span>
           <T>Filters</T>
         </span>
         {filterCount > 0 ? (
-          <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground tabular-nums">
+          <span className="rounded-full bg-primary/12 px-1.5 text-xs font-medium text-primary tabular-nums">
             {filterCount}
           </span>
         ) : null}

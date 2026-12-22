@@ -23,6 +23,7 @@ import { upsertServiceEnv } from "./service.ts";
 import { planRoutes, statusCommand, upCommand } from "./up.ts";
 
 const none = Option.none<boolean>();
+const windowsHost = HostProcess.Platform.defaultValue() === "win32";
 
 it.each([
   {
@@ -252,6 +253,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         installed: true,
         reportStatus: true,
         prints: [
+          `installed · ciel ${packageJson.version}`,
           "Turn it off: `ciel up --base-dir <baseDir> --no-lan`.",
           "Change access: `ciel up --base-dir <baseDir>`.",
         ],
@@ -292,111 +294,111 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer))
         restarts: 0,
         envAfter: "CIEL_LAN=true\n",
       },
-    ])(
-      "keeps service changes and access settings consistent: $label",
-      (input) =>
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-up-test-" });
-          yield* fs.writeFileString(`${baseDir}/service.env`, input.env);
-          // Hints name the `ciel` on PATH, as on a host where it links to this build's entry.
-          const bin = yield* fs.makeTempDirectoryScoped({ prefix: "t3-up-test-bin-" });
-          const entry = `${bin}/bin.mjs`;
-          yield* fs.writeFileString(entry, "", { mode: 0o755 });
-          yield* fs.symlink(entry, `${bin}/ciel`);
-          let installs = 0;
-          let restarts = 0;
-          const status = {
-            ...SERVICE,
-            installed: input.installed,
-            current: input.installed,
-            ...input.status,
-          };
-          vi.spyOn(BootService, "layer").mockReturnValue(
-            Layer.succeed(
-              BootService.BootService,
-              BootService.BootService.of({
-                status: Effect.succeed(status),
-                withStopped: (operation) => operation,
-                restart: Effect.sync(() => restarts++).pipe(
-                  Effect.andThen(
-                    input.restartFails === true
-                      ? Effect.fail(new BootService.BootServiceCommandError({ step: "restart" }))
-                      : Effect.succeed("restarted" as const),
-                  ),
+    ])("keeps service changes and access settings consistent: $label", (input) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-up-test-" });
+        yield* fs.writeFileString(`${baseDir}/service.env`, input.env);
+        // Hints name the `ciel` on PATH, as on a host where it links to this build's entry.
+        const bin = yield* fs.makeTempDirectoryScoped({ prefix: "t3-up-test-bin-" });
+        const entry = `${bin}/bin.mjs`;
+        yield* fs.writeFileString(entry, "", { mode: 0o755 });
+        // Only hints read the link, and Windows skips them below, so it may refuse it.
+        if (symlinksSupported) yield* fs.symlink(entry, `${bin}/ciel`);
+        let installs = 0;
+        let restarts = 0;
+        const status = {
+          ...SERVICE,
+          installed: input.installed,
+          current: input.installed,
+          ...input.status,
+        };
+        vi.spyOn(BootService, "layer").mockReturnValue(
+          Layer.succeed(
+            BootService.BootService,
+            BootService.BootService.of({
+              status: Effect.succeed(status),
+              withStopped: (operation) => operation,
+              restart: Effect.sync(() => restarts++).pipe(
+                Effect.andThen(
+                  input.restartFails === true
+                    ? Effect.fail(new BootService.BootServiceCommandError({ step: "restart" }))
+                    : Effect.succeed("restarted" as const),
                 ),
-                install: () =>
-                  // The real install refuses first without a release channel.
-                  input.releaseChannel === false
-                    ? Effect.fail(new BootService.BootServiceNoReleaseChannelError())
-                    : status.otherBaseDir !== undefined
+              ),
+              install: () =>
+                // The real install refuses first without a release channel.
+                input.releaseChannel === false
+                  ? Effect.fail(new BootService.BootServiceNoReleaseChannelError())
+                  : status.otherBaseDir !== undefined
+                    ? Effect.fail(
+                        new BootService.BootServiceOtherBaseDirError({
+                          installedBaseDir: status.otherBaseDir,
+                          baseDir,
+                        }),
+                      )
+                    : input.installFails === true
                       ? Effect.fail(
-                          new BootService.BootServiceOtherBaseDirError({
-                            installedBaseDir: status.otherBaseDir,
-                            baseDir,
+                          new BootService.BootServicePrerequisiteError({
+                            problem: "linger-disabled",
                           }),
                         )
-                      : input.installFails === true
-                        ? Effect.fail(
-                            new BootService.BootServicePrerequisiteError({
-                              problem: "linger-disabled",
-                            }),
-                          )
-                        : Effect.sync(() => {
-                            installs++;
-                            return {
-                              program: ["t3"],
-                              baseDir,
-                              unitPath: status.unitPath,
-                              logPath: status.logPath,
-                            };
-                          }),
-                uninstall: Effect.succeed(false),
-              }),
-            ),
-          );
+                      : Effect.sync(() => {
+                          installs++;
+                          return {
+                            program: ["t3"],
+                            baseDir,
+                            unitPath: status.unitPath,
+                            logPath: status.logPath,
+                          };
+                        }),
+              uninstall: Effect.succeed(false),
+            }),
+          ),
+        );
 
-          if (input.answer !== undefined) yield* asTerminal;
-          const run = input.reportStatus
-            ? Command.runWith(statusCommand, { version: packageJson.version })
-            : Command.runWith(upCommand, { version: packageJson.version });
-          const { exit, lines } = yield* run(["--base-dir", baseDir, ...input.args]).pipe(
-            Effect.provideService(HostProcess.Environment, { PATH: bin }),
-            Effect.provideService(UpdateChannelConfigured, input.releaseChannel ?? true),
-            Effect.provideService(HostProcess.Arguments, [process.execPath, entry]),
-            input.answer === undefined
-              ? (effect) => effect
-              : Effect.provideService(Terminal.Terminal, answering(input.answer)),
-            Effect.exit,
-            Effect.flatMap((exit) =>
-              Effect.map(TestConsole.logLines, (lines) => ({ exit, lines: lines.map(String) })),
+        if (input.answer !== undefined) yield* asTerminal;
+        const run = input.reportStatus
+          ? Command.runWith(statusCommand, { version: packageJson.version })
+          : Command.runWith(upCommand, { version: packageJson.version });
+        const { exit, lines } = yield* run(["--base-dir", baseDir, ...input.args]).pipe(
+          Effect.provideService(HostProcess.Environment, { PATH: bin }),
+          Effect.provideService(UpdateChannelConfigured, input.releaseChannel ?? true),
+          Effect.provideService(HostProcess.Arguments, [process.execPath, entry]),
+          input.answer === undefined
+            ? (effect) => effect
+            : Effect.provideService(Terminal.Terminal, answering(input.answer)),
+          Effect.exit,
+          Effect.flatMap((exit) =>
+            Effect.map(TestConsole.logLines, (lines) => ({ exit, lines: lines.map(String) })),
+          ),
+          Effect.provide(
+            Layer.mergeAll(
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+              Layer.fresh(TestConsole.layer),
             ),
-            Effect.provide(
-              Layer.mergeAll(
-                ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
-                Layer.fresh(TestConsole.layer),
-              ),
-            ),
-          );
-          for (const line of input.prints ?? []) {
-            expect(lines.join("\n")).toContain(line.replace("<baseDir>", baseDir));
-          }
-          if (input.omits !== undefined) {
-            expect(lines.join("\n")).not.toContain(input.omits);
-          }
-          if (input.json !== undefined) {
-            expect(JSON.parse(lines.join("\n"))).toMatchObject(input.json);
-          }
-          expect(exit._tag).toBe(
-            input.restartFails === true || input.fails === true ? "Failure" : "Success",
-          );
-          expect({ installs, restarts }).toEqual({
-            installs: input.installs,
-            restarts: input.restarts,
-          });
-          expect(yield* fs.readFileString(`${baseDir}/service.env`)).toBe(input.envAfter);
-        }),
-      { skip: !symlinksSupported },
+          ),
+        );
+        for (const line of input.prints ?? []) {
+          // Windows quotes a hint's words for PowerShell, which these lines do not expect.
+          if (windowsHost && line.includes("<baseDir>")) continue;
+          expect(lines.join("\n")).toContain(line.replace("<baseDir>", baseDir));
+        }
+        if (input.omits !== undefined) {
+          expect(lines.join("\n")).not.toContain(input.omits);
+        }
+        if (input.json !== undefined) {
+          expect(JSON.parse(lines.join("\n"))).toMatchObject(input.json);
+        }
+        expect(exit._tag).toBe(
+          input.restartFails === true || input.fails === true ? "Failure" : "Success",
+        );
+        expect({ installs, restarts }).toEqual({
+          installs: input.installs,
+          restarts: input.restarts,
+        });
+        expect(yield* fs.readFileString(`${baseDir}/service.env`)).toBe(input.envAfter);
+      }),
     );
   },
 );

@@ -32,12 +32,39 @@ const TAB_GONE_CODE = 4404;
 
 const DEFAULT_QUALITY = 70;
 const MAX_SOCKET_BUFFER_BYTES = 8 * 1024 * 1024;
+const MAX_FRAMES_IN_FLIGHT = 2;
+/** An ack this many times slower than the fastest means frames are queueing. */
+const ACK_QUEUEING_RATIO = 1.5;
+
+/**
+ * A second frame in flight helps only a link limited by its round trip. On one limited by bandwidth
+ * it queues behind the first in the kernel, which shows as acks slower than the fastest seen.
+ * Call `sent` and `acked` in frame order, with times in milliseconds.
+ */
+export const makeFrameWindow = () => {
+  const sentAt: Array<number> = [];
+  let fastestAckMs = Number.POSITIVE_INFINITY;
+  let lastAckMs = 0;
+  return {
+    sent: (now: number) => void sentAt.push(now),
+    acked: (now: number) => {
+      const sent = sentAt.shift();
+      if (sent === undefined) return;
+      lastAckMs = now - sent;
+      fastestAckMs = Math.min(fastestAckMs, lastAckMs);
+    },
+    allowsSecond: (inFlight: number) =>
+      inFlight < MAX_FRAMES_IN_FLIGHT && lastAckMs <= fastestAckMs * ACK_QUEUEING_RATIO,
+  };
+};
 const textDecoder = new TextDecoder();
 
-const intParam = (params: URLSearchParams, name: string, fallback: number, max: number) => {
+const numberParam = (params: URLSearchParams, name: string, fallback: number, max: number) => {
   const value = Number(params.get(name));
-  return Number.isFinite(value) && value > 0 ? Math.min(Math.round(value), max) : fallback;
+  return Number.isFinite(value) && value > 0 ? Math.min(value, max) : fallback;
 };
+const intParam = (params: URLSearchParams, name: string, fallback: number, max: number) =>
+  Math.round(numberParam(params, name, fallback, max));
 
 type Frame = Extract<ServerBrowser.ServerBrowserViewerOutput, { readonly _tag: "frame" }>;
 
@@ -91,6 +118,8 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           maxWidth: intParam(params, "maxWidth", 1280, 7680),
           maxHeight: intParam(params, "maxHeight", 800, 4320),
           quality: intParam(params, "quality", DEFAULT_QUALITY, 100),
+          // Older clients send no ratio; 2 keeps their scroll frames at half size.
+          ratio: numberParam(params, "ratio", 2, 8),
         })
         .pipe(
           Effect.map((viewer) => ({ _tag: "attached" as const, viewer })),
@@ -126,12 +155,14 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
         return HttpServerResponse.empty();
       }
       const viewer = attached.viewer;
-      // `write` returns once the frame is queued, so Chromium's ack for each
-      // frame waits for the viewer's `ack` message instead. Only one frame
-      // is on the wire and only the newest waits behind it, so replies never
-      // queue behind stale images on a slow link.
-      let inFlight: Effect.Effect<void> | null = null;
+      // Chromium's ack for each frame waits for the viewer's `ack`, since `write` returns once queued.
+      // Only the newest frame waits.
+      const inFlight: Array<Effect.Effect<void>> = [];
+      const window = makeFrameWindow();
       let pending: Frame | null = null;
+      const canSend = () =>
+        inFlight.length === 0 ||
+        (transport.writableLength === 0 && window.allowsSecond(inFlight.length));
       const disconnectSlowViewer = Effect.sync(() => transport.destroy()).pipe(
         Effect.andThen(Effect.interrupt),
       );
@@ -144,14 +175,23 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           return writer.write(data);
         });
       const sendFrame = (frame: Frame) => {
-        inFlight = frame.ack;
+        inFlight.push(frame.ack);
+        window.sent(performance.now());
         return write(frame.data);
       };
       const sendOutput = Queue.take(viewer.output).pipe(
         Effect.flatMap((output) => {
           switch (output._tag) {
             case "frame": {
-              if (inFlight === null) return sendFrame(output);
+              if (canSend()) {
+                // A frame that waited while the socket was busy is older than this one.
+                const superseded = pending;
+                pending = null;
+                return Effect.andThen(
+                  superseded ? Effect.forkScoped(superseded.ack) : Effect.void,
+                  sendFrame(output),
+                );
+              }
               const superseded = pending;
               pending = output;
               // Never sent, but Chromium still waits for its ack.
@@ -189,10 +229,10 @@ const makeHandler = Effect.fnUntraced(function* (browser: ServerBrowser.ServerBr
           return yield* canOperate
             ? viewer.input(message).pipe(Effect.forkScoped, Effect.asVoid)
             : Effect.void;
-        const ack = inFlight;
-        const next = pending;
-        inFlight = null;
-        pending = null;
+        const ack = inFlight.shift();
+        if (ack) window.acked(performance.now());
+        const next = pending !== null && canSend() ? pending : null;
+        if (next) pending = null;
         // Forked: Chromium acks are paced and must not hold up input.
         return yield* Effect.andThen(
           ack ? Effect.forkScoped(ack) : Effect.void,

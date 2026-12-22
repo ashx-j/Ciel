@@ -82,7 +82,7 @@ it.effect("applies the theme through the service, reports a refusal, and names p
         themeId: "agent-look",
         published: true,
       });
-      expect(yield* call({ themeId: "grove" })).toEqual({ themeId: "grove", published: false });
+      expect(yield* call({ themeId: "ciel" })).toEqual({ themeId: "ciel", published: false });
       expect(yield* call({ appearance: "dark" })).toEqual({
         appearance: "dark",
         published: false,

@@ -46,6 +46,20 @@ export const pluginHostStateAtom = Atom.make<{
 // Module level: React Compiler cannot compile a component that calls import() itself.
 const loadPluginLoader = () => import("./pluginLoader");
 
+// The desktop main process outlives the page and keeps the last page's menu items, tray icon and
+// global shortcuts. The loader replaces them once its first plugins have loaded; with no web
+// plugins to load, they are cleared here, once.
+let desktopCommandsSettled = false;
+const clearDesktopPluginCommands = () => {
+  if (desktopCommandsSettled) return;
+  desktopCommandsSettled = true;
+  void window.desktopBridge?.setPluginCommands([]).catch(() => undefined);
+};
+
+// A server still starting its plugins lists them as loading; that isn't none yet.
+const isStartingWebPlugin = (plugin: PluginState) =>
+  plugin.hasWeb && plugin.enabled && plugin.status === "loading";
+
 /**
  * Follows the host's plugin list and hands each list to the web loader, which it imports only
  * once a plugin with a web half is active. Returns the function that stops it and unloads them.
@@ -69,11 +83,16 @@ export function followPluginHost(
         loader.reconcile(latest);
         return;
       }
-      if (importing || !latest.some(isLoadableWebPlugin)) return;
+      if (importing) return;
+      if (!latest.some(isLoadableWebPlugin)) {
+        if (!latest.some(isStartingWebPlugin)) clearDesktopPluginCommands();
+        return;
+      }
       importing = true;
       void loadPluginLoader().then(
         ({ createPluginLoader }) => {
           if (stopped) return;
+          desktopCommandsSettled = true;
           loader = createPluginLoader(environmentId, navigate);
           loader.reconcile(latest);
         },

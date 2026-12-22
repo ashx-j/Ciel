@@ -433,25 +433,28 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
   };
 });
 
-it.layer(NodeServices.layer)("boot service install without a release channel", (it) => {
-  it.effect("refuses before it reads or validates a runtime already on disk", () =>
-    Effect.gen(function* () {
-      const { service, fs, statePath, commands, runtime } = yield* makeHarness();
-      commands.length = 0;
+it.layer(Layer.merge(NodeServices.layer, Layer.succeed(UpdateChannelConfigured, false)))(
+  "boot service install without a release channel",
+  (it) => {
+    it.effect("refuses before it reads or validates a runtime already on disk", () =>
+      Effect.gen(function* () {
+        const { service, fs, statePath, commands, runtime } = yield* makeHarness();
+        commands.length = 0;
 
-      const error = yield* service.install().pipe(Effect.flip);
+        const error = yield* service.install().pipe(Effect.flip);
 
-      expect(error._tag).toBe("BootServiceNoReleaseChannelError");
-      expect(error.message).toBe(
-        "This build has no release channel, so the service cannot be installed yet.",
-      );
-      expect(commands).toEqual([]);
-      expect(yield* fs.exists(runtime.entryPath)).toBe(true);
-      expect(yield* fs.exists(statePath)).toBe(false);
-      expect((yield* service.status).installed).toBe(false);
-    }),
-  );
-});
+        expect(error._tag).toBe("BootServiceNoReleaseChannelError");
+        expect(error.message).toBe(
+          "This build has no release channel, so the service cannot be installed yet.",
+        );
+        expect(commands).toEqual([]);
+        expect(yield* fs.exists(runtime.entryPath)).toBe(true);
+        expect(yield* fs.exists(statePath)).toBe(false);
+        expect((yield* service.status).installed).toBe(false);
+      }),
+    );
+  },
+);
 
 it.layer(Layer.merge(NodeServices.layer, Layer.succeed(UpdateChannelConfigured, true)))(
   "boot service install",
@@ -758,6 +761,73 @@ it.layer(Layer.merge(NodeServices.layer, Layer.succeed(UpdateChannelConfigured, 
           const laterCli = yield* makeService("", "1.2.4", undefined, false, undefined, false, "");
           expect((yield* laterCli.status).current).toBe(true);
           expect((yield* laterCli.install()).installBinDir).toBe("/replacement/bin");
+        }),
+    );
+
+    it.effect.each(harnessPlatforms)(
+      "reports a service that differs only in this CLI's install bin directory on %s",
+      (platform) =>
+        Effect.gen(function* () {
+          const { service, makeService, fs } = yield* makeHarness(
+            platform,
+            "",
+            undefined,
+            undefined,
+            "/installed/bin",
+          );
+          const plan = yield* service.install();
+          const withBinDir = (version: string) =>
+            makeService("", version, undefined, false, undefined, false, "/replacement/bin");
+
+          expect(yield* (yield* withBinDir("1.2.3")).status).toMatchObject({
+            current: false,
+            installBinDirChanged: true,
+          });
+          const newer = yield* (yield* withBinDir("1.2.4")).status;
+          expect(newer.current).toBe(false);
+          expect(newer.installBinDirChanged).toBeUndefined();
+
+          const unit = yield* fs.readFileString(plan.unitPath);
+          yield* fs.writeFileString(plan.unitPath, unit.replace("__service-launcher", "__other"));
+          const edited = yield* (yield* withBinDir("1.2.3")).status;
+          expect(edited.current).toBe(false);
+          expect(edited.installBinDirChanged).toBeUndefined();
+        }),
+    );
+
+    it.effect.skipIf(windowsHost)(
+      "reports only the install bin directory as changed through a symlinked home",
+      () =>
+        Effect.gen(function* () {
+          const { fs, baseDir, makeService } = yield* makeHarness();
+          const path = yield* Path.Path;
+          const installer = yield* makeService(
+            undefined,
+            "1.2.3",
+            undefined,
+            false,
+            undefined,
+            false,
+            path.join(baseDir, "bin"),
+          );
+          yield* installer.install();
+          const linkDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-symlink-home-" });
+          const aliasDir = path.join(linkDir, "home");
+          yield* fs.symlink(baseDir, aliasDir);
+
+          const alias = yield* makeService(
+            undefined,
+            "1.2.3",
+            aliasDir,
+            false,
+            undefined,
+            false,
+            "/replacement/bin",
+          );
+          expect(yield* alias.status).toMatchObject({
+            current: false,
+            installBinDirChanged: true,
+          });
         }),
     );
 

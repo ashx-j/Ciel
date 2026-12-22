@@ -16,8 +16,27 @@ import { SshPasswordPromptError } from "./errors.ts";
 export interface SshPasswordRequest {
   readonly destination: string;
   readonly username: string | null;
+  /** ssh's own question, such as "julius@devbox's password:". */
   readonly prompt: string;
   readonly attempt: number;
+  // False when the host does not offer publickey sign-in at this step, so the app key cannot help.
+  readonly canInstallAppKey: boolean;
+  // False once the user turned the app key down for this connection, so a retry keeps their choice.
+  readonly installAppKeyDefault: boolean;
+}
+
+export interface SshPasswordAnswer {
+  readonly secret: string;
+  readonly installAppKey: boolean;
+}
+
+export interface SshHostKeyRequest {
+  readonly destination: string;
+  readonly username: string | null;
+  /** The host as ssh names it in its question; a jump host when ssh is still on the way. */
+  readonly host: string;
+  readonly keyType: string;
+  readonly fingerprint: string;
 }
 
 interface SshAskpassFile {
@@ -31,17 +50,37 @@ export interface SshAskpassHelperDescriptor {
   readonly files: ReadonlyArray<SshAskpassFile>;
 }
 
+/** A secret the user typed, and the one ssh question the askpass helper answers with it. */
+export interface SshAuthAnswer {
+  readonly prompt: string;
+  readonly secret: string;
+}
+
+/** A host key the user trusted, answered only when ssh asks about this host and this key. */
+export interface SshTrustedHostKey {
+  readonly host: string;
+  readonly fingerprint: string;
+}
+
 export interface SshAuthOptions {
-  readonly authSecret?: string | null;
+  readonly authAnswer?: SshAuthAnswer | null;
   readonly batchMode?: "yes" | "no";
   readonly interactiveAuth?: boolean;
+  /** Passed as `-i`, on top of the identities the user's own ssh config gives. */
+  readonly identityFiles?: ReadonlyArray<string>;
+  /** The helper appends every question ssh asks it to this file; see `parseAskpassLog`. */
+  readonly promptLogPath?: string;
 }
 
 export interface SshPasswordPromptShape {
   readonly isAvailable: boolean;
   readonly request: (
     request: SshPasswordRequest,
-  ) => Effect.Effect<string | null, SshPasswordPromptError>;
+  ) => Effect.Effect<SshPasswordAnswer | null, SshPasswordPromptError>;
+  /** True once the user trusts the key; false when no one can be asked. */
+  readonly confirmHostKey: (
+    request: SshHostKeyRequest,
+  ) => Effect.Effect<boolean, SshPasswordPromptError>;
 }
 
 export class SshPasswordPrompt extends Context.Service<SshPasswordPrompt, SshPasswordPromptShape>()(
@@ -54,6 +93,9 @@ export class SshPasswordPrompt extends Context.Service<SshPasswordPrompt, SshPas
       request: Effect.fn("SshPasswordPrompt.request")(function () {
         return Effect.succeed(null);
       }),
+      confirmHostKey: Effect.fn("SshPasswordPrompt.confirmHostKey")(function () {
+        return Effect.succeed(false);
+      }),
     }),
   );
 }
@@ -62,7 +104,10 @@ export interface SshChildEnvironmentOptions {
   readonly interactiveAuth?: boolean;
   readonly baseEnv?: NodeJS.ProcessEnv;
   readonly askpassDirectory?: string;
-  readonly authSecret?: string | null;
+  readonly authAnswer?: SshAuthAnswer | null;
+  /** Without it, the helper answers "no" to every unknown host key question. */
+  readonly trustedHostKey?: SshTrustedHostKey;
+  readonly promptLogPath?: string;
 }
 
 const SSH_ASKPASS_DIR_NAME = "ciel-ssh-askpass";
@@ -76,32 +121,119 @@ function joinSshAskpassPath(
   return platform === "win32" ? `${trimmed}\\${fileName}` : `${trimmed}/${fileName}`;
 }
 
+// ssh sends its yes/no host key question through askpass too, without SSH_ASKPASS_PROMPT, so the
+// helpers tell it apart by its text. Answering a fingerprint makes ssh accept only that key. A typed
+// secret answers only the exact question it was typed for; any other question gets nothing, so the
+// app can ask the user that question next.
 const ASKPASS_POSIX_SCRIPT = `#!/bin/sh
-# Invoked by ssh via SSH_ASKPASS when T3 Code re-runs ssh with a cached password
-# from the renderer's in-app prompt. We never expose a native dialog here - if
-# T3_SSH_AUTH_SECRET is missing, that's a caller bug and we fail loudly.
-if [ "\${T3_SSH_AUTH_SECRET+x}" = "x" ]; then
-  printf "%s\\n" "$T3_SSH_AUTH_SECRET"
+# Invoked by ssh via SSH_ASKPASS when Ciel re-runs ssh with a secret from the
+# renderer's in-app prompt, or checks an unknown host key. It never opens a
+# native dialog.
+log() {
+  if [ -n "\${CIEL_SSH_PROMPT_LOG:-}" ]; then
+    printf '%s %s\\000' "$1" "$2" >> "$CIEL_SSH_PROMPT_LOG"
+  fi
+}
+# Confirmations and notices, such as a security key touch, are not questions the app answers.
+if [ -n "\${SSH_ASKPASS_PROMPT:-}" ]; then
+  exit 1
+fi
+case "$1" in
+  *"(yes/no"*)
+    if [ -n "\${CIEL_SSH_HOST_KEY_ANSWER:-}" ] && [ -n "\${CIEL_SSH_HOST_KEY_HOST:-}" ]; then
+      case "$1" in
+        *"host '$CIEL_SSH_HOST_KEY_HOST'"*"$CIEL_SSH_HOST_KEY_ANSWER"* | \\
+          *"host '$CIEL_SSH_HOST_KEY_HOST ("*"$CIEL_SSH_HOST_KEY_ANSWER"*)
+          log answered "$1"
+          printf '%s\\n' "$CIEL_SSH_HOST_KEY_ANSWER"
+          exit 0
+          ;;
+      esac
+    fi
+    log asked "$1"
+    printf 'no\\n'
+    exit 0
+    ;;
+  *"Please type 'yes'"*)
+    log asked "$1"
+    printf 'no\\n'
+    exit 0
+    ;;
+esac
+if [ "\${T3_SSH_AUTH_SECRET+x}" = "x" ] && [ "$1" = "\${CIEL_SSH_AUTH_PROMPT-}" ]; then
+  log answered "$1"
+  printf '%s\\n' "$T3_SSH_AUTH_SECRET"
   exit 0
 fi
-printf 'Ciel ssh-askpass invoked without T3_SSH_AUTH_SECRET.\\n' >&2
+log asked "$1"
 exit 1
 `;
 
 // Windows has no helper form every ssh can start. Win32-OpenSSH starts `"<node>" "<this file>"`
 // directly; Cygwin/MSYS ssh (Git for Windows) execs ssh-askpass.sh through its own sh. Either
-// way ssh appends the prompt as a plain trailing argument, which the helpers never read.
-const ASKPASS_WINDOWS_NODE_SCRIPT = `// Invoked by ssh via SSH_ASKPASS when T3 Code re-runs ssh with a cached password
-// from the renderer's in-app prompt. Answers from T3_SSH_AUTH_SECRET only and
-// never reads its arguments; if the secret is missing, that's a caller bug and
-// we fail loudly.
-if ("T3_SSH_AUTH_SECRET" in process.env) {
-  process.stdout.write((process.env.T3_SSH_AUTH_SECRET || "") + "\\n");
+// way ssh appends the prompt as plain trailing arguments, so the Node helper reads them joined.
+const ASKPASS_WINDOWS_NODE_SCRIPT = `// Invoked by ssh via SSH_ASKPASS when Ciel re-runs ssh with a secret from the
+// renderer's in-app prompt, or checks an unknown host key.
+const env = process.env;
+// Node or ciel.exe can pass this helper's path, or its own, ahead of the question.
+const fs = require("fs");
+const words = process.argv.slice(1);
+const isLauncherPath = (arg) => {
+  try {
+    const real = fs.realpathSync(arg).toLowerCase();
+    return [__filename, process.execPath].some((own) => fs.realpathSync(own).toLowerCase() === real);
+  } catch {
+    return false;
+  }
+};
+while (words.length > 0 && isLauncherPath(words[0])) words.shift();
+const prompt = words.join(" ");
+const log = (kind) => {
+  if (!env.CIEL_SSH_PROMPT_LOG) return;
+  try {
+    fs.appendFileSync(env.CIEL_SSH_PROMPT_LOG, kind + " " + prompt + "\\0");
+  } catch {}
+};
+const reply = (kind, answer) => {
+  log(kind);
+  process.stdout.write(answer + "\\n");
   process.exit(0);
+};
+if (env.SSH_ASKPASS_PROMPT) process.exit(1);
+if (prompt.includes("(yes/no")) {
+  const host = env.CIEL_SSH_HOST_KEY_HOST;
+  const fingerprint = env.CIEL_SSH_HOST_KEY_ANSWER;
+  const asksAboutHost =
+    host && (prompt.includes("host '" + host + "'") || prompt.includes("host '" + host + " ("));
+  if (asksAboutHost && fingerprint && prompt.includes(fingerprint)) reply("answered", fingerprint);
+  reply("asked", "no");
 }
-process.stderr.write("Ciel ssh-askpass invoked without T3_SSH_AUTH_SECRET.\\n");
+if (prompt.includes("Please type 'yes'")) reply("asked", "no");
+if ("T3_SSH_AUTH_SECRET" in env && prompt === env.CIEL_SSH_AUTH_PROMPT) {
+  reply("answered", env.T3_SSH_AUTH_SECRET);
+}
+log("asked");
 process.exit(1);
 `;
+
+export interface SshAskpassQuestion {
+  readonly prompt: string;
+  readonly answered: boolean;
+}
+
+// The helpers log each question as "answered <question>" or "asked <question>", ended by a NUL byte.
+export function parseAskpassLog(log: string): SshAskpassQuestion[] {
+  return log.split("\0").flatMap((record) => {
+    const match = /^(answered|asked) ([\s\S]*)$/u.exec(record);
+    return match?.[2] === undefined
+      ? []
+      : [{ prompt: match[2], answered: match[1] === "answered" }];
+  });
+}
+
+export function isHostKeyQuestion(prompt: string): boolean {
+  return prompt.includes("(yes/no") || prompt.includes("Please type 'yes'");
+}
 
 const buildSshAskpassHelperDescriptor = Effect.fn("ssh/auth.buildSshAskpassHelperDescriptor")(
   function* (input: {
@@ -237,8 +369,21 @@ export const buildSshChildEnvironment = Effect.fn("ssh/auth.buildSshChildEnviron
       ? yield* ensureDefaultSshAskpassHelpers()
       : yield* ensureSshAskpassHelpers({ directory: input.askpassDirectory });
 
-  const authSecretEnv =
-    input.authSecret === undefined ? {} : { T3_SSH_AUTH_SECRET: input.authSecret ?? "" };
+  const authSecretEnv = {
+    ...(input.authAnswer
+      ? {
+          T3_SSH_AUTH_SECRET: input.authAnswer.secret,
+          CIEL_SSH_AUTH_PROMPT: input.authAnswer.prompt,
+        }
+      : {}),
+    ...(input.trustedHostKey === undefined
+      ? {}
+      : {
+          CIEL_SSH_HOST_KEY_HOST: input.trustedHostKey.host,
+          CIEL_SSH_HOST_KEY_ANSWER: input.trustedHostKey.fingerprint,
+        }),
+    ...(input.promptLogPath === undefined ? {} : { CIEL_SSH_PROMPT_LOG: input.promptLogPath }),
+  };
 
   if (platform === "win32") {
     if (!(yield* isWin32OpenSsh())) {
@@ -293,4 +438,11 @@ export function isSshAgentSigningFailure(error: unknown): boolean {
   return /sign_and_send_pubkey: signing failed(?: for [^\n]* from agent:|: (?:agent refused operation|communication with agent failed))/u.test(
     message,
   );
+}
+
+// The methods in "Permission denied (...)" are the ones the server still accepts at that step.
+export function sshAuthFailureAllowsPublicKey(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  const methods = /permission denied \(([^)]*)\)/iu.exec(message)?.[1];
+  return methods === undefined || methods.split(",").includes("publickey");
 }

@@ -12,6 +12,7 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import {
   ENVIRONMENT_ID,
+  dispatchedCommands,
   installFakeEnvironment,
   threadWithHistory,
   type FakeDriver,
@@ -33,14 +34,23 @@ vi.mock(import("~/rpc/requestLatencyState"), async (original) => ({
   trackRpcRequestSent: () => {},
 }));
 
-it("adds no scroll range while dragging a thread in a list with room to spare", async () => {
+it("keeps a short list in place while dragging a thread and moving a whole group", async () => {
   await page.viewport(1400, 900);
   const style = document.createElement("style");
   style.textContent = appCss;
   document.head.append(style);
   using _style = { [Symbol.dispose]: () => style.remove() };
   const [first, second] = [threadWithHistory("first", 1), threadWithHistory("second", 1)];
-  using _environment = installFakeEnvironment([first, second]);
+  const group = { id: "feature", name: "Feature" };
+  const sibling = threadWithHistory("third", 1);
+  using _environment = installFakeEnvironment(
+    [
+      { ...first, group: { id: "other", name: "Other" } },
+      { ...second, group },
+      { ...sibling, group },
+    ],
+    { acceptCommands: true },
+  );
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -58,6 +68,8 @@ it("adds no scroll range while dragging a thread in a list with room to spare", 
   const row = title.element().closest<HTMLElement>("[data-thread-item]")!;
   const viewport = row.closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
   expect(viewport.scrollHeight).toBe(viewport.clientHeight);
+  const heading = page.getByText(group.name, { exact: true }).element().closest("li")!;
+  const shelf = page.getByTestId("sidebar-settled-header").element().closest("li")!;
   const bounds = row.getBoundingClientRect();
   const pointer = (type: string, y: number) =>
     new PointerEvent(type, {
@@ -66,7 +78,7 @@ it("adds no scroll range while dragging a thread in a list with room to spare", 
       pointerId: 1,
       isPrimary: true,
       button: 0,
-      buttons: 1,
+      buttons: type === "pointerup" ? 0 : 1,
       clientX: bounds.x + 10,
       clientY: y,
     });
@@ -80,4 +92,37 @@ it("adds no scroll range while dragging a thread in a list with room to spare", 
   });
   await expect.poll(() => row.style.transform).not.toBe("");
   expect(viewport.scrollHeight).toBe(viewport.clientHeight);
+  await act(() =>
+    document.dispatchEvent(new KeyboardEvent("keydown", { code: "Escape", bubbles: true })),
+  );
+  await expect.poll(() => row.style.transform).toBe("");
+  const top = heading.getBoundingClientRect().top;
+  const target = page.getByText("Other", { exact: true }).element().getBoundingClientRect();
+  const layoutTop = shelf.offsetTop;
+  const list = shelf.parentElement!;
+  await act(() => {
+    heading.dispatchEvent(pointer("pointerdown", top + 10));
+    document.dispatchEvent(pointer("pointermove", top + 30));
+  });
+  await expect.poll(() => heading.style.transform).not.toBe("");
+  await act(() => document.dispatchEvent(pointer("pointermove", target.y)));
+  await vi.waitFor(() => {
+    expect(row.getBoundingClientRect().top).toBeCloseTo(
+      heading.getBoundingClientRect().bottom + 1,
+      0,
+    );
+    expect(shelf.getBoundingClientRect().top - list.getBoundingClientRect().top).toBeCloseTo(
+      layoutTop,
+      0,
+    );
+  });
+  expect(viewport.scrollHeight).toBe(viewport.clientHeight);
+  await act(() => document.dispatchEvent(pointer("pointerup", target.y)));
+  await vi.waitFor(() => {
+    expect(
+      dispatchedCommands()
+        .filter((c) => c.type === "thread.active.reorder")
+        .map((c) => c.threadId),
+    ).toEqual([second.id, sibling.id]);
+  });
 });

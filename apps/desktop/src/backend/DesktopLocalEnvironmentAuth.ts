@@ -62,6 +62,8 @@ export class DesktopLocalEnvironmentAuth extends Context.Service<
   DesktopLocalEnvironmentAuth,
   {
     readonly getBearerToken: Effect.Effect<string, DesktopLocalEnvironmentAuthError>;
+    /** For a primary backend this app did not start, which has no bootstrap credential to exchange. */
+    readonly useBearerToken: (token: string) => Effect.Effect<void>;
   }
 >()("@t3tools/desktop/backend/DesktopLocalEnvironmentAuth") {}
 
@@ -136,7 +138,12 @@ export const make = Effect.gen(function* () {
     )
     .pipe(Effect.withSpan("desktop.localEnvironmentAuth.getBearerToken"));
 
-  return DesktopLocalEnvironmentAuth.of({ getBearerToken });
+  return DesktopLocalEnvironmentAuth.of({
+    getBearerToken,
+    useBearerToken: Effect.fn("DesktopLocalEnvironmentAuth.useBearerToken")((token: string) =>
+      Ref.set(tokenRef, Option.some(token)),
+    ),
+  });
 });
 
 export const layer = Layer.effect(DesktopLocalEnvironmentAuth, make);

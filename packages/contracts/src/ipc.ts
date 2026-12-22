@@ -15,7 +15,11 @@ import { AdvertisedEndpoint } from "./remoteAccess.ts";
 import { ExecutionEnvironmentDescriptor } from "./environment.ts";
 import { type ClientSettings, type QuitConfirmationMode, SnapShotShortcut } from "./settings.ts";
 import type { EditorId } from "./editor.ts";
-import { KeybindingShortcut, type PreviewForwardedShortcut } from "./keybindings.ts";
+import {
+  KeybindingShortcut,
+  PLUGIN_COMMAND_PATTERN,
+  type PreviewForwardedShortcut,
+} from "./keybindings.ts";
 
 import type {
   DesktopAppActivationRequest,
@@ -91,7 +95,7 @@ export type DesktopUpdateStatus =
 export type DesktopRuntimeArch = "arm64" | "x64" | "other";
 export type DesktopTheme = "light" | "dark" | "system";
 export type DesktopUpdateChannel = "latest" | "nightly";
-export type DesktopAppStageLabel = "Alpha" | "Beta" | "Dev" | "Nightly";
+export type DesktopAppStageLabel = "Alpha" | "Beta" | "Dev" | "Nightly" | "Preview";
 
 export const DesktopUpdateStatusSchema = Schema.Literals([
   "disabled",
@@ -105,6 +109,33 @@ export const DesktopUpdateStatusSchema = Schema.Literals([
 ]);
 export const DesktopRuntimeArchSchema = Schema.Literals(["arm64", "x64", "other"]);
 export const DesktopThemeSchema = Schema.Literals(["light", "dark", "system"]);
+
+/** The most plugin commands one `setPluginCommands` call takes. */
+export const DESKTOP_PLUGIN_COMMANDS_MAX = 500;
+
+/** A web plugin's command that the desktop app lists in its Plugins menu or binds to a global shortcut. */
+export const DesktopPluginCommandSchema = Schema.Struct({
+  /** Sent back to the renderer as the menu action when the item or shortcut fires. */
+  command: PLUGIN_COMMAND_PATTERN,
+  title: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  pluginName: TrimmedNonEmptyString.check(Schema.isMaxLength(200)),
+  menu: Schema.Boolean,
+  /** Lists the command in the tray icon's menu. */
+  tray: Schema.optional(Schema.Boolean),
+  /** An Electron accelerator, such as `CommandOrControl+Shift+Y`. */
+  globalShortcut: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(100))),
+});
+export type DesktopPluginCommand = typeof DesktopPluginCommandSchema.Type;
+
+export const DesktopPluginShortcutRefusalSchema = Schema.Struct({
+  command: Schema.String,
+  /**
+   * `taken`: another app holds it. `snap-shot`: Ciel's SnapShot shortcut holds it. `invalid`: not
+   * an accelerator. `no-modifier`: it would take a key apps type with. `unsupported`: Wayland.
+   */
+  reason: Schema.Literals(["taken", "snap-shot", "invalid", "no-modifier", "unsupported"]),
+});
+export type DesktopPluginShortcutRefusal = typeof DesktopPluginShortcutRefusalSchema.Type;
 
 /** The canvas the page paints in one appearance, as `#rrggbb`; null for plain black or white. */
 export const DesktopWindowCanvasSchema = Schema.Struct({
@@ -123,7 +154,13 @@ export const DesktopWindowBackgroundSchema = Schema.Struct({
 });
 export type DesktopWindowBackground = typeof DesktopWindowBackgroundSchema.Type;
 export const DesktopUpdateChannelSchema = Schema.Literals(["latest", "nightly"]);
-export const DesktopAppStageLabelSchema = Schema.Literals(["Alpha", "Beta", "Dev", "Nightly"]);
+export const DesktopAppStageLabelSchema = Schema.Literals([
+  "Alpha",
+  "Beta",
+  "Dev",
+  "Nightly",
+  "Preview",
+]);
 
 export interface DesktopAppBranding {
   baseName: string;
@@ -430,6 +467,13 @@ export type DesktopSshEnvironmentTarget = typeof DesktopSshEnvironmentTargetSche
 export type DesktopSshHostSource = "ssh-config" | "known-hosts";
 export const DesktopSshHostSourceSchema = Schema.Literals(["ssh-config", "known-hosts"]);
 
+export const DesktopLanServer = Schema.Struct({
+  environmentId: EnvironmentId,
+  label: TrimmedNonEmptyString,
+  origin: TrimmedNonEmptyString,
+});
+export type DesktopLanServer = typeof DesktopLanServer.Type;
+
 export interface DesktopDiscoveredSshHost extends DesktopSshEnvironmentTarget {
   source: DesktopSshHostSource;
 }
@@ -465,6 +509,27 @@ export interface DesktopSshPasswordPromptRequest {
   destination: string;
   username: string | null;
   prompt: string;
+  expiresAt: string;
+  // True when answering this prompt lets Ciel add its own key to the host afterwards.
+  // False for a prompt the key cannot replace, such as a verification code asked
+  // while the app key is already installed.
+  canInstallAppKey: boolean;
+  // What the offer to add the key starts as. False after the user unchecked it for this
+  // connection, so a retry after a wrong password keeps their choice.
+  installAppKeyDefault: boolean;
+}
+
+export interface DesktopSshHostKeyPromptRequest {
+  requestId: string;
+  destination: string;
+  username: string | null;
+  // The host whose key this is, exactly as ssh printed it in its question, such as "devbox" or
+  // "[10.0.0.5]:2222". A jump host's key names the jump host, not `destination`.
+  host: string;
+  // As ssh prints it, such as "ED25519".
+  keyType: string;
+  // Such as "SHA256:...".
+  fingerprint: string;
   expiresAt: string;
 }
 
@@ -506,6 +571,12 @@ export const DesktopSshBearerBootstrapInputSchema = Schema.Struct({
 export const DesktopSshPasswordPromptResolutionInputSchema = Schema.Struct({
   requestId: Schema.String,
   password: Schema.NullOr(Schema.String),
+  installAppKey: Schema.optionalKey(Schema.Boolean),
+});
+
+export const DesktopSshHostKeyPromptResolutionInputSchema = Schema.Struct({
+  requestId: Schema.String,
+  trusted: Schema.Boolean,
 });
 
 export const PersistedSavedEnvironmentRecordSchema = Schema.Struct({
@@ -1158,6 +1229,7 @@ export interface DesktopBridge {
   setClientSettings: (settings: ClientSettings) => Promise<void>;
   getConnectionCatalog: () => Promise<string | null>;
   setConnectionCatalog: (catalog: string) => Promise<boolean>;
+  discoverLanServers: () => Promise<readonly DesktopLanServer[]>;
   discoverSshHosts: () => Promise<readonly DesktopDiscoveredSshHost[]>;
   resolveSshHost: (alias: string) => Promise<DesktopSshEnvironmentTarget>;
   requestSnapShotPermissions: (includeAccessibility: boolean) => Promise<void>;
@@ -1192,7 +1264,15 @@ export interface DesktopBridge {
   onSshPasswordPrompt: (listener: (request: DesktopSshPasswordPromptRequest) => void) => () => void;
   /** Fires with a prompt's request id once it is answered, cancelled, expired or abandoned. */
   onSshPasswordPromptSettled: (listener: (requestId: string) => void) => () => void;
-  resolveSshPasswordPrompt: (requestId: string, password: string | null) => Promise<void>;
+  resolveSshPasswordPrompt: (
+    requestId: string,
+    password: string | null,
+    options?: { readonly installAppKey?: boolean },
+  ) => Promise<void>;
+  onSshHostKeyPrompt: (listener: (request: DesktopSshHostKeyPromptRequest) => void) => () => void;
+  /** Fires with a prompt's request id once it is answered, cancelled, expired or abandoned. */
+  onSshHostKeyPromptSettled: (listener: (requestId: string) => void) => () => void;
+  resolveSshHostKeyPrompt: (requestId: string, trusted: boolean) => Promise<void>;
   getServerExposureState: () => Promise<DesktopServerExposureState>;
   setServerExposureMode: (mode: DesktopServerExposureMode) => Promise<DesktopServerExposureState>;
   getAdvertisedEndpoints: () => Promise<readonly AdvertisedEndpoint[]>;
@@ -1223,6 +1303,13 @@ export interface DesktopBridge {
   checkSystemPermission: (pane: SystemSettingsPane) => Promise<boolean>;
   probeRemoteEditors: () => Promise<readonly EditorId[]>;
   pasteAsText: () => Promise<void>;
+  /**
+   * Replaces the plugin commands in the app menu, the tray and their global shortcuts. Resolves
+   * with the commands whose shortcut could not be bound, and why.
+   */
+  setPluginCommands: (
+    commands: readonly DesktopPluginCommand[],
+  ) => Promise<ReadonlyArray<DesktopPluginShortcutRefusal>>;
   onMenuAction: (listener: (action: string) => void) => () => void;
   onSnapShotEvent: (listener: (event: DesktopSnapShotEvent) => void) => () => void;
   onQuitShortcut: (listener: (event: QuitShortcutHintEvent) => void) => () => void;

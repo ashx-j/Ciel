@@ -218,6 +218,7 @@ export function SourceControlAppSignInSettings({
 
   return (
     <div
+      data-section-card
       className={cn(
         "overflow-hidden rounded-xl border bg-card",
         state.status === "failed" && !signedIn ? "border-destructive/40" : "border-border",
