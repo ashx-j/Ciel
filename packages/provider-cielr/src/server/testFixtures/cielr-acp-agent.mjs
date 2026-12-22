@@ -112,6 +112,9 @@ const answer = (id, stopReason, cielr) =>
 const fail = (id, data) =>
   write({ jsonrpc: "2.0", id, error: { code: -32000, message: data.message, data } });
 
+let created = 0;
+let forked = 0;
+
 /** The turn that has sent updates and not its marker, and the prompt held open in it. */
 let openTurn;
 let heldPrompt;
@@ -180,7 +183,20 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
       };
       break;
     case "session/new":
-      result = { sessionId, configOptions: configOptions() };
+      created += 1;
+      result = {
+        sessionId: created === 1 ? sessionId : `new-${created}`,
+        configOptions: configOptions(),
+      };
+      break;
+    case "session/fork":
+      // The turn `open` is from before a compaction.
+      if (request.params._meta?.cielr.turnId === "open") {
+        fail(request.id, { class: "session_missing", message: "That turn is gone." });
+        continue;
+      }
+      forked += 1;
+      result = { sessionId: `fork-${forked}`, configOptions: configOptions() };
       break;
     case "session/set_config_option": {
       const { configId } = request.params;

@@ -752,6 +752,11 @@ export interface AcpAdapterV2Flavor {
     readonly forkMeta: (
       nativeTurnId: string,
     ) => NonNullable<EffectAcpSchema.ForkSessionRequest["_meta"]>;
+    /**
+     * A rollback forks from the last kept turn and closes the old session. Otherwise, and when
+     * the fork fails, it starts a fresh session, which gets the kept turns as text.
+     */
+    readonly rollsBack?: true;
   };
   /**
    * Compacts with the agent's own request, for agents that answer a `/compact` prompt as chat.
@@ -1162,18 +1167,25 @@ function forkFromTurnMetaFor(input: {
   const target = turns.find((turn) => turn.id === forkInput.providerTurnId);
   if (target === undefined) return null;
   if (turns.every((turn) => turn.ordinal <= target.ordinal)) return undefined;
-  const ref = target.nativeTurnRef;
+  const nativeTurnId = strongNativeTurnId(input.driver, target);
   if (
     input.flavor.forkFromTurn === undefined ||
     !input.canForkFromTurn ||
-    ref === null ||
-    ref.driver !== input.driver ||
-    ref.strength !== "strong" ||
-    ref.nativeId === null
+    nativeTurnId === undefined
   ) {
     return null;
   }
-  return input.flavor.forkFromTurn.forkMeta(ref.nativeId);
+  return input.flavor.forkFromTurn.forkMeta(nativeTurnId);
+}
+
+/** The agent's id of the last turn a rollback keeps, if `turn` has one a fork can start from. */
+function strongNativeTurnId(
+  driver: ProviderDriverKind,
+  { nativeTurnRef: ref }: Pick<OrchestrationV2ProviderTurn, "nativeTurnRef">,
+): string | undefined {
+  return ref?.driver === driver && ref.strength === "strong"
+    ? (ref.nativeId ?? undefined)
+    : undefined;
 }
 
 function withPromptMeta(
@@ -9911,6 +9923,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               Effect.gen(function* () {
                 yield* Ref.update(continuationGeneration, (value) => value + 1);
                 yield* Ref.set(stoppedRunQuarantine, false);
+                yield* Ref.set(stoppedTurn, null);
                 yield* Ref.set(wakeBuffer, []);
                 yield* Ref.set(wakeReports, noWakeReports);
                 yield* Ref.set(continuationRequested, false);
@@ -9951,6 +9964,45 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           yield* commitReplacementSession(threadId, started);
           return started;
         });
+
+        /** Replaces the thread's session with a fork that ends at the rollback's target turn. */
+        const forkRollbackSession = Effect.fn("AcpAdapterV2.forkRollbackSession")(
+          function* ({
+            providerThread,
+            target,
+          }: ProviderAdapter.ProviderAdapterV2RollbackThreadInput) {
+            const sourceSessionId = providerThread.nativeThreadRef?.nativeId;
+            const turnId =
+              target.type === "provider_turn"
+                ? strongNativeTurnId(driver, target.providerTurn)
+                : undefined;
+            if (
+              flavor.forkFromTurn?.rollsBack !== true ||
+              !capabilities.threads.canForkFromTurn ||
+              sourceSessionId == null ||
+              turnId === undefined
+            ) {
+              return undefined;
+            }
+            const threadId = providerThread.appThreadId;
+            if (threadId !== runtimeThreadId || (yield* Ref.get(runtimeRestartRequired))) {
+              yield* startFreshSession(threadId);
+            }
+            const forked = yield* runtime.forkSession(
+              sourceSessionId,
+              acpMcpActivation(yield* readMcpContext(threadId)),
+              flavor.forkFromTurn.forkMeta(turnId),
+            );
+            yield* cancelPendingRuntimeRequests();
+            yield* commitReplacementSession(threadId, forked);
+            return forked;
+          },
+          Effect.catch((error) =>
+            Effect.logWarning("ACP rollback could not fork the session and starts a fresh one", {
+              error,
+            }).pipe(Effect.as(undefined)),
+          ),
+        );
 
         // Read before the session exists: its own config updates replace what the client showed.
         const unsetOptionDefaults = yield* flavor.unsetOptionDefaults ?? Effect.succeed([]);
@@ -13541,9 +13593,19 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   prepareTerminalEnvironment(
                     yield* readMcpContext(rollbackInput.providerThread.appThreadId),
                   );
-                  const replacement = yield* startFreshSession(
-                    rollbackInput.providerThread.appThreadId,
-                  ).pipe(Effect.retry({ times: 1 }));
+                  const forked = yield* forkRollbackSession(rollbackInput);
+                  const replacement =
+                    forked ??
+                    (yield* startFreshSession(rollbackInput.providerThread.appThreadId).pipe(
+                      Effect.retry({ times: 1 }),
+                    ));
+                  const replacedSessionId = rollbackInput.providerThread.nativeThreadRef?.nativeId;
+                  if (flavor.forkFromTurn?.rollsBack === true && replacedSessionId != null) {
+                    // Its background commands would otherwise go on and wake it unseen.
+                    yield* runtime
+                      .closeSession(replacedSessionId)
+                      .pipe(Effect.timeoutOption("5 seconds"), Effect.ignore);
+                  }
                   const now = yield* DateTime.now;
                   return {
                     providerThread: {
@@ -13557,6 +13619,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       nativeMetadata: {
                         ...rollbackInput.providerThread.nativeMetadata,
                         itemIdentityVersion: 2 as const,
+                        ...(forked === undefined ? {} : { rollbackForkNativeId: forked.sessionId }),
                       },
                       status: "idle" as const,
                       updatedAt: now,

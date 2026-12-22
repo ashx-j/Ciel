@@ -225,6 +225,7 @@ const SWITCHED_TO_COMPACTION = "switched-to-compaction";
  * Whether a non-truncating provider's native session lost the conversation kept before `run`.
  * Rollback resets it: the newest accepted turn was rolled back (works without legacy-missing
  * native ids) or ran under another native id (rollback of runs the provider never accepted).
+ * A session the rollback forked from the last kept turn holds them.
  */
 const nativeSessionMissesKeptTurns = (
   projection: Pick<
@@ -235,7 +236,9 @@ const nativeSessionMissesKeptTurns = (
   run: OrchestrationV2Run,
 ): boolean => {
   const nativeId = providerThread.nativeThreadRef?.nativeId;
-  if (nativeId === undefined) return false;
+  if (nativeId === undefined || nativeId === providerThread.nativeMetadata?.rollbackForkNativeId) {
+    return false;
+  }
   const acceptedAttemptIds = new Set(
     projection.providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
   );

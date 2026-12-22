@@ -4,9 +4,12 @@ import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  CheckpointId,
   MessageId,
   type ModelSelection,
   NodeId,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2ProviderTurn,
   type OrchestrationV2TurnItem,
   ProjectId,
   ProviderInstanceId,
@@ -501,6 +504,7 @@ const WireLine = Schema.fromJsonString(
     params: Schema.optional(
       Schema.Struct({
         _meta: Schema.optional(Schema.Json),
+        sessionId: Schema.optional(Schema.String),
         prompt: Schema.optional(
           Schema.Array(Schema.Struct({ text: Schema.optional(Schema.String) })),
         ),
@@ -542,6 +546,10 @@ const withSession = (
     readonly respond: (
       answer: Omit<ProviderAdapter.ProviderAdapterV2RuntimeRequestResponseInput, "requestId">,
     ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
+    /** Rolls the thread back to the end of an ended turn, and goes on with the result. */
+    readonly rollBackTo: (
+      nativeTurnId: string,
+    ) => Effect.Effect<OrchestrationV2ProviderThread, ProviderAdapter.ProviderAdapterV2Error>;
     /** The next turn's end: its status and the assistant text sent since the last end. */
     readonly ended: Effect.Effect<{ readonly status: string; readonly text: string }>;
     /** Whether the adapter asked for another wake run that has not started. */
@@ -595,13 +603,14 @@ const withSession = (
       modelSelection,
       runtimePolicy,
     });
-    const providerThread = yield* runtime.ensureThread({ threadId, modelSelection, runtimePolicy });
+    let providerThread = yield* runtime.ensureThread({ threadId, modelSelection, runtimePolicy });
     const now = yield* DateTime.now;
     let ordinal = 0;
     let prompts = 0;
     const assistantTexts = new Map<string, string>();
     const items = new Map<string, OrchestrationV2TurnItem>();
     const nativeTurnIds: Array<string | null | undefined> = [];
+    const endedTurns = new Map<string, OrchestrationV2ProviderTurn>();
     const turns = yield* Queue.unbounded<ProviderTurnId>();
     const requests = yield* Queue.unbounded<RuntimeRequestId>();
     const ends = yield* Queue.unbounded<{ readonly status: string; readonly text: string }>();
@@ -611,6 +620,9 @@ const withSession = (
           case "provider_turn.updated":
             if (event.providerTurn.status === "running") {
               return Queue.offer(turns, event.providerTurn.id);
+            }
+            if (event.providerTurn.nativeTurnRef?.nativeId != null) {
+              endedTurns.set(event.providerTurn.nativeTurnRef.nativeId, event.providerTurn);
             }
             nativeTurnIds.push(
               event.providerTurn.nativeTurnRef?.strength === "strong"
@@ -735,6 +747,23 @@ const withSession = (
             requestId: yield* Queue.take(requests),
             ...answer,
           });
+        }),
+      rollBackTo: (nativeTurnId) =>
+        Effect.gen(function* () {
+          const providerTurn = endedTurns.get(nativeTurnId);
+          assert.isDefined(providerTurn);
+          const rolledBack = yield* runtime.rollbackThread({
+            providerThread,
+            target: {
+              type: "provider_turn",
+              checkpointId: CheckpointId.make("cielr-session-checkpoint"),
+              appRunOrdinal: 1,
+              providerTurn,
+            },
+            providerThreadTurns: [providerTurn],
+          });
+          providerThread = rolledBack.providerThread;
+          return providerThread;
         }),
       ended: Queue.take(ends),
       continuationAsked: Queue.size(continuations).pipe(Effect.map((size) => size > 0)),
@@ -862,6 +891,86 @@ describe("instructions cielR kept", () => {
 
 /** The fake agent's only session. */
 const AGENT_SESSION = "6f1c1a52-2d0c-4d55-9a53-0d6c3f0b6a11";
+
+describe("cielR forks and rollback", () => {
+  const sessionRequests = (received: ReadonlyArray<typeof WireLine.Type>) =>
+    received.flatMap(({ method, params }) =>
+      method === "session/fork" || method === "session/close"
+        ? [[method, params?.sessionId, params?._meta]]
+        : method === "session/prompt"
+          ? [[method, params?.sessionId]]
+          : [],
+    );
+
+  it.live("forks from the kept turn, closes the old session and goes on in the fork", () =>
+    withSession(({ start, ended, rollBackTo, nativeTurnIds, received }) =>
+      Effect.gen(function* () {
+        yield* start("hello");
+        yield* ended;
+        yield* start("again");
+        yield* ended;
+        const kept = nativeTurnIds()[0]!;
+        const first = yield* rollBackTo(kept);
+        assert.strictEqual(first.nativeThreadRef?.nativeId, "fork-1");
+        assert.strictEqual(first.nativeMetadata?.rollbackForkNativeId, "fork-1");
+        yield* start("another way");
+        assert.strictEqual((yield* ended).status, "completed");
+        // The fork inherited the turn, so a second rollback to it works too.
+        yield* rollBackTo(kept);
+        const forkMeta = { cielr: { turnId: kept } };
+        assert.deepEqual(sessionRequests(received()), [
+          ["session/prompt", AGENT_SESSION],
+          ["session/prompt", AGENT_SESSION],
+          ["session/fork", AGENT_SESSION, forkMeta],
+          ["session/close", AGENT_SESSION, undefined],
+          ["session/prompt", "fork-1"],
+          ["session/fork", "fork-1", forkMeta],
+          ["session/close", "fork-1", undefined],
+        ]);
+      }),
+    ),
+  );
+
+  it.live("tells Ciel before any session that a thread can fork from a turn", () =>
+    Effect.gen(function* () {
+      const adapter = yield* makeCielrAdapterV2({
+        route: "chatgpt",
+        instanceId,
+        settings: defaultSettings,
+        environment: {},
+        selfInvocation: yield* resolveSelfInvocation(),
+      });
+      const { threads } = yield* adapter.getCapabilities();
+      assert.isTrue(threads.canForkThread && threads.canForkFromTurn);
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
+  );
+
+  it.live("starts a fresh session when cielR cannot fork from the kept turn", () =>
+    withSession(({ start, ended, agentSends, rollBackTo, received }) =>
+      Effect.gen(function* () {
+        yield* start("open");
+        yield* agentSends([
+          {
+            turnId: "open",
+            update: { sessionUpdate: "usage_update", used: 100, size: 1000 },
+            turnEnd: true,
+          },
+        ]);
+        yield* ended;
+        const rolledBack = yield* rollBackTo("open");
+        assert.strictEqual(rolledBack.nativeThreadRef?.nativeId, "new-2");
+        assert.isUndefined(rolledBack.nativeMetadata?.rollbackForkNativeId);
+        yield* start("hello");
+        assert.strictEqual((yield* ended).status, "completed");
+        assert.deepEqual(sessionRequests(received()).slice(1), [
+          ["session/fork", AGENT_SESSION, { cielr: { turnId: "open" } }],
+          ["session/close", AGENT_SESSION, undefined],
+          ["session/prompt", "new-2"],
+        ]);
+      }),
+    ),
+  );
+});
 
 describe("turns cielR starts itself", () => {
   const says = (text: string) =>

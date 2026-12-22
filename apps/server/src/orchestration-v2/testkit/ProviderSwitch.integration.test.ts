@@ -146,7 +146,8 @@ function makeTestAdapter(input: {
   /** Like ACP: opening resumes the initial native id, and forcing a new thread restarts the runtime. */
   readonly runtimeStarts?: Ref.Ref<ReadonlyArray<string>>;
   // ACP cannot truncate, so its rollback answers with a fresh, empty native session.
-  readonly rollback?: "truncates" | "replaces_native_thread";
+  // cielR's rollback answers with a fork that holds the kept turns.
+  readonly rollback?: "truncates" | "replaces_native_thread" | "forks_native_thread";
   readonly beforeForcedNativeThread?: Effect.Effect<void>;
 }): ProviderAdapter.ProviderAdapterV2["Service"] {
   return {
@@ -550,6 +551,13 @@ function makeTestAdapter(input: {
                             nativeId: `${providerThread.nativeThreadRef.nativeId}:after-rollback`,
                           },
                           nativeConversationHeadRef: null,
+                          ...(input.rollback === "forks_native_thread"
+                            ? {
+                                nativeMetadata: {
+                                  rollbackForkNativeId: `${providerThread.nativeThreadRef.nativeId}:after-rollback`,
+                                },
+                              }
+                            : {}),
                         },
                   providerTurns: [],
                   messages: [],
@@ -2696,6 +2704,18 @@ describe("orchestration v2 provider switching", () => {
       capabilities: ClaudeProviderCapabilitiesV2,
       modelSelection: CLAUDE_MODEL_SELECTION,
       rollback: "replaces_native_thread",
+      failResumeAfterRollback: false,
+      history: "plain",
+      delivers: [],
+      withholds: ["favourite colour is teal", "favourite animal is an otter"],
+    },
+    {
+      name: "an ACP rollback that forks the agent session",
+      instanceId: GROK_MODEL_SELECTION.instanceId,
+      driver: GROK_DRIVER,
+      capabilities: AcpProviderCapabilitiesV2,
+      modelSelection: GROK_MODEL_SELECTION,
+      rollback: "forks_native_thread",
       failResumeAfterRollback: false,
       history: "plain",
       delivers: [],
