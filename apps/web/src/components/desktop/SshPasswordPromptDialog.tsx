@@ -4,7 +4,7 @@ import type { DesktopSshPasswordPromptRequest } from "@t3tools/contracts";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { msg, T, useGT, Var } from "gt-react";
-import { useId, useRef, useState, useSyncExternalStore } from "react";
+import { useId, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 
 import { m } from "../../i18n/messages";
 
@@ -12,6 +12,7 @@ import { useDeadlinePassed } from "../../hooks/useDeadline";
 import { useNowSecond } from "../../hooks/useNowSecond";
 
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import {
   Dialog,
   DialogDescription,
@@ -22,6 +23,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { useSshPromptsShownInline } from "./sshPromptPresentation";
 
 function describeSshTarget(request: DesktopSshPasswordPromptRequest): string {
   return request.username ? `${request.username}@${request.destination}` : request.destination;
@@ -78,29 +80,31 @@ function removeSshPasswordPrompt(requestId: string) {
   setPromptQueue(promptQueue.filter((request) => request.requestId !== requestId));
 }
 
-export function SshPasswordPromptDialog() {
+/** The prompt waiting for an answer, or null. */
+export function useSshPasswordPromptRequest(): DesktopSshPasswordPromptRequest | null {
   const queue = useSyncExternalStore(subscribePromptQueue, readPromptQueue, readPromptQueue);
-  const currentRequest = queue[0] ?? null;
+  return queue[0] ?? null;
+}
 
-  if (!currentRequest) {
+export function SshPasswordPromptDialog() {
+  const currentRequest = useSshPasswordPromptRequest();
+  const shownInline = useSshPromptsShownInline();
+
+  if (!currentRequest || shownInline) {
     return null;
   }
 
   return <ActiveSshPasswordPrompt key={currentRequest.requestId} request={currentRequest} />;
 }
 
-function ActiveSshPasswordPrompt({
-  request,
-}: {
-  readonly request: DesktopSshPasswordPromptRequest;
-}) {
+/** One prompt's answer and its state, for the dialog and for a page that shows the prompt itself. */
+export function useSshPasswordPromptForm(request: DesktopSshPasswordPromptRequest) {
   const gt = useGT();
   const [password, setPassword] = useState("");
+  const [installAppKey, setInstallAppKey] = useState(request.installAppKeyDefault);
   const [isResponding, setIsResponding] = useState(false);
   const [responseError, setResponseError] = useState<string | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
   const isRespondingRef = useRef(false);
-  const formId = useId();
 
   const expiresAtMs = Date.parse(request.expiresAt);
   const now = useNowSecond();
@@ -113,7 +117,7 @@ function ActiveSshPasswordPrompt({
   const remainingSeconds = remainingMs === null ? null : Math.ceil(remainingMs / 1_000);
   const remainingLabel =
     remainingSeconds === null ? null : formatRemainingSeconds(remainingSeconds);
-  const visibleResponseError = isExpired
+  const error = isExpired
     ? gt("This SSH verification prompt expired. Try connecting again.")
     : responseError;
 
@@ -132,7 +136,10 @@ function ActiveSshPasswordPrompt({
     setIsResponding(true);
     setResponseError(null);
     const result = await settlePromise(async () =>
-      window.desktopBridge?.resolveSshPasswordPrompt(requestId, nextPassword),
+      window.desktopBridge?.resolveSshPasswordPrompt(requestId, nextPassword, {
+        // The key is added only after a secret the user typed got them in.
+        installAppKey: request.canInstallAppKey && installAppKey && Boolean(nextPassword),
+      }),
     );
     if (AsyncResult.isSuccess(result) || nextPassword === null) {
       removeSshPasswordPrompt(requestId);
@@ -143,26 +150,127 @@ function ActiveSshPasswordPrompt({
     setIsResponding(false);
   };
 
-  const dismissExpiredPrompt = () => {
-    removeSshPasswordPrompt(request.requestId);
+  return {
+    target: describeSshTarget(request),
+    password,
+    setPassword,
+    installAppKey,
+    setInstallAppKey,
+    isResponding,
+    isExpired,
+    remainingLabel,
+    error,
+    submit: (): void => {
+      void respond(password);
+    },
+    cancel: (): void => {
+      if (isExpired) {
+        removeSshPasswordPrompt(request.requestId);
+        return;
+      }
+      void respond(null);
+    },
   };
+}
 
-  const cancelPrompt = () => {
-    if (isExpired) {
-      dismissExpiredPrompt();
-      return;
-    }
-    void respond(null);
-  };
+/** The prompt's fields: what ssh asked, the answer, and the offer to stop asking on this machine. */
+export function SshPasswordPromptFields({
+  request,
+  form,
+  formId,
+  inputRef,
+  autoFocus = false,
+}: {
+  readonly request: DesktopSshPasswordPromptRequest;
+  readonly form: ReturnType<typeof useSshPasswordPromptForm>;
+  readonly formId: string;
+  readonly inputRef?: RefObject<HTMLInputElement | null>;
+  // A dialog focuses the field itself; a page that shows the prompt asks for it here.
+  readonly autoFocus?: boolean;
+}) {
+  const gt = useGT();
+  return (
+    <form
+      className="space-y-3"
+      id={formId}
+      onSubmit={(event) => {
+        event.preventDefault();
+        form.submit();
+      }}
+    >
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-medium text-foreground">{request.prompt}</p>
+          {form.remainingLabel ? (
+            <span
+              className={
+                form.isExpired
+                  ? "shrink-0 text-xs font-medium text-destructive"
+                  : "shrink-0 text-xs text-muted-foreground"
+              }
+            >
+              {form.isExpired ? gt("Expired") : form.remainingLabel}
+            </span>
+          ) : null}
+        </div>
+        <Input
+          {...(inputRef ? { ref: inputRef } : {})}
+          autoFocus={autoFocus}
+          autoComplete="current-password"
+          disabled={form.isResponding || form.isExpired}
+          name="ssh-password"
+          type="password"
+          value={form.password}
+          onChange={(event) => form.setPassword(event.target.value)}
+        />
+      </div>
+      {request.canInstallAppKey ? (
+        <label className="flex items-start gap-2.5">
+          <Checkbox
+            className="mt-0.5"
+            checked={form.installAppKey}
+            disabled={form.isResponding || form.isExpired}
+            onCheckedChange={(checked) => form.setInstallAppKey(Boolean(checked))}
+          />
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-foreground">
+              <T>Don't ask again on this machine</T>
+            </span>
+            <span className="block text-sm text-muted-foreground">
+              <T>Ciel adds its own SSH key to the machine and signs in with it from now on.</T>
+            </span>
+          </span>
+        </label>
+      ) : null}
+      {form.error ? (
+        <p className="text-sm text-destructive">{form.error}</p>
+      ) : request.canInstallAppKey ? null : (
+        <p className="text-sm text-muted-foreground">
+          <T>
+            SSH keys may replace a password, but your server can still require a verification code.
+          </T>
+        </p>
+      )}
+    </form>
+  );
+}
 
-  const target = describeSshTarget(request);
+function ActiveSshPasswordPrompt({
+  request,
+}: {
+  readonly request: DesktopSshPasswordPromptRequest;
+}) {
+  const gt = useGT();
+  const form = useSshPasswordPromptForm(request);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const formId = useId();
 
   return (
     <Dialog
       open
       onOpenChange={(open) => {
         if (!open) {
-          cancelPrompt();
+          form.cancel();
         }
       }}
     >
@@ -175,7 +283,7 @@ function ActiveSshPasswordPrompt({
             <T>
               Enter the password or verification code required by{" "}
               <code>
-                <Var>{target}</Var>
+                <Var>{form.target}</Var>
               </code>
               . Ciel passes your response to the local SSH process and keeps it in memory to reuse
               for this host. Ciel does not write it to disk.
@@ -183,56 +291,23 @@ function ActiveSshPasswordPrompt({
           </DialogDescription>
         </DialogHeader>
         <DialogPanel scrollFade={false}>
-          <form
-            className="space-y-3"
-            id={formId}
-            onSubmit={(event) => {
-              event.preventDefault();
-              void respond(password);
-            }}
-          >
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-3">
-                <p className="text-sm font-medium text-foreground">{request.prompt}</p>
-                {remainingLabel ? (
-                  <span
-                    className={
-                      isExpired
-                        ? "shrink-0 text-xs font-medium text-destructive"
-                        : "shrink-0 text-xs text-muted-foreground"
-                    }
-                  >
-                    {isExpired ? gt("Expired") : remainingLabel}
-                  </span>
-                ) : null}
-              </div>
-              <Input
-                ref={inputRef}
-                autoComplete="current-password"
-                disabled={isResponding || isExpired}
-                name="ssh-password"
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-              />
-            </div>
-            {visibleResponseError ? (
-              <p className="text-sm text-destructive">{visibleResponseError}</p>
-            ) : (
-              <p className="text-sm text-muted-foreground">
-                <T>
-                  SSH keys may replace a password, but your server can still require a verification
-                  code.
-                </T>
-              </p>
-            )}
-          </form>
+          <SshPasswordPromptFields
+            request={request}
+            form={form}
+            formId={formId}
+            inputRef={inputRef}
+          />
         </DialogPanel>
         <DialogFooter>
-          <Button disabled={isResponding} type="button" variant="outline" onClick={cancelPrompt}>
-            {isExpired ? gt("Dismiss") : gt("Cancel")}
+          <Button
+            disabled={form.isResponding}
+            type="button"
+            variant="outline"
+            onClick={form.cancel}
+          >
+            {form.isExpired ? gt("Dismiss") : gt("Cancel")}
           </Button>
-          <Button disabled={isResponding || isExpired} form={formId} type="submit">
+          <Button disabled={form.isResponding || form.isExpired} form={formId} type="submit">
             <T>Continue</T>
           </Button>
         </DialogFooter>

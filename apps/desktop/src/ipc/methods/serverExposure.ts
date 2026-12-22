@@ -1,5 +1,6 @@
 import {
   AdvertisedEndpoint,
+  DesktopLanServer,
   DesktopServerExposureModeSchema,
   DesktopServerExposureStateSchema,
 } from "@t3tools/contracts";
@@ -7,6 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
 import * as DesktopLifecycle from "../../app/DesktopLifecycle.ts";
+import * as DesktopLanDiscovery from "../../backend/DesktopLanDiscovery.ts";
 import * as DesktopServerExposure from "../../backend/DesktopServerExposure.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -44,4 +46,11 @@ export const getAdvertisedEndpoints = DesktopIpc.makeIpcMethod({
     const serverExposure = yield* DesktopServerExposure.DesktopServerExposure;
     return yield* serverExposure.getAdvertisedEndpoints;
   }),
+});
+
+export const discoverLanServers = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.DISCOVER_LAN_SERVERS_CHANNEL,
+  payload: Schema.Void,
+  result: Schema.Array(DesktopLanServer),
+  handler: DesktopLanDiscovery.discover,
 });

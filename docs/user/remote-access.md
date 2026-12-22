@@ -90,6 +90,24 @@ opens and approve. The new limit applies the next time you add a machine. If you
 cancel or downgrade T3 Chat, machines you already linked stay linked, but you
 cannot add more until you are under the limit again.
 
+## Find a Ciel server on the local network
+
+Use this on a trusted network. Ciel uses plain HTTP for direct LAN pairing.
+A server with network access enabled announces its port over mDNS on private
+IPv4 networks. Other devices can see the server without a pairing code.
+
+1. On the other machine, enable **Network access** in **Settings → Sharing & access**, or use `ciel up --lan` for the background service. For a foreground server, use `ciel serve --lan`.
+2. In the desktop app, open **Settings → Environments → Add environment** and choose **Find servers on the local network**. Select the server to fill in the host.
+3. On the server, run `ciel pair`. Check that the address in the pairing URL matches the selected host. Enter just the token in **Pairing code** and choose **Add environment**.
+
+The app saves the connection. If the network blocks multicast, paste the full
+pairing URL into the host field instead.
+
+The desktop app's welcome flow lists the same servers on its machines page, each
+with its address, and searches again every 10 seconds while that page is open.
+Choose **Add** on a server, check that its address matches the pairing URL from
+`ciel pair`, and enter the token.
+
 ## Pair over a LAN or private network
 
 Use direct pairing when the other device can reach the host's network address.
@@ -261,6 +279,29 @@ check with:
 ```bash
 ssh user@example.com 'sh -lc "command -v claude codex"'
 ```
+
+The first time you connect to a host your known hosts file does not list, the
+app shows the host key's type and SHA256 fingerprint and asks whether to trust
+it. Compare it with the fingerprint on the host, for example from
+`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`. When you trust it, `ssh`
+saves the key in your known hosts file, so that host does not ask again. Through
+a jump host, the app asks about each unknown host in turn and names the host
+whose key it shows, which is the jump host first. A host whose key has changed
+is never offered: the connection fails and shows the `ssh-keygen -R` command to
+run once you know why the key changed.
+
+When a host asks for a password or a key passphrase, the app shows ssh's own
+question. Your answer goes only to that question. If ssh then asks something
+else, such as the host's password after a key passphrase, the app asks you
+again. The prompt can also add the app's own SSH key to the host after you type
+an answer that signs in. The app creates one ed25519 key without a
+passphrase in its data folder and appends the public key to
+`~/.ssh/authorized_keys` on the host, creating `~/.ssh` and the file when they
+are missing. Later connections sign in with that key and ask for nothing, also
+after the app restarts. The app offers this key, next to your own keys, only to
+hosts it added the key to. Removing the connection leaves the key on the host. To revoke it,
+delete its line, which ends in `ciel@<computer name>`, from
+`~/.ssh/authorized_keys` on the host.
 
 T3 Code cannot answer a second sign-in prompt such as a Duo code. On macOS and
 Linux it can reuse a connection you signed in to in a terminal instead: turn on

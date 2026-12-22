@@ -610,6 +610,58 @@ it("a file picked after the phone composer collapses still attaches", async () =
   await expect.element(page.getByRole("img", { name: "picked.png" })).toBeVisible();
 });
 
+it("a thread with messages keeps its model control under the composer and names its permissions there", async () => {
+  const thread = threadWithHistory("thread-ledge", 1);
+  using _environment = installFakeEnvironment([thread]);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+
+  const modelControl = page.getByRole("button", { name: /, Permissions: / });
+  await expect.element(modelControl).toBeVisible();
+  expect(modelControl.element().closest("[data-composer-ledge-control]")).not.toBeNull();
+  expect(modelControl.element().closest("form[data-chat-composer-form]")).toBeNull();
+});
+
+it("focusing the model control under a phone composer keeps the composer open", async () => {
+  const thread = threadWithHistory("thread-ledge-phone", 1);
+  using _environment = installFakeEnvironment([thread]);
+  await page.viewport(390, 844);
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
+
+  // Chrome on Android focuses a tapped button; the collapse check runs on the next frame.
+  using _timers = fakeTimers();
+  (page.getByRole("button", { name: /, Permissions: / }).element() as HTMLElement).focus();
+  await act(() => {
+    vi.advanceTimersToNextFrame();
+  });
+  await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
+});
+
 it("opens the thread actions menu for an older settled thread the shell leaves out", async () => {
   const thread = { ...threadWithHistory("older-settled", 1), olderSettled: true as const };
   using _environment = installFakeEnvironment([thread]);

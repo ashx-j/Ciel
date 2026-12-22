@@ -186,6 +186,8 @@ function listRowsUnits(rows: number) {
 export type ModelPickerRowOptions = {
   /** Shown muted after the model's name. */
   detail: string | null;
+  /** Sits between the name and the detail, such as the bolt that switches the model's speed. */
+  speed?: ReactNode;
   /** The levels popup's content. It calls `close` after a pick that should close the picker. */
   menu: ((close: () => void) => ReactNode) | null;
 };
@@ -568,14 +570,10 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
     instanceId: selectedInstanceId === "favorites" ? undefined : selectedInstanceId,
   });
   const favoritesSet = new Set(favorites.map((fav) => providerModelKey(fav.provider, fav.model)));
+  // Older models open collapsed even when the selected one is among them, so a tab shows only the
+  // current models; the trigger already names the selected one.
   const [expandedLegacyInstances, setExpandedLegacyInstances] = useState(
-    () =>
-      new Set<ProviderInstanceId>(
-        activeModel?.isLegacy &&
-          !favoritesSet.has(providerModelKey(props.activeInstanceId, activeModelSlug))
-          ? [props.activeInstanceId]
-          : [],
-      ),
+    () => new Set<ProviderInstanceId>(),
   );
   // The thread's backend opens expanded, so its models show without a click.
   const [expandedSubProviderKeys, setExpandedSubProviderKeys] = useState(
@@ -1358,6 +1356,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
                     showNewBadge={model.badge === "new"}
                     unavailable={model.isUnavailable === true}
                     detail={options?.detail ?? null}
+                    speed={options?.speed}
                     disabledReason={disabledReason}
                     onToggleFavorite={toggleFavorite}
                   />
@@ -1367,7 +1366,8 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
             <ModelPickerProviderNotices
               setupEntries={providerSetupEntries}
               updateRequiredNotices={updateRequiredNotices}
-              emptyHeightUnits={listHeightUnits}
+              // An empty upward list has no rows to size it, so the note keeps one row's height.
+              emptyHeightUnits={Math.max(listHeightUnits, listRowsUnits(1) + LIST_PADDING_UNITS)}
               emptyLabel={
                 selectedInstanceId === "favorites" && !isSearching
                   ? gt("No favorites yet")
@@ -1453,9 +1453,14 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
               sideOffset={({ anchor }) =>
                 -(anchor.height / 2 + anchorLevelOffset(levelsMenuRef.current))
               }
-              // Near a window edge the popup moves back in instead of flipping off the row.
+              // Near a window edge the popup moves back in instead of flipping off the row. Sticky lets
+              // it move past the row, which the negative offset would otherwise forbid.
               collisionAvoidance={{ side: "shift", align: "shift" }}
+              sticky
+              // It first paints at the window origin, so a slide to its row would cross the window.
+              transitionPosition={false}
               padding="none"
+              followContentSize
               // As wide as the row plus its own padding, so each level covers the row's width. The
               // popup is measured before it knows its anchor, so the width cannot come from that.
               style={{ width: `calc(${levels.anchor.offsetWidth}px + var(--spacing) * 2)` }}

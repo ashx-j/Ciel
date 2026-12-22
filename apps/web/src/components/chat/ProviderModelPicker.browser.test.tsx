@@ -302,3 +302,126 @@ it("keeps the touch keyboard down while choosing a provider", async () => {
   await expect.element(page.getByRole("option", { name: /Claude model/ })).toBeVisible();
   await expect.element(search).not.toHaveFocus();
 });
+
+const currentAndOlderModels = [
+  ...["One", "Two", "Three", "Four"].map((name) => ({ slug: name.toLowerCase(), name })),
+  ...Array.from({ length: 10 }, (_, index) => ({
+    slug: `older-${index}`,
+    name: `Older ${index}`,
+    isLegacy: true,
+  })),
+];
+
+it("opens with older models collapsed, even when one is selected", async () => {
+  const instanceId = ProviderInstanceId.make("codex");
+  await using screen = await render(
+    <ProviderModelPicker
+      environmentId={null}
+      activeInstanceId={instanceId}
+      model="older-3"
+      lockedProvider={null}
+      instanceEntries={readyEntries(instanceId, "codex")}
+      modelOptionsByInstance={new Map([[instanceId, currentAndOlderModels]])}
+      triggerAriaLabel="Choose model"
+      onInstanceModelChange={() => {}}
+    />,
+  );
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  await expect.element(page.getByRole("option", { name: "Show more" })).toBeVisible();
+  await expect.element(page.getByRole("option", { name: /Older 3/ })).not.toBeInTheDocument();
+});
+
+it("keeps the docked picker inside the window when older models expand", async () => {
+  const instanceId = ProviderInstanceId.make("codex");
+  await using screen = await render(
+    <div style={{ position: "fixed", top: 300, right: 40 }}>
+      <ProviderModelPicker
+        environmentId={null}
+        activeInstanceId={instanceId}
+        model="one"
+        lockedProvider={null}
+        instanceEntries={readyEntries(instanceId, "codex")}
+        modelOptionsByInstance={new Map([[instanceId, currentAndOlderModels]])}
+        triggerAriaLabel="Choose model"
+        onInstanceModelChange={() => {}}
+        renderOptions={() => null}
+      />
+    </div>,
+  );
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("option", { name: "Show more" }).click();
+  await expect.element(page.getByRole("option", { name: /Older 9/ })).toBeInTheDocument();
+  const popup = page
+    .getByPlaceholder("Search models...")
+    .element()
+    .closest("[data-slot=popover-popup]")!;
+  await vi.waitFor(() => expect(popup.getBoundingClientRect().top).toBeGreaterThanOrEqual(0));
+});
+
+it("keeps a model's levels inside the window when they open on a row near its top", async () => {
+  const instanceId = ProviderInstanceId.make("codex");
+  const levels = ["Low", "Medium", "High", "Extra High", "Max"];
+  await using screen = await render(
+    <div style={{ position: "fixed", top: 300, right: 40 }}>
+      <ProviderModelPicker
+        environmentId={null}
+        activeInstanceId={instanceId}
+        model="one"
+        lockedProvider={null}
+        instanceEntries={readyEntries(instanceId, "codex")}
+        modelOptionsByInstance={new Map([[instanceId, currentAndOlderModels]])}
+        triggerAriaLabel="Choose model"
+        onInstanceModelChange={() => {}}
+        renderOptions={() => null}
+        rowOptions={() => ({
+          detail: "Max",
+          // The checked level is the last, so the levels grow upward from the row.
+          menu: () =>
+            levels.map((level, index) => (
+              <button
+                key={level}
+                type="button"
+                role="radio"
+                aria-checked={index === levels.length - 1}
+                data-effort-row
+                data-effort-level
+              >
+                {level}
+              </button>
+            )),
+        })}
+      />
+    </div>,
+  );
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  // Expanded, the picker reaches the top of the window, and so does its first row.
+  await page.getByRole("option", { name: "Show more" }).click();
+  await expect.element(page.getByRole("option", { name: /Older 9/ })).toBeInTheDocument();
+  await page.getByRole("option", { name: /One/ }).click();
+  const low = page.getByRole("radio", { name: "Low" });
+  await expect.element(low).toBeVisible();
+  await vi.waitFor(() =>
+    expect(low.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(0),
+  );
+});
+
+it("gives the empty Favorites tab room for its note", async () => {
+  const instanceId = ProviderInstanceId.make("codex");
+  await using screen = await render(
+    <ProviderModelPicker
+      environmentId={null}
+      activeInstanceId={instanceId}
+      model="one"
+      lockedProvider={null}
+      instanceEntries={readyEntries(instanceId, "codex")}
+      modelOptionsByInstance={new Map([[instanceId, currentAndOlderModels]])}
+      triggerAriaLabel="Choose model"
+      onInstanceModelChange={() => {}}
+      renderOptions={() => null}
+    />,
+  );
+  await screen.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: "Favorites" }).click();
+  const note = page.getByText("No favorites yet").element() as HTMLElement;
+  await vi.waitFor(() => expect(note.clientHeight).toBeGreaterThanOrEqual(note.scrollHeight));
+});

@@ -15,6 +15,7 @@ import {
   describeComposerEffort,
   describeModelRowEffort,
   ModelLevelsMenu,
+  ModelRowSpeedToggle,
   withReasoningLevel,
 } from "./ComposerModelEffort";
 import { resolveRuntimeModeOption } from "./runtimeModeConfig";
@@ -174,7 +175,7 @@ it("focuses a reasoning level by its first letter without selecting it", async (
     .toHaveAttribute("aria-checked", "true");
 });
 
-it("shows each service tier side by side, Ultrafast included", async () => {
+it("steps a model's bolt through its service tiers, Ultrafast included", async () => {
   const tiered: ReadonlyArray<ServerProviderModel> = [
     {
       slug: "tiered",
@@ -197,30 +198,38 @@ it("shows each service tier side by side, Ultrafast included", async () => {
       }),
     },
   ];
-  const onModelOptionsChange = vi.fn();
+  function Bolt() {
+    const [options, setOptions] = useState<ReadonlyArray<ProviderOptionSelection>>([]);
+    return (
+      <ModelRowSpeedToggle
+        traits={{
+          provider: ProviderDriverKind.make("codex"),
+          instanceId: ProviderInstanceId.make("codex"),
+          models: tiered,
+          model: "tiered",
+          modelOptions: options,
+          onModelOptionsChange: (next) => setOptions(next ?? []),
+        }}
+      />
+    );
+  }
+  // The bolt sits on a model's row, which picks the model on click.
+  const rowClick = vi.fn();
   await using screen = await render(
-    <ComposerPickerOptions
-      traits={{
-        provider: ProviderDriverKind.make("codex"),
-        instanceId: ProviderInstanceId.make("codex"),
-        models: tiered,
-        model: "tiered",
-        modelOptions: [],
-        onModelOptionsChange,
-      }}
-      runtimeMode="full-access"
-      runtimeModeOptions={[resolveRuntimeModeOption("full-access")]}
-      onRuntimeModeChange={() => {}}
-    />,
+    <div onClick={rowClick}>
+      <Bolt />
+    </div>,
     { router: false }, // no routes involved
   );
+  await userEvent.hover(screen.getByRole("button", { name: "Speed: Normal. Switch to Fast" }));
+  await expect.element(page.getByText("Fast mode", { exact: true })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Speed: Normal. Switch to Fast" }));
+  await userEvent.click(screen.getByRole("button", { name: "Speed: Fast. Switch to Ultrafast" }));
+  await userEvent.click(screen.getByRole("button", { name: "Speed: Ultrafast. Switch to Normal" }));
   await expect
-    .element(screen.getByRole("button", { name: "Normal" }))
-    .toHaveAttribute("aria-pressed", "true");
-  await userEvent.click(screen.getByRole("button", { name: "Fast" }));
-  expect(onModelOptionsChange).toHaveBeenCalledWith([{ id: "serviceTier", value: "priority" }]);
-  await userEvent.click(screen.getByRole("button", { name: "Ultrafast" }));
-  expect(onModelOptionsChange).toHaveBeenCalledWith([{ id: "serviceTier", value: "ultrafast" }]);
+    .element(screen.getByRole("button", { name: "Speed: Normal. Switch to Fast" }))
+    .toBeInTheDocument();
+  expect(rowClick).not.toHaveBeenCalled();
 });
 
 it("sets a model's reasoning level where the model offers it", () => {

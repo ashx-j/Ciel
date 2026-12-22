@@ -11,7 +11,7 @@ import {
 } from "@t3tools/contracts";
 import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJson";
 import { satisfiesSemverRange } from "@t3tools/shared/semver";
-import { BUILT_IN_THEME_IDS, UNPUBLISHABLE_THEME_IDS } from "@t3tools/shared/themePalettes";
+import { BUILT_IN_THEME_IDS, RESERVED_THEME_IDS } from "@t3tools/shared/themePalettes";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as DateTime from "effect/DateTime";
@@ -253,7 +253,11 @@ const writeDefaultTheme = Effect.fn(function* (input: {
     const next =
       input.themeId.length > 0
         ? // The timestamp lets clients reapply the same theme.
-          { ...settings, defaultTheme: input.themeId, defaultThemeSetAt: setAt }
+          {
+            ...settings,
+            defaultTheme: input.themeId,
+            defaultThemeSetAt: setAt,
+          }
         : Object.fromEntries(
             Object.entries(settings).filter(
               ([key]) => key !== "defaultTheme" && key !== "defaultThemeSetAt",
@@ -330,7 +334,7 @@ const publishThemeFile = Effect.fn(function* (input: {
   const fileBasename = path.basename(input.filePath, ".json");
   const themeId = Option.getOrElse(input.explicitId, () => fileBasename);
   // Match watcher validation so published files will not be skipped.
-  if (!isEnvironmentThemeId(themeId) || UNPUBLISHABLE_THEME_IDS.has(themeId)) {
+  if (!isEnvironmentThemeId(themeId) || RESERVED_THEME_IDS.has(themeId)) {
     return yield* new ThemeFileIdInvalidError({ themeId, filePath: input.filePath });
   }
   // The server refuses the same, since the environment's copy would hide the plugin's for good.
@@ -513,7 +517,6 @@ const servedThemes = Effect.fn(function* (paths: {
   );
 });
 
-/** Web and desktop cannot resolve the mobile default, and mobile does not follow this setting. */
 const resolvableThemeIds = Effect.fn(function* (paths: {
   readonly themesDir: string;
   readonly stateDir: string;
@@ -622,9 +625,7 @@ const themeShowCommand = Command.make("show", { baseDir: baseDirFlag }).pipe(
       const paths = yield* resolveThemePaths(flags.baseDir);
       const { settings } = yield* readSettingsObject(paths.settingsPath);
       const defaultTheme =
-        typeof settings.defaultTheme === "string" && settings.defaultTheme.length > 0
-          ? settings.defaultTheme
-          : null;
+        typeof settings.defaultTheme === "string" ? settings.defaultTheme || null : null;
 
       const published = (yield* servedThemes(paths))
         .map((theme) =>

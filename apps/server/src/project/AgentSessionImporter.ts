@@ -170,6 +170,7 @@ const make = Effect.gen(function* () {
           return;
         }
         const source = outcome.source;
+        if (input.sources !== undefined && !input.sources.includes(source.provider)) return;
         const threadId = ThreadId.make(
           `import:${source.providerInstanceId}:${source.providerSessionId}`,
         );

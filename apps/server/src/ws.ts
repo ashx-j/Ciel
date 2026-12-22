@@ -280,6 +280,7 @@ import {
   withUsageLimitsCommands,
 } from "@t3tools/shared/usageLimits";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
+import { readT3CodeProjects, withT3CodeProjects } from "./ciel/t3CodeProjects.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
@@ -2117,6 +2118,21 @@ export const layerWsRpc = (
           Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
             Effect.andThen(secretRequests.answer(input)),
           ),
+        [WS_METHODS.secretsSavePasted]: (input) =>
+          Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+            Effect.andThen(random.uuidV4()),
+            Effect.orDie,
+            // A fresh key per save, so each saved paste gets a new file and its full 24 hours.
+            Effect.flatMap((requestKey) =>
+              secretRequests.savePasted({
+                threadId: input.threadId,
+                requestNamespace: "composer",
+                requestKey,
+                value: input.secret,
+              }),
+            ),
+            Effect.map((file) => ({ file })),
+          ),
         [WS_METHODS.scheduledTasksListWebhookDeliveries]: (input) =>
           Effect.annotateCurrentSpan({ "scheduled_task.id": input.id }).pipe(
             Effect.andThen(scheduledTasks.listWebhookDeliveries(input)),
@@ -2746,7 +2762,23 @@ export const layerWsRpc = (
           ).pipe(Effect.andThen(taskFolders.layoutCommands(input.projectId))),
         [WS_METHODS.attachmentsCreateUploadUrl]: (input) => issueAttachmentUploadUrl(input),
         [WS_METHODS.attachmentsDelete]: (input) => deletePendingAttachment(input.attachmentId),
-        [WS_METHODS.agentSessionsScan]: () => agentSessionScanner.scan,
+        // T3 Code's project paths go only to a session that could add them as projects.
+        [WS_METHODS.agentSessionsScan]: (input) =>
+          input.includeT3CodeProjects === true &&
+          currentSession.scopes.includes(AuthOrchestrationOperateScope)
+            ? Effect.all(
+                [
+                  agentSessionScanner.scan,
+                  readT3CodeProjects(),
+                  projectStore.listShells().pipe(Effect.orElseSucceed(() => [])),
+                ],
+                { concurrency: "unbounded" },
+              ).pipe(
+                Effect.flatMap(([scan, t3CodeProjects, cielProjects]) =>
+                  withT3CodeProjects(scan, t3CodeProjects, cielProjects),
+                ),
+              )
+            : agentSessionScanner.scan,
         [WS_METHODS.agentSessionsImport]: (input) =>
           agentSessionImporter.importRecentAgentThreads(input),
         [WS_METHODS.assetsCreateUrl]:

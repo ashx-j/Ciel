@@ -44,6 +44,7 @@ import * as WorktreeHandlers from "./handlers.ts";
 import { WorktreeToolkit } from "./tools.ts";
 
 const threadId = ThreadId.make("thread:handoff");
+const onWindows = HostProcess.Platform.defaultValue() === "win32";
 
 interface Modes {
   readonly runtimeMode: RuntimeMode;
@@ -213,7 +214,10 @@ const handoffFrom = <A, E>(
           path.join(project, "ciel.json"),
           JSON.stringify({
             worktreeLayout: {
-              create: `touch "${marker}" && git worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH"`,
+              // Windows runs it with cmd.exe.
+              create: onWindows
+                ? `type nul > ${marker} && git worktree add -q -b %CIEL_WORKTREE_BRANCH% %CIEL_WORKTREE_PROJECT_PATH%`
+                : `touch "${marker}" && git worktree add -q -b "$CIEL_WORKTREE_BRANCH" "$CIEL_WORKTREE_PROJECT_PATH"`,
             },
           }),
         )
@@ -257,23 +261,20 @@ it.live.each(belowFullAccess)(
     ),
 );
 
-// The layout command is a POSIX shell script, and Windows runs it with cmd.exe.
-it.live.skipIf(HostProcess.Platform.defaultValue() === "win32")(
-  "ciel_worktree_handoff from a Full access thread runs an approved layout command",
-  () =>
-    handoffFrom(
-      { runtimeMode: "full-access", interactionMode: "default" },
-      ({ handoff, writeLayout, layoutRan, setupScriptRuns }) =>
-        Effect.gen(function* () {
-          yield* writeLayout;
-          yield* approveLayoutCommands;
+it.live("ciel_worktree_handoff from a Full access thread runs an approved layout command", () =>
+  handoffFrom(
+    { runtimeMode: "full-access", interactionMode: "default" },
+    ({ handoff, writeLayout, layoutRan, setupScriptRuns }) =>
+      Effect.gen(function* () {
+        yield* writeLayout;
+        yield* approveLayoutCommands;
 
-          const result = yield* handoff;
+        const result = yield* handoff;
 
-          assert.isTrue(yield* layoutRan, JSON.stringify(result));
-          assert.deepEqual(setupScriptRuns, [result.worktreePath]);
-        }),
-    ),
+        assert.isTrue(yield* layoutRan, JSON.stringify(result));
+        assert.deepEqual(setupScriptRuns, [result.worktreePath]);
+      }),
+  ),
 );
 
 const fullAccess: Modes = { runtimeMode: "full-access", interactionMode: "default" };

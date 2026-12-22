@@ -12,6 +12,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
+import { CliError } from "effect/cli";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -59,22 +60,20 @@ const withUpdateChannel = Layer.merge(
   Layer.succeed(UpdateChannelConfigured, true),
 );
 
-it.effect("authenticates each release page until the requested channel is found", () =>
+it.effect("reads each page of Ciel's releases until the requested channel is found", () =>
   Effect.gen(function* () {
     const pages: string[] = [];
     const httpClient = HttpClient.make((request) => {
       const url = new URL(request.url);
       assert.equal(url.origin, "https://api.github.com");
-      assert.equal(url.pathname, "/repos/pingdotgg/t3code/releases");
+      assert.equal(url.pathname, "/repos/ashx-j/Ciel/releases");
       assert.equal(request.headers.accept, "application/vnd.github+json");
-      assert.equal(request.headers.authorization, "Bearer gh-token");
       const page = url.searchParams.get("page") ?? "";
       pages.push(page);
       const tag_name = page === "1" ? "v1.2.4-preview.20260101.1" : "v1.2.3";
       return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json([{ tag_name }])));
     });
     const version = yield* resolveNewestVersion("stable").pipe(
-      Effect.provideService(HostProcess.Environment, { GH_TOKEN: "gh-token" }),
       Effect.provideService(HttpClient.HttpClient, httpClient),
     );
     assert.equal(version, "1.2.3");
@@ -130,39 +129,42 @@ it.effect("reads the newest version from the update feed file a mirror publishes
   }),
 );
 
-it.layer(NodeServices.layer)("ciel update without an update channel", (it) => {
-  it.effect("says so and asks no release source", () =>
-    Effect.gen(function* () {
-      const lines = yield* runUpdate({
-        baseDir: "/unused",
-        logsDir: "/unused",
-        databasePath: "/unused",
-        serverRuntimeStatePath: "/unused",
-        channel: undefined,
-        requestedVersion: undefined,
-        allowDowngrade: false,
-        assumeYes: true,
-      }).pipe(
-        Effect.andThen(TestConsole.logLines),
-        Effect.provide(
-          Layer.mergeAll(
-            ManagedPolicy.layerTest(),
-            Layer.mock(BootService.BootService, {}),
-            Layer.mock(ProcessRunner.ProcessRunner, {}),
-            Layer.succeed(
-              HttpClient.HttpClient,
-              HttpClient.make(() => Effect.die("unexpected release lookup")),
+it.layer(Layer.merge(NodeServices.layer, Layer.succeed(UpdateChannelConfigured, false)))(
+  "ciel update without an update channel",
+  (it) => {
+    it.effect("says so and asks no release source", () =>
+      Effect.gen(function* () {
+        const lines = yield* runUpdate({
+          baseDir: "/unused",
+          logsDir: "/unused",
+          databasePath: "/unused",
+          serverRuntimeStatePath: "/unused",
+          channel: undefined,
+          requestedVersion: undefined,
+          allowDowngrade: false,
+          assumeYes: true,
+        }).pipe(
+          Effect.andThen(TestConsole.logLines),
+          Effect.provide(
+            Layer.mergeAll(
+              ManagedPolicy.layerTest(),
+              Layer.mock(BootService.BootService, {}),
+              Layer.mock(ProcessRunner.ProcessRunner, {}),
+              Layer.succeed(
+                HttpClient.HttpClient,
+                HttpClient.make(() => Effect.die("unexpected release lookup")),
+              ),
+              Layer.fresh(TestConsole.layer),
             ),
-            Layer.fresh(TestConsole.layer),
           ),
-        ),
-      );
-      assert.deepStrictEqual(lines, [
-        "This build has no update channel, so ciel update has nothing to install.",
-      ]);
-    }),
-  );
-});
+        );
+        assert.deepStrictEqual(lines, [
+          "This build has no update channel, so ciel update has nothing to install.",
+        ]);
+      }),
+    );
+  },
+);
 
 it.layer(withUpdateChannel)("ciel update under a managed policy", (it) => {
   const runWithPolicy = (
@@ -525,7 +527,7 @@ it.layer(NodeServices.layer)("ciel update launcher", (it) => {
     { skip: !symlinksSupported },
   );
 
-  it.effect.skipIf(!symlinksSupported)("leaves a plain copy or a foreign symlink alone", () =>
+  it.effect("leaves a plain copy or a foreign symlink alone", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
@@ -540,12 +542,18 @@ it.layer(NodeServices.layer)("ciel update launcher", (it) => {
         yield* fs.makeDirectory(path.dirname(file), { recursive: true });
         yield* fs.writeFileString(file, "");
       }
-      yield* fs.makeDirectory(path.dirname(foreign), { recursive: true });
-      yield* fs.symlink(elsewhere, foreign);
-      yield* fs.makeDirectory(path.dirname(otherLauncher), { recursive: true });
-      yield* fs.symlink(otherHome, otherLauncher);
+      const links = symlinksSupported
+        ? [
+            { link: foreign, target: elsewhere },
+            { link: otherLauncher, target: otherHome },
+          ]
+        : [];
+      for (const { link, target } of links) {
+        yield* fs.makeDirectory(path.dirname(link), { recursive: true });
+        yield* fs.symlink(target, link);
+      }
 
-      for (const launchedAs of [copy, foreign, otherLauncher, undefined]) {
+      for (const launchedAs of [copy, ...links.map(({ link }) => link), undefined]) {
         const repointed = yield* repointLauncher({
           launchedAs,
           baseDir: root,
@@ -553,8 +561,9 @@ it.layer(NodeServices.layer)("ciel update launcher", (it) => {
         });
         assert.equal(repointed._tag, "None", launchedAs ?? "undefined");
       }
-      assert.equal(yield* fs.readLink(foreign), elsewhere);
-      assert.equal(yield* fs.readLink(otherLauncher), otherHome);
+      for (const { link, target } of links) {
+        assert.equal(yield* fs.readLink(link), target);
+      }
     }).pipe(Effect.provideService(HostProcess.Platform, "linux")),
   );
 
@@ -691,6 +700,64 @@ it.layer(withUpdateChannel)("ciel update with a background service", (it) => {
       Effect.provideService(HostProcess.Environment, { PATH: "" }),
     ),
   );
+
+  it.effect("leaves a current service running when only CIEL_INSTALL_BIN_DIR differs", () =>
+    Effect.gen(function* () {
+      yield* withoutTerminals;
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
+      const version = packageJson.version;
+      const service = Layer.mock(BootService.BootService, {
+        status: Effect.succeed<BootService.BootServiceStatus>({
+          supported: true,
+          installed: true,
+          current: false,
+          installBinDirChanged: true,
+          installedVersion: version,
+          installedBaseDir: baseDir,
+          problems: [],
+          unitPath: path.join(baseDir, "ciel.service"),
+          logPath: path.join(baseDir, "boot-service.log"),
+        }),
+        install: () => Effect.die("the service must not be reinstalled"),
+      });
+
+      const output = yield* runUpdate({
+        baseDir,
+        logsDir: baseDir,
+        databasePath: path.join(baseDir, "statev2.sqlite"),
+        serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
+        channel: undefined,
+        requestedVersion: version,
+        allowDowngrade: false,
+        assumeYes: true,
+      }).pipe(
+        Effect.andThen(TestConsole.logLines),
+        Effect.map((lines) => lines.join("\n")),
+        Effect.provide(
+          Layer.mergeAll(
+            service,
+            Layer.succeed(ProcessRunner.ProcessRunner, unrelatedLsof),
+            ManagedPolicy.layerTest(),
+            Layer.succeed(
+              HttpClient.HttpClient,
+              HttpClient.make(() => Effect.die("unexpected release lookup")),
+            ),
+            Layer.fresh(TestConsole.layer),
+          ),
+        ),
+      );
+
+      assert.include(output, `ciel and its background service are already on ${version}`);
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Environment, {
+        PATH: "",
+        CIEL_INSTALL_BIN_DIR: "/replacement/bin",
+      }),
+    ),
+  );
 });
 
 it.layer(withUpdateChannel)("ciel update checks the database before switching", (it) => {
@@ -704,7 +771,7 @@ it.layer(withUpdateChannel)("ciel update checks the database before switching", 
     stdoutInvalidUtf8: false,
     stderrInvalidUtf8: false,
   });
-  const blockedReason = "This database has migrations that t3@0.1.8 does not know: 79_example.";
+  const blockedReason = "This database has migrations that ciel 0.1.8 does not know: 79_example.";
 
   it.effect.each([
     {
@@ -731,7 +798,7 @@ it.layer(withUpdateChannel)("ciel update checks the database before switching", 
       launcherProtocol: 3,
       preflight: preflightOutput("", 1),
       failure:
-        "t3@0.1.8 could not confirm it supports this database (its check exited with code 1), so ciel did not switch to it.",
+        "ciel 0.1.8 could not confirm it supports this database (its check exited with code 1), so ciel did not switch to it.",
     },
     {
       // Newer builds keep accepting the current launcher protocol, which may drop 3.
@@ -819,6 +886,76 @@ it.layer(withUpdateChannel)("ciel update checks the database before switching", 
       ]);
     }).pipe(
       Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Environment, { PATH: "" }),
+    ),
+  );
+});
+
+it.layer(withUpdateChannel)("ciel update with a bad download", (it) => {
+  it.effect.each([
+    {
+      name: "refuses an archive that does not match SHA256SUMS",
+      archiveStatus: 200,
+      message:
+        "Could not install ciel 99.0.0. It failed while verifying the ciel release archive checksum.",
+    },
+    {
+      name: "names the HTTP status of a refused archive download",
+      archiveStatus: 403,
+      message:
+        "Could not install ciel 99.0.0. It failed while downloading the ciel release archive (HTTP 403 from github.com).",
+    },
+  ])("$name with a one-line message", ({ archiveStatus, message }) =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-update-" });
+      const service = Layer.mock(BootService.BootService, {
+        status: Effect.succeed<BootService.BootServiceStatus>({
+          supported: true,
+          installed: false,
+          current: false,
+          unitPath: path.join(baseDir, "ciel.service"),
+          logPath: path.join(baseDir, "boot-service.log"),
+        }),
+      });
+      const release = HttpClient.make((request) =>
+        Effect.succeed(
+          HttpClientResponse.fromWeb(
+            request,
+            request.url.endsWith("/SHA256SUMS")
+              ? new Response(`${"0".repeat(64)}  ciel-99.0.0-linux-x64.tar.gz\n`)
+              : new Response("not the archive SHA256SUMS lists", { status: archiveStatus }),
+          ),
+        ),
+      );
+
+      const error = yield* runUpdate({
+        baseDir,
+        logsDir: baseDir,
+        databasePath: path.join(baseDir, "statev2.sqlite"),
+        serverRuntimeStatePath: path.join(baseDir, "server-runtime.json"),
+        channel: undefined,
+        requestedVersion: "99.0.0",
+        allowDowngrade: false,
+        assumeYes: true,
+      }).pipe(
+        Effect.flip,
+        Effect.provide(
+          Layer.mergeAll(
+            service,
+            Layer.mock(ProcessRunner.ProcessRunner, {}),
+            ManagedPolicy.layerTest(),
+            Layer.succeed(HttpClient.HttpClient, release),
+            Layer.fresh(TestConsole.layer),
+          ),
+        ),
+      );
+
+      assert.equal(CliError.getUserMessage(error), message);
+    }).pipe(
+      Effect.provideService(HostProcess.Platform, "linux"),
+      Effect.provideService(HostProcess.Architecture, "x64"),
       Effect.provideService(HostProcess.Environment, { PATH: "" }),
     ),
   );

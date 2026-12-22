@@ -1935,6 +1935,10 @@ export function createServerEnvironmentAtoms<R, E>(
           JSON.stringify([environmentId, input.threadId, input.turnItemId]),
       },
     }),
+    savePastedSecret: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:server:secrets:save-pasted",
+      tag: WS_METHODS.secretsSavePasted,
+    }),
     refreshUsageRates: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:server:refresh-usage-rates",
       tag: WS_METHODS.serverRefreshUsageRates,

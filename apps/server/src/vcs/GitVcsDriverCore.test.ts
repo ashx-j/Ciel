@@ -3554,8 +3554,8 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
               operation: "GitVcsDriver.test.sshRefusal",
               cwd,
               args: ["fetch", "origin"],
-              // Git runs this through sh, which reads Windows backslashes as escapes.
-              env: { LC_ALL: "C", GIT_SSH_COMMAND: fakeSsh.replaceAll("\\", "/") },
+              // Git runs this through sh, which reads Windows backslashes as escapes and splits at spaces.
+              env: { LC_ALL: "C", GIT_SSH_COMMAND: `'${fakeSsh.replaceAll("\\", "/")}'` },
             })
             .pipe(Effect.flip);
 
@@ -3575,10 +3575,11 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
         yield* initRepoWithCommit(cwd);
         yield* git(cwd, ["remote", "add", "origin", "git@example.invalid:owner/repo.git"]);
         const fakeSsh = pathService.join(parent, "fake-ssh");
+        const ran = pathService.join(parent, "fake-ssh-ran");
         yield* writeTextFile(
           parent,
           "fake-ssh",
-          '#!/bin/sh\necho "fatal: cannot open backup file: Permission denied (os error 13)" >&2\nexit 255\n',
+          `#!/bin/sh\n: > '${ran.replaceAll("\\", "/")}'\necho "fatal: cannot open backup file: Permission denied (os error 13)" >&2\nexit 255\n`,
         );
         yield* fileSystem.chmod(fakeSsh, 0o755);
 
@@ -3587,10 +3588,13 @@ it.layer(layerTest)("GitVcsDriver core integration", (it) => {
             operation: "GitVcsDriver.test.osPermission",
             cwd,
             args: ["fetch", "origin"],
-            env: { LC_ALL: "C", GIT_SSH_COMMAND: fakeSsh },
+            // Git runs this through sh, which reads Windows backslashes as escapes and splits at spaces.
+            env: { LC_ALL: "C", GIT_SSH_COMMAND: `'${fakeSsh.replaceAll("\\", "/")}'` },
           })
           .pipe(Effect.flip);
 
+        // Only a refusal the fake ssh printed proves anything, not a failure to start it.
+        assert.isTrue(yield* fileSystem.exists(ran));
         assert.notInclude(error.message, "(authentication_failed)");
       }),
     );

@@ -1203,7 +1203,11 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         readonly env?: Record<string, string>;
       }) =>
         resolveServerConfig(minimalWebFlags(baseDir), Option.none()).pipe(
-          Effect.map(({ host, privateNetworkOnly }) => ({ host, privateNetworkOnly })),
+          Effect.map(({ host, privateNetworkOnly, advertiseOnLan }) => ({
+            host,
+            privateNetworkOnly,
+            advertiseOnLan,
+          })),
           Effect.provide(
             Layer.mergeAll(
               ConfigProvider.layer(ConfigProvider.fromEnv({ env: input.env ?? {} })),
@@ -1228,6 +1232,7 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       expect(yield* resolveHost({ connected: true })).toEqual({
         host: "0.0.0.0",
         privateNetworkOnly: true,
+        advertiseOnLan: true,
       });
       // `service.env` reaches the server as its environment.
       expect(yield* resolveHost({ connected: true, env: { CIEL_HOST: "127.0.0.1" } })).toEqual({
@@ -1241,6 +1246,10 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
       expect(yield* resolveHost({ connected: false, env: { CIEL_LAN: "true" } })).toEqual({
         host: "0.0.0.0",
         privateNetworkOnly: true,
+        advertiseOnLan: true,
+      });
+      expect(yield* resolveHost({ connected: false, env: { CIEL_HOST: "0.0.0.0" } })).toEqual({
+        host: "0.0.0.0",
       });
       // Without the launcher's IPC channel the context was inherited, e.g. by
       // `ciel serve` started from an agent inside the service.

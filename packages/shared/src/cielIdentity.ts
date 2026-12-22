@@ -35,6 +35,9 @@ export const CIEL_UNOFFICIAL_NOTICE =
 
 export const CIEL_URL_SCHEME = "ciel";
 
+/** The GitHub repository whose releases are Ciel's update feed. */
+export const CIEL_RELEASE_REPOSITORY = { owner: "ashx-j", repo: "Ciel" } as const;
+
 /**
  * The identity on the commits Ciel makes itself: author and committer of checkpoints, and committer
  * of stack rebases, which keep each commit's author.
