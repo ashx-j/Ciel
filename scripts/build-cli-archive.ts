@@ -18,6 +18,7 @@ import { fromYaml } from "@t3tools/shared/schemaYaml";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import rootPackageJson from "../package.json" with { type: "json" };
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
+import { cielrBinaryName } from "../apps/server/scripts/sync-cielr.ts";
 
 import {
   createStagePatchedDependencies,
@@ -353,6 +354,12 @@ export const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
 
   yield* Effect.log(`[cli-archive] Staging ${stem}...`);
   yield* fs.copyFile(builtExecutable, path.join(contentDir, executableName));
+  const cielrPlatform = `${input.platform === "win" ? "win32" : input.platform}-${input.arch}`;
+  const cielrFile = path.join("cielr", cielrPlatform, cielrBinaryName(cielrPlatform));
+  const builtCielr = path.join(serverDir, "dist-exe", cielrFile);
+  yield* requireInput(builtCielr, "`build-exe` places the locked cielR binary there.");
+  yield* fs.makeDirectory(path.dirname(path.join(contentDir, cielrFile)), { recursive: true });
+  yield* fs.copyFile(builtCielr, path.join(contentDir, cielrFile));
   // T3 Code's MIT license requires its notice in every copy.
   yield* fs.copyFile(
     path.join(repoRoot, THIRD_PARTY_NOTICES_FILE),
