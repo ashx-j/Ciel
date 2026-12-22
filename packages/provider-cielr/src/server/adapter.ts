@@ -4,6 +4,7 @@ import {
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderFailureClass,
   type RuntimeMode,
+  ProviderSetupError,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
@@ -297,6 +298,15 @@ const makeCielrAcpRuntime = Effect.fn("makeCielrAcpRuntime")(function* (
   EffectAcpErrors.AcpError,
   ChildProcessSpawner.ChildProcessSpawner | SecureRandom.SecureRandom | Scope.Scope
 > {
+  // Not every caller asks whether the provider is on: a rewind just opens the thread's session.
+  if (!options.settings.enabled) {
+    const cause = new ProviderSetupError({
+      instanceId: options.instanceId,
+      operation: "start",
+      detail: `${CIELR_ROUTES[options.route].label} is turned off. Turn it on in the provider settings.`,
+    });
+    return yield* new EffectAcpErrors.AcpTransportError({ detail: cause.message, cause });
+  }
   const { runtimePolicy: _runtimePolicy, processEnvironment, ...runtimeInput } = input;
   const launchArgs = yield* resolveCielrLaunchArgs(options.settings.launchArgs).pipe(
     Effect.mapError(
