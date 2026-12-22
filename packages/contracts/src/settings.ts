@@ -1715,13 +1715,13 @@ export const providerInstanceConfigEnabledFlag = (config: unknown): boolean | un
 
 // Must match each driver's enabled decoding default.
 const DEFAULT_DISABLED_PROVIDER_DRIVERS: ReadonlySet<ProviderDriverKind> = new Set(
-  ["grok", "muse", "pi", "antigravity"].map((driver) => ProviderDriverKind.make(driver)),
+  ["grok", "muse", "pi", "antigravity", "cielrClaude", "cielrChatgpt"].map((driver) =>
+    ProviderDriverKind.make(driver),
+  ),
 );
 
 const DEFAULT_ENABLED_DEFAULT_INSTANCES: ReadonlySet<ProviderInstanceId> = new Set(
-  ["codex", "claudeAgent", "cielrClaude", "cielrChatgpt"].map((instanceId) =>
-    ProviderInstanceId.make(instanceId),
-  ),
+  ["codex", "claudeAgent"].map((instanceId) => ProviderInstanceId.make(instanceId)),
 );
 
 export const isUnconfiguredDefaultInstanceEnabled = (instanceId: ProviderInstanceId): boolean =>
