@@ -59,7 +59,8 @@ export function describeCielrBinary(binary: CielrBinary): string {
 
 /**
  * `cielr/<platform>-<arch>/cielr[.exe]` beside the running module (`dist-exe/`), in its parent
- * (`apps/server/` from `dist/bin.mjs`), and in `apps/server/` of a source checkout.
+ * (`apps/server/` from `dist/bin.mjs`), and in `apps/server/` of a source checkout. The last also
+ * finds the desktop app's `resources/apps/server/`, from `resources/server.asar/apps/server/dist/`.
  */
 export function bundledCielrCandidates(
   path: Path.Path,

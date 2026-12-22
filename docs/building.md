@@ -83,7 +83,7 @@ The dev runner starts the apps from source:
 
 ## The bundled cielR binary
 
-`build-exe` ships the cielR binary that `apps/server/cielr.lock.json` pins for the build's platform, in `cielr/<platform>-<arch>/` beside `dist-exe/ciel`. When the binary was never copied to `apps/server/cielr/`, the build and the Linux archive leave cielR out and print a line that says so. With `CIELR_RELEASE_DIR` set they ask for cielR and fail without it. A copied binary whose SHA-256 differs from the lock always stops the build.
+`build-exe` ships the cielR binary that `apps/server/cielr.lock.json` pins for the build's platform, in `cielr/<platform>-<arch>/` beside `dist-exe/ciel`. The desktop build puts it in `resources/apps/server/cielr/<platform>-<arch>/` of the installed app. When `apps/server/cielr/` holds none of the pinned binaries, the builds and the Linux archive leave cielR out and print a line that says so. When it holds some of them, a missing one, or one whose SHA-256 differs from the lock, stops the build. With `CIELR_RELEASE_DIR` set the builds ask for cielR and fail without it.
 
 - Copy the pinned binaries into `apps/server/cielr/`: set `CIELR_RELEASE_DIR` to a cielR release folder and run `vp run sync:cielr` in `apps/server`.
 - Take a new cielR release: run `vp run sync:cielr --update` with the same variable. It checks each binary against the release's `manifest.json`, copies them, and rewrites the lock with the release's version, wire version, commit and hashes. A platform the manifest lists becomes a platform the build can ship.
