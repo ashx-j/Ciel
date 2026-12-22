@@ -7,7 +7,7 @@ const emptyByDefault = TrimmedString.pipe(Schema.withDecodingDefault(Effect.succ
 
 const routeFields = {
   enabled: Schema.Boolean.pipe(
-    Schema.withDecodingDefault(Effect.succeed(true)),
+    Schema.withDecodingDefault(Effect.succeed(false)),
     Schema.annotateKey({ providerSettingsForm: { hidden: true } }),
   ),
   // Empty means "not set": the resolver then tries CIEL_CIELR_PATH, the bundled binary and PATH.

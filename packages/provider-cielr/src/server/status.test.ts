@@ -56,8 +56,9 @@ const contractExample = {
   },
 } as const;
 
-const settings = Schema.decodeSync(CielrClaudeSettings)({});
-const chatgptSettings = Schema.decodeSync(CielrChatgptSettings)({});
+const settings = Schema.decodeSync(CielrClaudeSettings)({ enabled: true });
+const defaultSettings = Schema.decodeSync(CielrChatgptSettings)({});
+const chatgptSettings = { ...defaultSettings, enabled: true };
 const environment = { PATH: process.env.PATH };
 const bundled = { command: "/opt/ciel/cielr/linux-x64/cielr", source: "bundled" } as const;
 const read = (
@@ -294,7 +295,11 @@ describe("cielrNeedsRefresh", () => {
  */
 const withFakeCielr = (
   // `refreshed: undefined` makes `--refresh` exit 1.
-  documents: { readonly cached: unknown; readonly refreshed: unknown },
+  documents: {
+    readonly settings?: CielrChatgptSettings;
+    readonly cached: unknown;
+    readonly refreshed: unknown;
+  },
   body: (input: {
     readonly checker: Effect.Success<ReturnType<typeof makeCielrStatusChecker>>;
     readonly commands: () => ReadonlyArray<string>;
@@ -335,7 +340,7 @@ const withFakeCielr = (
     yield* fileSystem.chmod(binaryPath, 0o755);
     const checker = yield* makeCielrStatusChecker({
       route: "chatgpt",
-      settings: { ...chatgptSettings, binaryPath },
+      settings: { ...(documents.settings ?? chatgptSettings), binaryPath },
       environment,
     });
     return yield* body({
@@ -348,6 +353,22 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("makeCielrStatu
   const document = (state: string) => ({ ...contractExample, route: "chatgpt", state });
   const status = "status --json --route chatgpt";
   const refresh = "status --json --refresh --route chatgpt";
+
+  it.effect("starts no cielR while the provider is off, as it is by default", () =>
+    withFakeCielr(
+      {
+        settings: defaultSettings,
+        cached: document("ready"),
+        refreshed: document("ready"),
+      },
+      ({ checker, commands }) =>
+        Effect.gen(function* () {
+          assert.strictEqual((yield* checker.check).status, "disabled");
+          yield* checker.refresh;
+          assert.deepEqual(commands(), []);
+        }),
+    ).pipe(Effect.provide(NodeServices.layer)),
+  );
 
   it.effect("reads only the cache on the timer once the route is ready", () =>
     withFakeCielr(

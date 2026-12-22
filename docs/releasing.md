@@ -25,7 +25,7 @@ On a Linux machine, from the repository root, with `patchelf` on the PATH:
 vp run dist:server --version <version>
 ```
 
-It writes `release/ciel-<version>-linux-x64.tar.gz`. The archive holds `ciel`, the native packages it loads and the pinned cielR binary (`docs/building.md` says how to sync it), and no UI. The Windows installer does not carry cielR yet.
+It writes `release/ciel-<version>-linux-x64.tar.gz`. The archive holds `ciel` and the native packages it loads, and no UI. It also holds the pinned cielR binary when that is synced. Set `CIELR_RELEASE_DIR` for a release that must have it (`docs/building.md`). The Windows installer does not carry cielR yet.
 
 On the PC, from the repository root in PowerShell:
 
