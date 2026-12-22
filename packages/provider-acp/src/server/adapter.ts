@@ -11000,7 +11000,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           context.backgroundFinalizeGeneration += 1;
           const generation = context.backgroundFinalizeGeneration;
           const replyOpen = context.replyOpen;
-          const debounce = replyOpen ? ACP_OPEN_REPLY_QUIET_LIMIT : ACP_DEFERRED_FINALIZE_DEBOUNCE;
+          // What came after a failed turn would join its run and hide the failure.
+          const debounce = replyOpen
+            ? ACP_OPEN_REPLY_QUIET_LIMIT
+            : context.turnEndFailure === undefined
+              ? ACP_DEFERRED_FINALIZE_DEBOUNCE
+              : Duration.zero;
           yield* Effect.gen(function* () {
             yield* Effect.sleep(debounce);
             const stillCurrent = () =>

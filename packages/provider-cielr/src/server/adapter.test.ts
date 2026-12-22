@@ -1384,6 +1384,29 @@ describe("turns cielR starts itself", () => {
       ),
   );
 
+  it.live("keeps the failure of a wake that another wake follows at once", () =>
+    withSession(({ start, startWakeRun, ended, failure, agentSends }) =>
+      Effect.gen(function* () {
+        yield* start("background");
+        yield* ended;
+        yield* agentSends([
+          { turnId: "failed", update: exits("build") },
+          { turnId: "failed", update: usage, turnEnd: true, error: usageLimit },
+        ]);
+        yield* startWakeRun;
+        yield* agentSends([
+          { turnId: "good", update: exits("dev") },
+          { turnId: "good", update: says("ENDED") },
+          { turnId: "good", update: usage, turnEnd: true },
+        ]);
+        assert.deepEqual(yield* ended, { status: "failed", text: "" });
+        assert.strictEqual(failure()?.code, "usage_limit");
+        yield* startWakeRun;
+        assert.deepEqual(yield* ended, { status: "completed", text: "ENDED" });
+      }),
+    ),
+  );
+
   it.live("shows a wake that failed right after a Stop, and not the stopped turn's own end", () =>
     withSession(({ start, startWakeRun, stop, ended, failure, agentSends }) =>
       Effect.gen(function* () {
