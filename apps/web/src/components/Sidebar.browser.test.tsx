@@ -26,7 +26,11 @@ import { useNowMinute } from "../hooks/useNowMinute";
 import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { useProjects, useServerConfigs, useQuietThreadShells } from "../state/entities";
-import { useConnectedEnvironmentIds, usePrimaryEnvironmentId } from "../state/environments";
+import {
+  useConnectedEnvironmentIds,
+  useEnvironmentIdentities,
+  usePrimaryEnvironmentId,
+} from "../state/environments";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
@@ -697,6 +701,29 @@ describe("sidebar thread card", () => {
       dismissRect.top + dismissRect.height / 2,
     );
     expect(hit?.closest("button"), "the dismiss button takes the click").toBe(dismiss);
+  });
+
+  it("slides the machine's name out on hover and pushes the project name right", async () => {
+    using stack = new DisposableStack();
+    withAppCss(stack);
+    const activeProject = project("active");
+    vi.mocked(useEnvironmentIdentities).mockReturnValue([
+      { environmentId: activeProject.environmentId, label: "Home server" },
+    ]);
+    stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
+    await using screen = await renderCards([activeProject], [threadShell(activeProject.id, 0)]);
+
+    const card = screen.getByTestId("sidebar-row-card");
+    const machine = card.getByRole("img", { name: "Home server" });
+    await expect.element(machine).toBeVisible();
+    const name = card.getByText("active", { exact: true }).element();
+    const nameLeft = () => name.getBoundingClientRect().left;
+    const restingLeft = nameLeft();
+    expect(machine.element().getBoundingClientRect().width).toBe(16);
+    await userEvent.hover(machine);
+    await expect.poll(nameLeft).toBeGreaterThan(restingLeft + 50);
+    await userEvent.hover(card.getByText("Thread 0").first());
+    await expect.poll(nameLeft).toBe(restingLeft);
   });
 
   it("leaves out the second line when it has nothing to show, and hints each height exactly", async () => {

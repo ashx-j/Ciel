@@ -171,6 +171,29 @@ const CARD_MACHINE_ICONS: Record<
   "mac-studio": { viewBox: [3, 5, 18, 14], height: 8.9 },
 };
 
+/** The machine's icon, which slides its name out beside it on hover. The name's own width steps instead of easing, so no ellipsis shows mid-slide. */
+function MachineNameReveal(props: { label: string; children: ReactNode }) {
+  return (
+    <span
+      role="img"
+      aria-label={props.label}
+      className="group/machine flex h-4 min-w-3.5 shrink-[0.01] items-center"
+    >
+      {props.children}
+      <span
+        aria-hidden
+        className="grid min-w-0 grid-cols-[0fr] overflow-hidden transition-[grid-template-columns] duration-200 ease-out group-hover/machine:grid-cols-[1fr] group-hover/machine:delay-100 motion-reduce:transition-none"
+      >
+        <span className="min-w-0">
+          <span className="block w-max max-w-0 truncate indent-1.5 transition-[max-width] delay-200 duration-0 group-hover/machine:max-w-40 group-hover/machine:delay-100 motion-reduce:transition-none">
+            {props.label}
+          </span>
+        </span>
+      </span>
+    </span>
+  );
+}
+
 function PendingSyncLabel() {
   return (
     <Tooltip>
@@ -1428,22 +1451,22 @@ const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThreadRowP
     props.projectDisplayName === null &&
     cardProviderIcon === null ? null : (
       <div className="mt-1 flex h-4 min-w-0 items-center gap-1.5 text-secondary-label text-xs">
-        {/* The hover tooltip names the machine; the card shows only its kind. */}
         {props.environmentLabel !== null ? (
-          <span className="flex w-4 shrink-0 justify-center">
-            <EnvironmentMachineIcon
-              role="img"
-              aria-label={props.environmentLabel}
-              kind={cardMachineKind}
-              viewBox={cardMachineIcon.viewBox.join(" ")}
-              style={{
-                height: cardMachineIcon.height,
-                aspectRatio: `${cardMachineIcon.viewBox[2]} / ${cardMachineIcon.viewBox[3]}`,
-              }}
-              strokeWidth={1.1}
-              className="w-auto overflow-visible text-icon-muted [&_*]:[vector-effect:non-scaling-stroke]"
-            />
-          </span>
+          <MachineNameReveal label={props.environmentLabel}>
+            <span className="flex w-4 shrink-0 justify-center">
+              <EnvironmentMachineIcon
+                aria-hidden
+                kind={cardMachineKind}
+                viewBox={cardMachineIcon.viewBox.join(" ")}
+                style={{
+                  height: cardMachineIcon.height,
+                  aspectRatio: `${cardMachineIcon.viewBox[2]} / ${cardMachineIcon.viewBox[3]}`,
+                }}
+                strokeWidth={1.1}
+                className="w-auto overflow-visible text-icon-muted [&_*]:[vector-effect:non-scaling-stroke]"
+              />
+            </span>
+          </MachineNameReveal>
         ) : null}
         {props.project ? (
           <ProjectFavicon project={props.project} className="size-4 shrink-0" />
