@@ -55,6 +55,7 @@ Requirements Ash has already set for the UI and the multi-machine workflow:
 - A thread group heading has no ⋯ button. Right-click opens its menu, so the heading keeps its full width.
 - `ciel environment link` keeps upstream's rule. It refuses a plain http address unless the address is loopback or a Tailscale address, because the pairing code and the link's token travel to it. `peerOrigin` in `apps/server/src/peer/PeerLinks.ts` holds the rule. Machines with neither link through an SSH port forward.
 - The client's choice between a machine's saved routes stays as upstream has it. `connectOverRoutes` in `packages/client-runtime/src/connection/driver.ts` checks all routes at once and waits up to 2.5 s for a route that does not answer before it tries one that answered late. Ash decided not to change it.
+- Finding a server on the local network grants nothing. The user proves ownership with the existing pairing code from `ciel pair`. The app sends that code to a found server only after the server proves it issued it, so a machine that announces itself under a server's name does not receive the code. [Remote access](user/remote-access.md#find-a-ciel-server-on-the-local-network) describes the check.
 
 ## Open source and paid features
 

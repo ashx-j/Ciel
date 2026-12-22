@@ -114,6 +114,7 @@ import * as EnvironmentTheme from "./environmentTheme.ts";
 import * as PluginHooks from "./plugins/PluginHooks.ts";
 import * as PluginHost from "./plugins/PluginHost.ts";
 import * as PluginHttp from "./plugins/http.ts";
+import * as PairingProofRoute from "./ciel/pairingProofRoute.ts";
 import * as PluginHttpRoutes from "./plugins/PluginHttpRoutes.ts";
 import * as PluginUploadRoute from "./plugins/PluginUploadRoute.ts";
 import * as PluginMcpTools from "./plugins/PluginMcpTools.ts";
@@ -790,6 +791,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ),
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerDesktopReadinessProofRoute,
+    PairingProofRoute.layer,
     ServerHttp.layerAssetRoute,
     ServerHttp.layerAttachmentUploadRoute,
     LinkThreadHttp.layer,

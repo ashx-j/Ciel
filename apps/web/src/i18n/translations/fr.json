@@ -448,6 +448,8 @@
   "9ea8f5cb45bed877": "Ciel sur {host} était trop occupé pour répondre.",
   "5c5941732d5dfac6": "Les informations d’appairage ne sont pas valides.",
   "b8ca23ad7dda376e": "Cette adresse mène à {host}, une autre machine. Ajoutez-la plutôt comme environnement distinct.",
+  "97b8e6b022a89854": "{host} ne peut pas confirmer les codes d’appairage sur le réseau local, le code n’a donc pas été envoyé. Mettez Ciel à jour sur cette machine ou collez plutôt son lien d’appairage.",
+  "77a729ef332becb3": "{host} n’a pas confirmé ce code d’appairage, il n’a donc pas été envoyé. Vérifiez le code et que {address} est bien la machine qui l’a émis.",
   "0c0150a90b582a7a": "L’URL de l’environnement n’est pas valide.",
   "693cb5c4fb40f109": "Seuls les environnements bearer enregistrés peuvent être modifiés.",
   "5f5844b910cb1544": "Les identifiants bearer enregistrés ne sont pas disponibles.",

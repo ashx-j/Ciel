@@ -448,6 +448,8 @@
   "9ea8f5cb45bed877": "Ciel on {host} was too busy to answer.",
   "5c5941732d5dfac6": "The pairing details are invalid.",
   "b8ca23ad7dda376e": "That address reaches {host}, a different machine. Add it as its own environment instead.",
+  "97b8e6b022a89854": "{host} cannot confirm pairing codes on the local network, so the code was not sent. Update Ciel on that machine, or paste its pairing link instead.",
+  "77a729ef332becb3": "{host} did not confirm this pairing code, so it was not sent. Check the code, and that {address} is the machine that issued it.",
   "0c0150a90b582a7a": "The environment URL is invalid.",
   "693cb5c4fb40f109": "Only saved bearer environments can be edited.",
   "5f5844b910cb1544": "The saved bearer credential is unavailable.",

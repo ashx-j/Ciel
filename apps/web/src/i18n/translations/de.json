@@ -448,6 +448,8 @@
   "9ea8f5cb45bed877": "Ciel auf {host} war zu beschäftigt, um zu antworten.",
   "5c5941732d5dfac6": "Die Kopplungsdaten sind ungültig.",
   "b8ca23ad7dda376e": "Diese Adresse führt zu {host}, einem anderen Rechner. Füge sie stattdessen als eigene Umgebung hinzu.",
+  "97b8e6b022a89854": "{host} kann Kopplungscodes im lokalen Netzwerk nicht bestätigen, daher wurde der Code nicht gesendet. Aktualisiere Ciel auf diesem Rechner oder füge stattdessen seinen Kopplungslink ein.",
+  "77a729ef332becb3": "{host} hat diesen Kopplungscode nicht bestätigt, daher wurde er nicht gesendet. Prüfe den Code und ob {address} der Rechner ist, der ihn ausgestellt hat.",
   "0c0150a90b582a7a": "Die URL der Umgebung ist ungültig.",
   "693cb5c4fb40f109": "Nur gespeicherte Bearer-Umgebungen können bearbeitet werden.",
   "5f5844b910cb1544": "Die gespeicherten Bearer-Zugangsdaten sind nicht verfügbar.",

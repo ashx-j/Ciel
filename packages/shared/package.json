@@ -479,6 +479,10 @@
       "types": "./src/lanDiscovery.ts",
       "import": "./src/lanDiscovery.ts"
     },
+    "./cielPairingProof": {
+      "types": "./src/cielPairingProof.ts",
+      "import": "./src/cielPairingProof.ts"
+    },
     "./hostClassification": {
       "types": "./src/hostClassification.ts",
       "import": "./src/hostClassification.ts"

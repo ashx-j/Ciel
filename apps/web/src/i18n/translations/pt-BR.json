@@ -448,6 +448,8 @@
   "9ea8f5cb45bed877": "O Ciel em {host} estava ocupado demais para responder.",
   "5c5941732d5dfac6": "Os detalhes de pareamento são inválidos.",
   "b8ca23ad7dda376e": "Esse endereço leva a {host}, outra máquina. Adicione-a como um ambiente próprio.",
+  "97b8e6b022a89854": "{host} não consegue confirmar códigos de pareamento na rede local, então o código não foi enviado. Atualize o Ciel nessa máquina ou cole o link de pareamento dela.",
+  "77a729ef332becb3": "{host} não confirmou este código de pareamento, então ele não foi enviado. Verifique o código e se {address} é a máquina que o emitiu.",
   "0c0150a90b582a7a": "A URL do ambiente é inválida.",
   "693cb5c4fb40f109": "Só é possível editar ambientes bearer salvos.",
   "5f5844b910cb1544": "A credencial bearer salva não está disponível.",

@@ -33,6 +33,7 @@ import {
   SshConnectionProfile,
   SshConnectionRegistration,
 } from "./catalog.ts";
+import { assertServerIssuedPairingCode } from "./cielPairingProof.ts";
 import * as ConnectionCredentialStore from "./credentialStore.ts";
 import { mapRemoteEnvironmentError } from "./errors.ts";
 import {
@@ -161,6 +162,14 @@ export const preparePairingRegistration = Effect.fn(
   // An outdated server is still saved so it can be updated from this client.
   if (compatibilityError !== null && compatibilityError.serverUpdateRequired !== true) {
     return yield* compatibilityError;
+  }
+  // Discovery lists whoever answered, so that server proves it issued the code before it gets one.
+  if (input.discoveredEnvironmentId !== undefined) {
+    yield* assertServerIssuedPairingCode({
+      httpBaseUrl: target.httpBaseUrl,
+      credential: target.credential,
+      label: descriptor.label,
+    });
   }
   // A key-bound session renews itself, but only on a host that can renew it. The proof is made
   // before the one-time code is sent, so a device that cannot sign keeps the code for bearer.
