@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
-import { type CielrLock, lockedCielrPlatform, syncCielr } from "./sync-cielr.ts";
+import { cielrForBuild, type CielrLock, lockedCielrPlatform, syncCielr } from "./sync-cielr.ts";
 
 const sha256 = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
 
@@ -212,6 +212,27 @@ it.layer(NodeServices.layer)("sync-cielr", (it) => {
           "is outside the release folder",
         );
       }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("builds without cielR when none was synced, unless a release folder asks for it", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const { serverDir, releaseDir } = yield* setup({ lock: lockFor() });
+      const build = (releaseDir?: string) =>
+        cielrForBuild({ serverDir, releaseDir, target: undefined, host: "linux-x64" });
+      assert.isUndefined(yield* build());
+
+      const linux = path.join(releaseDir, LINUX.path);
+      yield* fs.rename(linux, `${linux}.away`);
+      assert.include((yield* Effect.flip(build(releaseDir))).message, "is missing");
+
+      yield* fs.rename(`${linux}.away`, linux);
+      assert.strictEqual((yield* build(releaseDir))?.platform, "linux-x64");
+      assert.strictEqual((yield* build())?.platform, "linux-x64");
+      yield* fs.writeFileString(path.join(serverDir, "cielr", LINUX.path), "changed");
+      assert.include((yield* Effect.flip(build())).message, "expected");
     }).pipe(Effect.scoped),
   );
 
