@@ -3643,18 +3643,31 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (active !== null) {
             for (const toolCallId of active.unawaitedToolCallIds) owners.set(toolCallId, active);
           }
-          for (const [taskId, owner] of yield* Ref.getAndSet(
-            detachedBackgroundCommands,
-            new Map(),
-          )) {
+          const commandOwners = new Map(
+            yield* Ref.getAndSet(detachedBackgroundCommands, new Map()),
+          );
+          if (active !== null) {
+            for (const taskId of active.backgroundCommands.keys())
+              commandOwners.set(taskId, active);
+          }
+          for (const [taskId, owner] of commandOwners) {
             const toolCallId = owner.toolCallIdsByBackgroundTaskId.get(taskId);
             if (toolCallId !== undefined) owners.set(toolCallId, owner);
           }
           for (const [toolCallId, owner] of owners) {
             const tool = owner.tools.get(toolCallId);
             const status = tool === undefined ? undefined : toolStatus(tool.status);
-            if (tool !== undefined && (status === "pending" || status === "running"))
-              yield* emitTool(owner, tool, terminalStatus);
+            if (tool === undefined || (status !== "pending" && status !== "running")) continue;
+            // A command that ended before its prompt settled still waits here with its result.
+            const completion =
+              tool.backgroundCommandTaskId === undefined
+                ? undefined
+                : owner.backgroundCommands.get(tool.backgroundCommandTaskId);
+            yield* emitTool(
+              owner,
+              completion?.output === undefined ? tool : setToolOutputText(tool, completion.output),
+              completion?.status ?? terminalStatus,
+            );
           }
         });
         const clearTerminatedBackgroundWork = Effect.fnUntraced(function* () {
