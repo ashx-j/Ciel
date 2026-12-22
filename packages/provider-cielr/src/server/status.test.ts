@@ -19,6 +19,7 @@ import {
   cielrStatusReading,
   makeCielrStatusChecker,
 } from "./status.ts";
+import { cielrWireMismatch } from "./wireCheck.ts";
 
 // The status document from reference/contract.md, "Commands".
 const contractExample = {
@@ -224,14 +225,29 @@ describe("cielrStatusReading", () => {
     );
   });
 
-  it("refuses another wire version and names both", () => {
+  it("refuses another wire version, names both and says what to do", () => {
     const { snapshot } = read({ ...contractExample, wireVersion: 2 });
     assert.strictEqual(snapshot.status, "error");
     assert.strictEqual(snapshot.version, "0.1.0");
     assert.deepEqual(snapshot.models, []);
     assert.strictEqual(
       snapshot.message,
-      "This cielr speaks wire version 2, and this Ciel build speaks version 1. Runs /opt/ciel/cielr/linux-x64/cielr, from the cielr bundled with Ciel.",
+      "This cielr is too new for this Ciel. It speaks wire version 2, and Ciel speaks version 1. Reinstall Ciel. Runs /opt/ciel/cielr/linux-x64/cielr, from the cielr bundled with Ciel.",
+    );
+  });
+
+  it("tells a cielr that is too old from one that is too new, by where it came from", () => {
+    assert.strictEqual(
+      cielrWireMismatch(0, "setting"),
+      "This cielr is too old for this Ciel. It speaks wire version 0, and Ciel speaks version 1. Update this cielr, or clear the provider's binary path setting to use the cielr bundled with Ciel.",
+    );
+    assert.strictEqual(
+      cielrWireMismatch(2, "environment"),
+      "This cielr is too new for this Ciel. It speaks wire version 2, and Ciel speaks version 1. Update Ciel, or unset CIEL_CIELR_PATH to use the cielr bundled with Ciel.",
+    );
+    assert.strictEqual(
+      cielrWireMismatch(undefined, "path"),
+      "This cielr is too old for this Ciel. It does not name its wire version, and Ciel speaks version 1. Update this cielr.",
     );
   });
 });
