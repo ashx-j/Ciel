@@ -70,6 +70,7 @@ import {
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import { isInSideChatPane } from "../../lib/sideChatPane";
 import { useStableCallback } from "../../hooks/useStableCallback";
+import { joinOutsideText, outsideTextOf, outsideTextOfPrompt } from "../../composerOutsideText";
 
 /**
  * The prompt stash: saving the draft aside, restoring or deleting an entry, the badge pulse,
@@ -284,7 +285,14 @@ export function useComposerStash(input: {
     let promptChanged = nextPrompt !== currentPrompt;
     if (promptChanged) {
       promptRef.current = nextPrompt;
-      setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+      setComposerDraftPrompt(
+        composerDraftTarget,
+        nextPrompt,
+        joinOutsideText(
+          outsideTextOf(getComposerDraft(composerDraftTarget)),
+          entry.outsideText ?? null,
+        ),
+      );
       setComposerCursor(collapseExpandedComposerCursor(nextPrompt, nextPrompt.length));
       setComposerTrigger(null);
     }
@@ -610,6 +618,7 @@ export function useComposerStash(input: {
     stashInFlightRef.current.add(snapshotKey);
 
     const stashTarget = composerDraftTarget;
+    const stashedOutsideText = outsideTextOfPrompt(prompt, getComposerDraft(composerDraftTarget));
     const entryId = randomUUID();
     const stashAndEncode = async () => {
       // Ordering matters in both directions: writing before clearing means a
@@ -620,6 +629,7 @@ export function useComposerStash(input: {
         id: entryId,
         createdAt: new Date().toISOString(),
         prompt,
+        ...(stashedOutsideText === null ? {} : { outsideText: stashedOutsideText }),
         attachments: [],
         ...(stashedFiles.length > 0 ? { files: stashedFiles } : {}),
         droppedImageNames: [],

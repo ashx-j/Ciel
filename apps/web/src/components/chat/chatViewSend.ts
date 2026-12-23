@@ -49,6 +49,7 @@ import {
 } from "../ChatView.logic";
 import { readPreparedConnection } from "../../state/session";
 import { recallComposerMessage } from "./composerPromptHistory";
+import { joinOutsideText, outsideTextOf } from "../../composerOutsideText";
 
 // Kept per route so a send in flight, and the multiple-model selections, survive
 // ChatView remounting while the user navigates.
@@ -313,6 +314,7 @@ export function restoreComposerDraft(
   store.setPrompt(
     draftTarget,
     current?.prompt.trim() ? `${current.prompt}\n\n${snapshot.draftText}` : snapshot.draftText,
+    joinOutsideText(outsideTextOf(current), snapshot.outsideText),
   );
   store.setReplyTo(draftTarget, current?.replyTo ?? snapshot.replyTo);
   store.addImages(draftTarget, images);

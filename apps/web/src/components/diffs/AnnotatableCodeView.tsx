@@ -221,7 +221,7 @@ export function AnnotatableCodeView({
       range: entry.range,
       text,
     });
-    if (comment) addReviewComment(composerDraftTarget, comment);
+    if (comment) addReviewComment(composerDraftTarget, { ...comment, typedByUser: true });
     setSelectedLines(null);
     setDraft(null);
     setDraftText("");

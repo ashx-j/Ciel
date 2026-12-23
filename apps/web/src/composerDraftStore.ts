@@ -106,10 +106,12 @@ import {
 import { UnifiedSettings } from "@t3tools/contracts/settings";
 
 const isElementContextDetails = Schema.is(ElementContextDetails);
+import { outsideTextOf, type OutsideText } from "./composerOutsideText";
 import { ReviewCommentContextSchema, type ReviewCommentContext } from "./reviewCommentContext";
 const isRuntimeMode = Schema.is(RuntimeMode);
 const isProviderDriverKind = Schema.is(ProviderDriverKind);
 const isReviewCommentContext = Schema.is(ReviewCommentContextSchema);
+const isStringArray = Schema.is(Schema.Array(Schema.String));
 const isThreadContextRecord = Schema.is(ThreadContextRecord);
 const isEnvironmentContextRecord = Schema.is(EnvironmentContextRecord);
 const isSnapShotSource = Schema.is(SnapShotSource);
@@ -338,6 +340,7 @@ type PersistedTerminalContextDraft = typeof PersistedTerminalContextDraft.Type;
 
 const PersistedComposerThreadDraftState = Schema.Struct({
   prompt: Schema.String,
+  outsideText: Schema.optionalKey(Schema.Array(Schema.String)),
   attachments: Schema.Array(PersistedComposerImageAttachment),
   files: Schema.optionalKey(Schema.Array(PersistedComposerDraftFileAttachment)),
   terminalContexts: Schema.optionalKey(Schema.Array(PersistedTerminalContextDraft)),
@@ -465,6 +468,7 @@ const contextInsertionHandlers = new Map<string, ComposerContextInsertionHandler
 
 export interface ComposerThreadDraftState {
   prompt: string;
+  outsideText: OutsideText;
   images: ComposerImageAttachment[];
   files: ComposerFileAttachment[];
   nonPersistedImageIds: string[];
@@ -648,7 +652,15 @@ interface ComposerDraftStoreState {
     model: string,
     options: ReadonlyArray<ProviderOptionSelection> | undefined,
   ) => void;
-  setPrompt: (threadRef: ComposerThreadTarget, prompt: string) => void;
+  /**
+   * `source` is `edited` when the user changed the prompt in the composer, or else the parts of
+   * the whole new prompt that the user did not type. Without it the prompt counts as not typed.
+   */
+  setPrompt: (
+    threadRef: ComposerThreadTarget,
+    prompt: string,
+    source?: "edited" | OutsideText,
+  ) => void;
   setTerminalContexts: (threadRef: ComposerThreadTarget, contexts: TerminalContextDraft[]) => void;
   setModelSelection: (
     threadRef: ComposerThreadTarget,
@@ -900,6 +912,7 @@ const EMPTY_COMPOSER_DRAFT_MODEL_STATE = Object.freeze<ComposerDraftModelState>(
 
 const EMPTY_THREAD_DRAFT = Object.freeze<ComposerThreadDraftState>({
   prompt: "",
+  outsideText: null,
   images: EMPTY_IMAGES,
   files: EMPTY_FILES,
   nonPersistedImageIds: EMPTY_IDS,
@@ -919,6 +932,7 @@ const EMPTY_THREAD_DRAFT = Object.freeze<ComposerThreadDraftState>({
 function createEmptyThreadDraft(): ComposerThreadDraftState {
   return {
     prompt: "",
+    outsideText: null,
     images: [],
     files: [],
     nonPersistedImageIds: [],
@@ -2321,6 +2335,9 @@ function normalizePersistedDraftsByThreadId(
             })();
     nextDraftsByThreadKey[normalizedThreadKey] = {
       prompt,
+      ...(isStringArray(draftCandidate.outsideText)
+        ? { outsideText: [...draftCandidate.outsideText] }
+        : {}),
       attachments,
       ...(files.length > 0 ? { files } : {}),
       ...(terminalContexts.length > 0 ? { terminalContexts } : {}),
@@ -2443,6 +2460,7 @@ export function partializeComposerDraftStoreState(
     }
     const persistedDraft: DeepMutable<PersistedComposerThreadDraftState> = {
       prompt: draft.prompt,
+      ...(draft.outsideText === null ? {} : { outsideText: [...draft.outsideText] }),
       attachments: draft.persistedAttachments,
       ...(draft.files.length > 0
         ? {
@@ -2765,6 +2783,7 @@ function toHydratedThreadDraft(
       ...(persistedDraft.environmentContexts ?? []).map(environmentContextReference),
       ...files.map(fileContextReference),
     ]),
+    outsideText: persistedDraft.outsideText ?? null,
     images: hydrateImagesFromPersisted(persistedDraft.attachments),
     files,
     nonPersistedImageIds: [],
@@ -3334,7 +3353,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
-        setPrompt: (threadRef, prompt) => {
+        setPrompt: (threadRef, prompt, source = null) => {
           const current = get();
           const threadKey = resolveComposerDraftKey(current, threadRef);
           if (!threadKey || (current.draftsByThreadKey[threadKey]?.prompt ?? "") === prompt) {
@@ -3345,6 +3364,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             const nextDraft: ComposerThreadDraftState = {
               ...existing,
               prompt,
+              outsideText: source === "edited" ? outsideTextOf(existing) : source,
             };
             const nextDraftsByThreadKey = { ...state.draftsByThreadKey };
             if (shouldRemoveDraft(nextDraft)) {

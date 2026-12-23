@@ -415,6 +415,7 @@ export function reviewCommentContextRecord(
     endIndex: comment.endIndex,
     rangeLabel: comment.rangeLabel,
     text: clampContextText(comment.text, COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS),
+    ...(comment.typedByUser === true ? { typedByUser: true } : {}),
     diff: clampContextText(comment.diff, COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS),
     ...(comment.fenceLanguage !== undefined ? { fenceLanguage: comment.fenceLanguage } : {}),
     ...(comment.pullRequest !== undefined ? { pullRequest: comment.pullRequest } : {}),
@@ -455,6 +456,7 @@ export function previewAnnotationContextRecord(
       annotation.comment.trim(),
       COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
     ),
+    ...(annotation.typedByUser === true ? { typedByUser: true } : {}),
     targetSummary: previewAnnotationTargetSummary(annotation),
     styleChanges: annotation.styleChanges.map(
       (change) => `${change.property}: ${change.previousValue || "(unset)"} → ${change.value}`,

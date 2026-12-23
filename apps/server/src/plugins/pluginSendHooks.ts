@@ -4,6 +4,7 @@ import {
   MessageId,
   type ModelSelection,
   type OrchestrationV2ServerCommand,
+  type OrchestrationV2TypedByUser,
   type RunId,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -28,6 +29,26 @@ const modelSeen = (selection: ModelSelection | undefined) =>
   selection === undefined
     ? {}
     : { model: { instanceId: selection.instanceId, model: selection.model } };
+
+/** A plugin's text replaces the user's, and only what the user typed counts as theirs. */
+const withRewrittenText = <
+  M extends {
+    readonly text: string;
+    readonly typedByUser?: OrchestrationV2TypedByUser | undefined;
+  },
+>(
+  message: M,
+  text: string,
+): M =>
+  text === message.text
+    ? message
+    : {
+        ...message,
+        text,
+        ...(message.typedByUser === undefined
+          ? {}
+          : { typedByUser: { text: message.typedByUser.text ?? message.text } }),
+      };
 
 /** Messages and queued edits whose hooks run, by thread; nothing else waits on hooks. */
 const orderedThread = (
@@ -193,7 +214,7 @@ export const makePluginSendHooks = Effect.gen(function* () {
           .pipe(
             Effect.map((result): OrchestrationV2ServerCommand => {
               if (typeof result === "string") {
-                return result === command.text ? command : { ...command, text: result };
+                return withRewrittenText(command, result);
               }
               // Same command id, so a retry of the message replays the recorded reply.
               return {
@@ -234,7 +255,7 @@ export const makePluginSendHooks = Effect.gen(function* () {
             accepted(command.commandId),
           )
           .pipe(
-            Effect.map((text) => (text === command.text ? command : { ...command, text })),
+            Effect.map((text) => withRewrittenText(command, text)),
             Effect.mapError(rejected),
           );
       case "delegated_task.request": {
@@ -313,9 +334,7 @@ export const makePluginSendHooks = Effect.gen(function* () {
                   },
                 },
               }
-            : result === message.text
-              ? command
-              : { ...command, initialMessage: { ...message, text: result } },
+            : { ...command, initialMessage: withRewrittenText(message, result) },
         ),
         Effect.mapError(
           (blocked) =>

@@ -215,6 +215,7 @@ async function beginChangedEdit(hook: { current: HookResult | null }) {
 const savedContent = (prompt: string) => ({
   modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
   prompt,
+  outsideText: [],
   images: [],
   files: [],
   terminalContexts: [],

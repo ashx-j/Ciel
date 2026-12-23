@@ -77,6 +77,7 @@ import {
   recoverQueuedMessageEdit,
 } from "./queuedMessageEdit";
 import type { EditQueuedRunRequest } from "./QueuedRunsControl";
+import { type OutsideText, sentOutsideText, typedByUserMark } from "../../composerOutsideText";
 
 interface EditingQueuedRun {
   readonly threadId: ThreadId;
@@ -99,6 +100,7 @@ const queuedRunEdits = makeQueuedRunEditStore<EditingQueuedRun>({
 interface QueuedRunEditContent {
   readonly modelSelection: ModelSelection;
   readonly prompt: string;
+  readonly outsideText: OutsideText;
   readonly images: ReadonlyArray<ComposerImageAttachment>;
   readonly files: ReadonlyArray<ComposerFileAttachment>;
   readonly terminalContexts: ReadonlyArray<TerminalContextDraft>;
@@ -184,6 +186,7 @@ async function submitQueuedRunEdit(input: {
         threadId: editing.threadId,
         runId: editing.runId,
         text: restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
+        ...typedByUserMark(editText, content.outsideText),
         ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
         edit: {
           messageId: editing.messageId,
@@ -304,7 +307,7 @@ export function useQueuedRunEdit(input: {
     const store = useComposerDraftStore.getState();
     store.clearComposerContent(target);
     store.clearDraftThread(target);
-    store.setPrompt(target, text);
+    store.setPrompt(target, text, message ? sentOutsideText(message) : null);
     const run = serverProjection?.runs.find((run) => run.id === request.runId);
     const followsThreadSelection = message?.followsThreadSelection === true;
     const originalModelSelection = followsThreadSelection
@@ -414,7 +417,7 @@ export function useQueuedRunEdit(input: {
         (prompt, contextId) => removeInlineContextReference(prompt, contextId).prompt,
         currentPrompt,
       );
-      if (nextPrompt !== currentPrompt) store.setPrompt(target, nextPrompt);
+      if (nextPrompt !== currentPrompt) store.setPrompt(target, nextPrompt, "edited");
     }
   });
   const restoreEditingAttachment = useStableCallback((attachment: ChatAttachment) => {

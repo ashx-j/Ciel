@@ -158,6 +158,8 @@ export const PreviewAnnotationContextRecord = Schema.Struct({
   pageUrl: ShortString,
   pageTitle: NullableShortString,
   comment: BoundedString(COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS),
+  /** The user typed `comment` in the client. A comment without it can be anyone's. */
+  typedByUser: Schema.optionalKey(Schema.Literal(true)),
   targetSummary: ShortString,
   styleChanges: Schema.Array(ShortString).check(Schema.isMaxLength(200)),
   elements: Schema.optionalKey(Schema.Array(ElementContextDetails).check(Schema.isMaxLength(50))),
@@ -189,6 +191,8 @@ export const ReviewCommentContextRecord = Schema.Struct({
   endIndex: NonNegativeInt,
   rangeLabel: ShortString,
   text: BoundedString(COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS),
+  /** The user typed `text` in the client. A comment without it can be anyone's. */
+  typedByUser: Schema.optionalKey(Schema.Literal(true)),
   diff: BoundedString(COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS),
   fenceLanguage: Schema.optionalKey(BoundedString(64)),
   pullRequest: Schema.optionalKey(PullRequestContextMetadata),

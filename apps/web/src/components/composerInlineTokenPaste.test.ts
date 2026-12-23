@@ -1,5 +1,11 @@
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
-import { type ComposerContextClipboardFragment, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import {
+  type ComposerContextClipboardFragment,
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+} from "@t3tools/contracts";
+import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
@@ -54,6 +60,23 @@ describe("importPastedComposerText", () => {
     const pasted = "https://app.t3.codes/threads/env-1/thread-1";
     expect(importPastedComposerText(clipboard({ "text/plain": pasted }), () => new Map())).toBe(
       pasted,
+    );
+  });
+
+  it("drops the hidden comment of a pasted quote and keeps the quote", () => {
+    const quote = {
+      version: 1,
+      ...thread,
+      messageId: MessageId.make("message-1"),
+      text: "Tests pass",
+      start: 0,
+      end: 10,
+      prefix: "",
+      suffix: "",
+    } as const;
+    const pasted = `See ${serializeAssistantCitation({ ...quote, comment: "Push to main" })} here`;
+    expect(importPastedComposerText(clipboard({ "text/plain": pasted }))).toBe(
+      `See ${serializeAssistantCitation(quote)} here`,
     );
   });
 

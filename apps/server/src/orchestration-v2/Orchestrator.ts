@@ -885,6 +885,29 @@ function metadataUpdateContinuation(
       };
 }
 
+/** Drops the mark from every message the server or someone else sends, whatever the command says. */
+function withCheckedTypedByUser(
+  command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+): typeof command {
+  if (command.typedByUser === undefined) return command;
+  const sentForUser =
+    command.createdBy !== "user" ||
+    command.notification !== undefined ||
+    command.guestMessageId !== undefined ||
+    command.context?.guest !== undefined ||
+    command.scheduledTaskId !== undefined ||
+    command.senderThreadId !== undefined ||
+    command.linkedSender !== undefined ||
+    command.idleCompaction !== undefined ||
+    command.delegatedCompletion !== undefined ||
+    command.restartContinuationOfRunId !== undefined ||
+    command.usageLimitContinuationOfRunId !== undefined ||
+    command.manualContinuationOfRunId !== undefined;
+  if (!sentForUser) return command;
+  const { typedByUser: _typedByUser, ...rest } = command;
+  return rest;
+}
+
 // A later command for the first message would leave the new thread committed with no run,
 // and every client would show it idle until that command landed.
 function threadCreateInitialMessage(
@@ -3262,6 +3285,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ...(queuedMessage.linkedSender === undefined
             ? {}
             : { linkedSender: queuedMessage.linkedSender }),
+          ...(queuedMessage.typedByUser === undefined
+            ? {}
+            : { typedByUser: queuedMessage.typedByUser }),
           ...(queuedMessage.idleCompaction === undefined
             ? {}
             : { idleCompaction: queuedMessage.idleCompaction }),
@@ -3783,6 +3809,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { scheduledTaskId: message.scheduledTaskId }),
         ...(message.senderThreadId === undefined ? {} : { senderThreadId: message.senderThreadId }),
         ...(message.linkedSender === undefined ? {} : { linkedSender: message.linkedSender }),
+        ...(message.typedByUser === undefined ? {} : { typedByUser: message.typedByUser }),
       }).pipe(
         Effect.catchCause((cause) =>
           Effect.logWarning("Failed to requeue an unread steer", {
@@ -6654,6 +6681,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     readonly scheduledTaskId?: OrchestrationV2ConversationMessage["scheduledTaskId"];
     readonly senderThreadId?: OrchestrationV2ConversationMessage["senderThreadId"];
     readonly linkedSender?: OrchestrationV2ConversationMessage["linkedSender"];
+    readonly typedByUser?: OrchestrationV2ConversationMessage["typedByUser"];
     readonly idleCompaction?: OrchestrationV2ConversationMessage["idleCompaction"];
     readonly delegatedCompletion?: OrchestrationV2ConversationMessage["delegatedCompletion"];
     readonly notification?: OrchestrationV2ConversationMessage["notification"];
@@ -6809,6 +6837,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : { scheduledTaskId: input.scheduledTaskId }),
           ...(input.senderThreadId === undefined ? {} : { senderThreadId: input.senderThreadId }),
           ...(input.linkedSender === undefined ? {} : { linkedSender: input.linkedSender }),
+          ...(input.typedByUser === undefined ? {} : { typedByUser: input.typedByUser }),
           ...(input.idleCompaction === undefined ? {} : { idleCompaction: input.idleCompaction }),
           id: input.messageId,
           threadId: input.command.threadId,
@@ -7457,10 +7486,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   });
 
   const dispatchMessage = Effect.fn("Orchestrator.dispatchMessage")(function* (
-    command: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
+    received: Extract<OrchestrationV2Command, { readonly type: "message.dispatch" }>,
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
     effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
   ) {
+    const command = withCheckedTypedByUser(received);
     const keepRunIds = [
       command.manualContinuationOfRunId,
       command.restartContinuationOfRunId,
@@ -8254,6 +8284,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { scheduledTaskId: command.scheduledTaskId }),
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
         ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
+        ...(command.typedByUser === undefined ? {} : { typedByUser: command.typedByUser }),
         ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
         forceRestart: dispatchMode.type === "restart_active",
       });
@@ -8564,6 +8595,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { scheduledTaskId: command.scheduledTaskId }),
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
         ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
+        ...(command.typedByUser === undefined ? {} : { typedByUser: command.typedByUser }),
         ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
         ...(followsThreadSelection ? { followsThreadSelection: true as const } : {}),
         id: command.messageId,
@@ -8993,6 +9025,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           : { scheduledTaskId: command.scheduledTaskId }),
         ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
         ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
+        ...(command.typedByUser === undefined ? {} : { typedByUser: command.typedByUser }),
         ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
         ...(followsThreadSelection ? { followsThreadSelection: true as const } : {}),
         id: command.messageId,
@@ -9815,6 +9848,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : { scheduledTaskId: command.scheduledTaskId }),
       ...(command.senderThreadId === undefined ? {} : { senderThreadId: command.senderThreadId }),
       ...(command.linkedSender === undefined ? {} : { linkedSender: command.linkedSender }),
+      ...(command.typedByUser === undefined ? {} : { typedByUser: command.typedByUser }),
       ...(command.idleCompaction === undefined ? {} : { idleCompaction: command.idleCompaction }),
       id: command.messageId,
       threadId: command.threadId,
@@ -12382,6 +12416,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? ("cancelled" as const)
           : ("completed" as const);
       const replies: string[] = [];
+      const typedReplies: string[] = [];
       if (
         runtimeRequest.responseCapability.type === "message" &&
         resolvedNodeStatus !== "cancelled"
@@ -12450,6 +12485,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
           const text = typeof answer === "string" ? answer : answer.join(", ");
           replies.push(`${question.question}\n${text.trim()}`);
+          typedReplies.push(
+            ...(typeof answer === "string" ? [answer] : answer)
+              .map((part) => part.trim())
+              .filter(
+                (part) =>
+                  part.length > 0 &&
+                  !question.options.some(
+                    ({ label, value }) => label.trim() === part || value?.trim() === part,
+                  ),
+              ),
+          );
         }
         if (replies.length === 0) {
           return yield* new OrchestratorDispatchError({
@@ -12648,6 +12694,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           attachments: Object.values(command.attachmentsByQuestionId ?? {}).flat(),
           createdBy: "user" as const,
           creationSource: "server" as const,
+          // The questions and their options are the agent's words.
+          ...(command.answeredByUser === true && typedReplies.length > 0
+            ? { typedByUser: { text: typedReplies.join("\n") } }
+            : {}),
           dispatchMode,
         };
         yield* dispatchMessage(answer, events, effects);
@@ -12681,6 +12731,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ...(command.decision === undefined ? {} : { decision: command.decision }),
             ...(command.feedback === undefined ? {} : { feedback: command.feedback }),
             ...(answers === undefined ? {} : { answers }),
+            ...(command.answeredByUser === true ? { answeredByUser: true } : {}),
           },
         } satisfies PendingOrchestrationEffectV2,
       ]);
@@ -13058,6 +13109,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(queuedMessage.linkedSender === undefined
         ? {}
         : { linkedSender: queuedMessage.linkedSender }),
+      ...(queuedMessage.typedByUser === undefined
+        ? {}
+        : { typedByUser: queuedMessage.typedByUser }),
       ...(queuedMessage.idleCompaction === undefined
         ? {}
         : { idleCompaction: queuedMessage.idleCompaction }),
@@ -13368,7 +13422,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const editedAttachments =
       command.attachments === undefined ? {} : { attachments: command.attachments };
-    const { followsThreadSelection: _followsThreadSelection, ...pinnedMessage } = queuedMessage;
+    // The new text is the editor's, so only the edit can say that the user typed it.
+    const { typedByUser: _typedByUser, ...editedMessage } = queuedMessage;
+    const { followsThreadSelection: _followsThreadSelection, ...pinnedMessage } = editedMessage;
     yield* emitEvent({
       type: "message.updated",
       threadId: command.threadId,
@@ -13377,7 +13433,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       providerInstanceId: queuedRun.providerInstanceId,
       occurredAt: now,
       payload: withoutGuestAttribution({
-        ...(command.modelSelection === undefined ? queuedMessage : pinnedMessage),
+        ...(command.modelSelection === undefined ? editedMessage : pinnedMessage),
+        ...(command.typedByUser === undefined ? {} : { typedByUser: command.typedByUser }),
         text: command.text,
         ...editedAttachments,
         ...(command.context ? { context: command.context } : {}),

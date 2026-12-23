@@ -425,6 +425,7 @@ const answerCommand = Command.make(
           threadId: threadId,
           requestId: yield* decodeRequestId(input.request),
           answers: Object.fromEntries(entries),
+          answeredByUser: true,
         });
       }),
     ),

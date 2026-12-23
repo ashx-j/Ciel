@@ -89,7 +89,7 @@ export function composerCommandKeyHandler(input: {
     rangeStart: number,
     rangeEnd: number,
     replacement: string,
-    options?: { expandedCursorAfterReplace?: number },
+    options?: { expandedCursorAfterReplace?: number; outsideText?: boolean },
   ) => boolean;
   readonly submitComposer: (
     event: undefined,
@@ -279,7 +279,7 @@ export function composerCommandKeyHandler(input: {
       event.keyCode !== 229
     ) {
       // The typing guard must see this draft, so an approval that lands next is not answered with it.
-      return applyPromptReplacement(0, 0, acceptedSuggestion);
+      return applyPromptReplacement(0, 0, acceptedSuggestion, { outsideText: true });
     }
     if ((key === "ArrowUp" || key === "ArrowDown") && submissionIntent === null) {
       return navigatePromptHistory(key === "ArrowUp" ? "backward" : "forward", event);

@@ -160,13 +160,15 @@ function returnUnsentAnswersToThreadDraft(
   const target = scopeThreadRef(environmentId, threadId);
   const currentPrompt = store.getComposerDraft(target)?.prompt ?? "";
   let prompt = currentPrompt;
+  let typed = true;
   const threadContexts: ThreadContextRecord[] = [];
   for (const requestId of unansweredRequestIds) {
     const drafts = answers[userInputDraftKey(environmentId, threadId, requestId)] ?? {};
-    for (const [questionId, { customAnswer }] of Object.entries(drafts)) {
+    for (const [questionId, { customAnswer, notTyped }] of Object.entries(drafts)) {
       const nextPrompt = carryDisplacedCustomAnswerIntoPrompt(prompt, customAnswer);
       if (nextPrompt === prompt) continue;
       prompt = nextPrompt;
+      typed &&= notTyped !== true;
       const questionDraft = store.getComposerDraft(
         questionAttachmentDraftId(environmentId, threadId, requestId, questionId),
       );
@@ -179,7 +181,7 @@ function returnUnsentAnswersToThreadDraft(
     }
   }
   if (prompt !== currentPrompt) {
-    store.setPrompt(target, prompt);
+    store.setPrompt(target, prompt, typed ? "edited" : null);
     store.addThreadContexts(target, threadContexts, { appendReference: false });
   }
 

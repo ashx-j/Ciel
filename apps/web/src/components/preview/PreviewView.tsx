@@ -879,7 +879,11 @@ export function PreviewView({
       // claim an attachment.
       const capture = capturePreviewAnnotationScreenshot(picked);
       const cropDropped = screenshotFailed || capture.status === "failed";
-      const annotation = capture.status === "failed" ? { ...picked, screenshot: null } : picked;
+      const annotation = {
+        ...picked,
+        ...(capture.status === "failed" ? { screenshot: null } : {}),
+        typedByUser: true as const,
+      };
       if (capture.status === "captured") await readComposerImageBytes(capture.file);
       addPreviewAnnotation(threadRef, annotation);
       if (cropDropped) {

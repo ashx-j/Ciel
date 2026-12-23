@@ -1584,6 +1584,14 @@ export type OrchestrationV2Notification = typeof OrchestrationV2Notification.Typ
 export const OrchestrationV2IdleCompaction = Schema.Literals(["beforeCacheExpires", "onReturn"]);
 export type OrchestrationV2IdleCompaction = typeof OrchestrationV2IdleCompaction.Type;
 
+/**
+ * A person typed this message in a client's composer. Only that client can know it, so nothing
+ * infers it, and a message without the mark counts as someone else's. `text` is what they typed
+ * when the server put different words in the message.
+ */
+export const OrchestrationV2TypedByUser = Schema.Struct({ text: Schema.optional(Schema.String) });
+export type OrchestrationV2TypedByUser = typeof OrchestrationV2TypedByUser.Type;
+
 export const OrchestrationV2ConversationMessage = Schema.Struct({
   notification: Schema.optional(OrchestrationV2Notification),
   ...OrchestrationV2CreationFields,
@@ -1592,6 +1600,7 @@ export const OrchestrationV2ConversationMessage = Schema.Struct({
   followsThreadSelection: Schema.optional(Schema.Literal(true)),
   senderThreadId: Schema.optional(ThreadId),
   linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+  typedByUser: Schema.optional(OrchestrationV2TypedByUser),
   idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
   /**
    * The message is the script a provider-native workflow run executes, not prose. Clients show
@@ -3462,6 +3471,7 @@ export const OrchestrationV2Command = Schema.Union([
         titleSeed: Schema.optional(TrimmedNonEmptyString),
         scheduledTaskId: Schema.optional(ScheduledTaskId),
         senderThreadId: Schema.optional(ThreadId),
+        typedByUser: Schema.optional(OrchestrationV2TypedByUser),
         outputSchema: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
         workspaceStrategy: Schema.optional(OrchestrationV2ThreadLaunchWorkspaceStrategy),
         /** A plugin slash command's answer, recorded with the message as a finished run. */
@@ -3725,6 +3735,7 @@ export const OrchestrationV2Command = Schema.Union([
     scheduledTaskId: Schema.optional(ScheduledTaskId),
     senderThreadId: Schema.optional(ThreadId),
     linkedSender: Schema.optional(OrchestrationV2LinkedSender),
+    typedByUser: Schema.optional(OrchestrationV2TypedByUser),
     idleCompaction: Schema.optional(OrchestrationV2IdleCompaction),
     /** Start a new provider session without the thread's earlier context. Never steers. */
     freshContext: Schema.optional(Schema.Boolean),
@@ -3844,6 +3855,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.edit"),
+    typedByUser: Schema.optional(OrchestrationV2TypedByUser),
     modelSelection: Schema.optional(ModelSelection),
     context: Schema.optional(OrchestrationMessageContext),
     commandId: CommandId,
@@ -3861,6 +3873,8 @@ export const OrchestrationV2Command = Schema.Union([
     decision: Schema.optional(ProviderApprovalDecision),
     feedback: Schema.optional(Schema.String),
     answers: Schema.optional(ProviderUserInputAnswers),
+    /** A person gave every answer in the client's form. An answer without it counts as an agent's. */
+    answeredByUser: Schema.optional(Schema.Literal(true)),
     attachmentsByQuestionId: Schema.optional(UserInputAttachments),
   }),
   Schema.Struct({
@@ -4366,6 +4380,7 @@ export const OrchestrationV2ThreadLaunchInput = Schema.Struct({
     Schema.Struct({
       messageId: Schema.optional(MessageId),
       text: Schema.String,
+      typedByUser: Schema.optional(OrchestrationV2TypedByUser),
       context: Schema.optional(OrchestrationMessageContext),
       attachments: Schema.Array(ChatAttachment),
     }),

@@ -44,6 +44,7 @@ import {
   startFanoutThread,
 } from "./chatViewSend";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
+import { typedByUserMark } from "../../composerOutsideText";
 
 interface MultipleModelSendInput {
   readonly environmentId: EnvironmentId;
@@ -180,6 +181,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                     messageId: newMessageId(),
                     role: "user",
                     attachments,
+                    ...typedByUserMark(messageText, sendSnapshot.outsideText),
                     ...withMessageContext({
                       text: target.text,
                       context,

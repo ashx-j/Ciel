@@ -4,6 +4,7 @@ import { useComposerTypingGuard } from "./useComposerTypingGuard";
 import { insertAttachmentReferencesForDraft } from "./composerAttachmentReferences";
 import type { ComposerAttachmentInsertion } from "../composerAttachmentInsertion";
 import { DESKTOP_PASTE_AS_TEXT_EVENT } from "../../lib/desktopPasteAsText";
+import { joinOutsideText, outsideTextOf } from "../../composerOutsideText";
 import { BackgroundThreadContext, HiddenThreadContext } from "./backgroundThread";
 import {
   draftSupportedRuntimeModes,
@@ -331,7 +332,12 @@ export interface ChatComposerHandle {
   hasPendingAttachments: () => boolean;
   insertTextAtEnd: (
     text: string,
-    options?: { ensureLeadingBoundary?: boolean; clipboardData?: DataTransfer },
+    options?: {
+      ensureLeadingBoundary?: boolean;
+      clipboardData?: DataTransfer;
+      /** The user did not write `text`. */
+      outsideText?: boolean;
+    },
   ) => boolean;
   pasteTextAtEnd: (text: string, options?: { bypassAutoAttachment?: boolean }) => boolean;
   citeAssistantText: (
@@ -517,6 +523,7 @@ export interface ChatComposerProps {
     nextCursor: number,
     expandedCursor: number,
     cursorAdjacentToMention: boolean,
+    notTyped: boolean,
   ) => void;
 
   onProviderModelSelect: (
@@ -1345,7 +1352,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return;
     }
     promptRef.current = nextPrompt;
-    setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+    setComposerDraftPrompt(composerDraftTarget, nextPrompt, "edited");
     const nextCursor = collapseExpandedComposerCursor(nextPrompt, nextPrompt.length);
     setComposerCursor(nextCursor);
     setComposerTrigger(detectComposerTrigger(nextPrompt, nextPrompt.length));
@@ -1408,7 +1415,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !bar && isMobileViewport && !isComposerCollapsedMobile && pendingPrimaryAction !== null;
 
   const setPrompt = (nextPrompt: string) => {
-    setComposerDraftPrompt(composerDraftTarget, nextPrompt);
+    setComposerDraftPrompt(composerDraftTarget, nextPrompt, "edited");
   };
 
   const addComposerImage = (image: ComposerImageAttachment) =>
@@ -1782,12 +1789,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         nextCursor,
         expandedCursor,
         cursorAdjacentToMention,
+        fromHistory,
       );
       return;
     }
     onTypingGuardDraftChange();
     promptRef.current = nextPrompt;
-    setPrompt(nextPrompt);
+    // Undo and redo can bring back text from a link or a handoff.
+    setComposerDraftPrompt(composerDraftTarget, nextPrompt, fromHistory ? null : "edited");
     if (promptHistoryPositionRef.current?.position.recalled !== nextPrompt) {
       promptHistoryPositionRef.current = null;
     }
@@ -1926,6 +1935,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       expectedText?: string;
       expandedCursorAfterReplace?: number;
       focusEditorAfterReplace?: boolean;
+      /** The user did not write `replacement`. */
+      outsideText?: boolean;
       citationComment?: {
         start: number;
         sourceAnchor: AssistantCitationSourceAnchor;
@@ -1977,9 +1988,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         nextCursor,
         nextExpandedCursor,
         isLiteralPendingAnswer,
+        options?.outsideText === true,
       );
     } else {
-      setPrompt(next.text);
+      setComposerDraftPrompt(
+        composerDraftTarget,
+        next.text,
+        options?.outsideText === true
+          ? joinOutsideText(outsideTextOf(getComposerDraft(composerDraftTarget)), [
+              replacement.trim(),
+            ])
+          : "edited",
+      );
       onTypingGuardDraftChange();
     }
     setComposerCursor(nextCursor);
@@ -2041,7 +2061,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           readStoredText: () => readComposerDraftPrompt(composerDraftTarget),
           commitStoredText: (text) => {
             const live = resolveLiveComposerDraftTarget(composerDraftTarget);
-            if (live !== null) setComposerDraftPrompt(live, text);
+            if (live !== null) setComposerDraftPrompt(live, text, "edited");
           },
           // The route, not the draft target: a queued-message edit has a draft id but no route.
           open: () =>
@@ -2933,6 +2953,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       ensureLeadingBoundary?: boolean;
       citationCommentAnchor?: AssistantCitationSourceAnchor;
       clipboardData?: DataTransfer;
+      outsideText?: boolean;
     },
   ): boolean => {
     if (
@@ -2968,7 +2989,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
             },
             focusEditorAfterReplace: false,
           }
-        : undefined,
+        : { outsideText: options?.outsideText === true },
     );
   };
   const insertComposerTextStable = useStableCallback(insertComposerText);
@@ -3984,7 +4005,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     offeredPromptSuggestion,
                     promptRef.current,
                   );
-                  if (accepted !== null) applyPromptReplacementStable(0, 0, accepted);
+                  if (accepted !== null)
+                    applyPromptReplacementStable(0, 0, accepted, { outsideText: true });
                 }}
               >
                 <Kbd variant="outline">⇥ Tab</Kbd>

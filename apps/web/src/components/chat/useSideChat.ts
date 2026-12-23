@@ -22,7 +22,7 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 
 export type SideChatMessage = Pick<
   StartThreadTurnInput["message"],
-  "text" | "attachments" | "context"
+  "text" | "attachments" | "context" | "typedByUser"
 > & { readonly titleSeed: string };
 
 /**

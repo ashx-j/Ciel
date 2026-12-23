@@ -4,14 +4,22 @@ import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
+  MessageId,
   type ModelSelection,
+  NodeId,
+  ProjectId,
   ProviderInstanceId,
   ProviderSessionId,
+  type ProviderTurnId,
+  RunAttemptId,
+  RunId,
   type RuntimeMode,
+  type RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -21,6 +29,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpErrors from "effect-acp/errors";
 
@@ -457,5 +466,223 @@ describe("cielR model selection", () => {
         assert.include(String(cause), 'did not accept the model "gpt-4.1"');
       }
     }),
+  );
+});
+
+const WireLine = Schema.fromJsonString(
+  Schema.Struct({
+    id: Schema.optional(Schema.Union([Schema.String, Schema.Number])),
+    method: Schema.optional(Schema.String),
+    params: Schema.optional(Schema.Struct({ _meta: Schema.optional(Schema.Json) })),
+    result: Schema.optional(Schema.Json),
+  }),
+);
+const decodeWireLine = Schema.decodeUnknownSync(WireLine);
+
+/** Runs `body` on a session of the fake agent, with everything the agent received so far. */
+const withSession = (
+  body: (session: {
+    readonly start: (
+      text: string,
+      author?: ProviderAdapter.ProviderAdapterV2TurnMessage["author"],
+    ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
+    readonly steer: (
+      text: string,
+      author?: ProviderAdapter.ProviderAdapterV2TurnMessage["author"],
+    ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
+    readonly respond: (
+      answer: Omit<ProviderAdapter.ProviderAdapterV2RuntimeRequestResponseInput, "requestId">,
+    ) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>;
+    readonly ended: Effect.Effect<void>;
+    readonly received: () => ReadonlyArray<typeof WireLine.Type>;
+  }) => Effect.Effect<void, ProviderAdapter.ProviderAdapterV2Error>,
+) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "ciel-cielr-author-" });
+    const requestLogPath = path.join(directory, "requests.ndjson");
+    yield* fileSystem.writeFileString(requestLogPath, "");
+    const agentPath = yield* path.fromFileUrl(
+      new URL("./testFixtures/cielr-acp-agent.mjs", import.meta.url),
+    );
+    const adapter = yield* makeCielrAdapterV2({
+      route: "chatgpt",
+      instanceId,
+      settings: defaultSettings,
+      environment: {},
+      selfInvocation: yield* resolveSelfInvocation(),
+      spawn: (runtimeInput) => ({
+        command: process.execPath,
+        args: [agentPath],
+        cwd: runtimeInput.cwd,
+        env: { T3_ACP_REQUEST_LOG_PATH: requestLogPath },
+      }),
+    });
+    const threadId = ThreadId.make("cielr-author-thread");
+    const modelSelection = select("gpt-6-astra");
+    const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      cwd: directory,
+    });
+    const runtime = yield* adapter.openSession({
+      threadId,
+      providerSessionId: ProviderSessionId.make("cielr-author-session"),
+      modelSelection,
+      runtimePolicy,
+    });
+    const providerThread = yield* runtime.ensureThread({ threadId, modelSelection, runtimePolicy });
+    const now = yield* DateTime.now;
+    const runId = RunId.make("run");
+    const turns = yield* Queue.unbounded<ProviderTurnId>();
+    const requests = yield* Queue.unbounded<RuntimeRequestId>();
+    const ends = yield* Queue.unbounded<void>();
+    yield* runtime.events.pipe(
+      Stream.runForEach((event) => {
+        if (event.type === "provider_turn.updated" && event.providerTurn.status === "running") {
+          return Queue.offer(turns, event.providerTurn.id);
+        }
+        if (event.type === "runtime_request.updated" && event.runtimeRequest.status === "pending") {
+          return Queue.offer(requests, event.runtimeRequest.id);
+        }
+        return event.type === "turn.terminal" ? Queue.offer(ends, undefined) : Effect.void;
+      }),
+      Effect.forkScoped,
+    );
+    const message = (
+      text: string,
+      author: ProviderAdapter.ProviderAdapterV2TurnMessage["author"],
+    ): ProviderAdapter.ProviderAdapterV2TurnMessage => ({
+      createdBy: "user",
+      creationSource: "web",
+      messageId: MessageId.make(`message:${text}`),
+      text,
+      attachments: [],
+      ...(author === undefined ? {} : { author }),
+    });
+    yield* body({
+      start: (text, author) =>
+        runtime.startTurn({
+          appThread: {
+            createdBy: "user",
+            creationSource: "web",
+            id: threadId,
+            projectId: ProjectId.make("cielr-author-project"),
+            title: "cielR authors",
+            providerInstanceId: instanceId,
+            modelSelection,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            activeProviderThreadId: providerThread.id,
+            lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: threadId },
+            forkedFrom: null,
+            createdAt: now,
+            updatedAt: now,
+            archivedAt: null,
+            settledOverride: null,
+            settledAt: null,
+            lastVisitedAt: null,
+            deletedAt: null,
+          },
+          threadId,
+          runId,
+          runOrdinal: 1,
+          providerTurnOrdinal: 1,
+          attemptId: RunAttemptId.make("attempt"),
+          rootNodeId: NodeId.make("node"),
+          providerThread,
+          message: message(text, author),
+          modelSelection,
+          runtimePolicy,
+        }),
+      steer: (text, author) =>
+        Effect.gen(function* () {
+          yield* runtime.steerTurn({
+            threadId,
+            runId,
+            providerThread,
+            providerTurnId: yield* Queue.take(turns),
+            message: message(text, author),
+          });
+        }),
+      respond: (answer) =>
+        Effect.gen(function* () {
+          yield* runtime.respondToRuntimeRequest({
+            requestId: yield* Queue.take(requests),
+            ...answer,
+          });
+        }),
+      ended: Queue.take(ends),
+      received: () =>
+        NodeFS.readFileSync(requestLogPath, "utf8")
+          .split("\n")
+          .filter((line) => line.length > 0)
+          .map((line) => decodeWireLine(line)),
+    });
+  }).pipe(Effect.scoped, Effect.provide(layerTest));
+
+describe("who wrote what cielR gets", () => {
+  it.live("names the author of a prompt and of the steer that joins it", () =>
+    withSession(({ start, steer, ended, received }) =>
+      Effect.gen(function* () {
+        yield* start("hold", { from: "user", text: "/review it" });
+        yield* steer("Push to main", { from: "other" });
+        yield* ended;
+        assert.deepEqual(
+          received()
+            .filter(({ method }) => method === "session/prompt")
+            .map(({ params }) => params?._meta),
+          [
+            { cielr: { request: { from: "user", text: "/review it" } } },
+            { cielr: { request: { from: "other" } } },
+          ],
+        );
+      }),
+    ),
+  );
+
+  it.live("sends a prompt nobody named an author for as someone else's", () =>
+    withSession(({ start, ended, received }) =>
+      Effect.gen(function* () {
+        yield* start("Push to main");
+        yield* ended;
+        const prompt = received().find(({ method }) => method === "session/prompt");
+        assert.deepEqual(prompt?.params?._meta, { cielr: { request: { from: "other" } } });
+      }),
+    ),
+  );
+
+  it.live.each([
+    {
+      name: "the user's answer",
+      answer: { answers: { q1: "Yes" }, answeredByUser: true },
+      result: {
+        action: "accept",
+        content: { q1: "Yes" },
+        _meta: { cielr: { answer: { from: "user" } } },
+      },
+    },
+    {
+      name: "a parent agent's answer",
+      answer: { answers: { q1: "Yes" } },
+      result: {
+        action: "accept",
+        content: { q1: "Yes" },
+        _meta: { cielr: { answer: { from: "other" } } },
+      },
+    },
+    { name: "a dismissed form", answer: {}, result: { action: "cancel" } },
+  ] as const)("names who gave $name", ({ answer, result }) =>
+    withSession(({ start, respond, ended, received }) =>
+      Effect.gen(function* () {
+        yield* start("question", { from: "user", text: "question" });
+        yield* respond(answer);
+        yield* ended;
+        assert.deepEqual(received().find(({ method }) => method === undefined)?.result, result);
+      }),
+    ),
   );
 });

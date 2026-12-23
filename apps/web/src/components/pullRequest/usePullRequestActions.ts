@@ -50,6 +50,7 @@ import {
 import { pullRequestEntryKey, type EnvironmentPullRequestEntry } from "./pullRequestList.logic";
 
 import { changeRequestTermKind, type ChangeRequestTermKind } from "./changeRequestTerm";
+import { joinOutsideText, outsideTextOf } from "../../composerOutsideText";
 
 export function usePullRequestDefaultMergeMethodResolver(
   environmentId: EnvironmentId,
@@ -334,7 +335,7 @@ export function writeHandoffToComposer(
     { prompt: draft?.prompt ?? "", reviewComments: draft?.reviewComments ?? [] },
     task,
   );
-  store.setPrompt(target, next.prompt);
+  store.setPrompt(target, next.prompt, joinOutsideText(outsideTextOf(draft), [task.prompt.trim()]));
   store.setReviewComments(target, next.reviewComments);
 }
 

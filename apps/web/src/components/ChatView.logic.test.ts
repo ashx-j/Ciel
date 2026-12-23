@@ -1236,6 +1236,7 @@ describe("snapshotComposerSend", () => {
 
   it("drops expired terminal contexts from the contexts and from the prompt", () => {
     const snapshot = snapshotComposerSend({
+      outsideText: [],
       prompt: ensureInlineContextReferences("run", [
         terminalContextReference(expired),
         terminalContextReference(live),
@@ -1275,6 +1276,7 @@ describe("snapshotComposerSend", () => {
     });
     const reference = responseContextReference(replyTo);
     const snapshot = snapshotComposerSend({
+      outsideText: [],
       prompt: ensureInlineContextReferences("", [reference]) + " why there?",
       images: [],
       files: [],

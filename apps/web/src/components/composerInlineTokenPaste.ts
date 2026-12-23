@@ -1,4 +1,9 @@
 import { ComposerContextId } from "@t3tools/contracts";
+import {
+  collectAssistantCitations,
+  serializeAssistantCitation,
+  withAssistantCitationComment,
+} from "@t3tools/shared/assistantCitations";
 import type {
   ComposerContextClipboardFragment,
   ComposerContextRecord,
@@ -20,9 +25,22 @@ import { readThreadShell } from "~/state/entities";
 
 const threadTitle = (ref: ScopedThreadRef) => readThreadShell(ref)?.title;
 
+/** A comment inside a pasted quote's link is not visible, so it cannot pass as the user's words. */
+function withoutCitationComments(text: string): string {
+  let kept = "";
+  let cursor = 0;
+  for (const { citation, start, end } of collectAssistantCitations(text)) {
+    if (citation.comment === undefined) continue;
+    kept += text.slice(cursor, start);
+    kept += serializeAssistantCitation(withAssistantCitationComment(citation, ""));
+    cursor = end;
+  }
+  return kept + text.slice(cursor);
+}
+
 // Matches ProseMirror's default clipboard parser, which a custom handlePaste bypasses.
 export function readPastedPlainText(clipboardData: Pick<DataTransfer, "getData">): string {
-  return clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
+  return withoutCitationComments(clipboardData.getData("text/plain").replace(/\r\n?/g, "\n"));
 }
 
 /** Pasted thread links count as context too, so they become chips like a copied chip does. */

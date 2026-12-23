@@ -28,7 +28,7 @@ export function placeLinkedPrompt(
 ): void {
   warnAboutHiddenCharacters(prompt);
   const place = () => {
-    useComposerDraftStore.getState().setPrompt(target, prompt.text);
+    useComposerDraftStore.getState().setPrompt(target, prompt.text, [prompt.text]);
     toastManager.add({
       type: "info",
       title: m(msg("Prompt added from a link")),

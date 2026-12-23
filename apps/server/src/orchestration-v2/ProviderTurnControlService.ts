@@ -1,4 +1,5 @@
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
+import { messageAuthor } from "@t3tools/shared/messageAuthor";
 import {
   MessageId,
   type ModelSelection,
@@ -480,6 +481,7 @@ export const layer: Layer.Layer<
                 ...(message.senderThreadId === undefined
                   ? {}
                   : { senderThreadId: message.senderThreadId }),
+                author: messageAuthor(message),
               },
             })
             .pipe(

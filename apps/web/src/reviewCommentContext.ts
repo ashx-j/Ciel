@@ -21,6 +21,7 @@ export const ReviewCommentContextSchema = Schema.Struct({
   endIndex: Schema.Number,
   rangeLabel: Schema.String,
   text: Schema.String,
+  typedByUser: Schema.optional(Schema.Literal(true)),
   diff: Schema.String,
   fenceLanguage: Schema.optional(Schema.String),
   selection: Schema.optional(ReviewCommentSelectionSchema),
@@ -36,6 +37,8 @@ export interface ReviewCommentContext {
   readonly endIndex: number;
   readonly rangeLabel: string;
   readonly text: string;
+  /** The user typed `text` here. Comments from a pull request or a guide do not have it. */
+  readonly typedByUser?: true | undefined;
   readonly diff: string;
   readonly fenceLanguage?: string | undefined;
   readonly selection?: ReviewCommentSelection | undefined;

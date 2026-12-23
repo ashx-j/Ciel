@@ -2017,7 +2017,10 @@ export default function ChatView(props: ChatViewProps) {
 
     const currentDraft = composer.getSendContext().prompt;
     const prompt = codexArtifactTemplatePromptToAppend(currentDraft, template);
-    if (prompt !== null && !composer.insertTextAtEnd(prompt, { ensureLeadingBoundary: true })) {
+    if (
+      prompt !== null &&
+      !composer.insertTextAtEnd(prompt, { ensureLeadingBoundary: true, outsideText: true })
+    ) {
       toastManager.add({
         type: "error",
         title: gt("Unable to add to chat"),

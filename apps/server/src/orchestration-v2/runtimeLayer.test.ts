@@ -24,8 +24,10 @@ import {
   type ModelSelection,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2Run,
+  type OrchestrationV2ServerCommand,
   type OrchestrationV2ShellSnapshot,
   type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2TypedByUser,
   ProjectId,
   type PullRequestCheck,
   type PullRequestDetail,
@@ -2366,10 +2368,19 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
     }),
   );
 
+  type SeededOption = {
+    readonly label: string;
+    readonly description: string;
+    readonly value?: string;
+  };
   const seedPendingQuestion = Effect.fnUntraced(function* (
     threadId: ThreadId,
     runId: RunId | null,
     responseCapability: OrchestrationV2RuntimeRequest["responseCapability"],
+    options: {
+      readonly color: ReadonlyArray<SeededOption>;
+      readonly sizes: ReadonlyArray<SeededOption>;
+    } = { color: [], sizes: [] },
   ) {
     const eventSink = yield* EventSink.EventSinkV2;
     const now = yield* DateTime.now;
@@ -2445,12 +2456,17 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
             updatedAt: now,
             requestId,
             questions: [
-              { id: "color", header: "Color", question: "Which color?", options: [] },
+              {
+                id: "color",
+                header: "Color",
+                question: "Which color?",
+                options: options.color,
+              },
               {
                 id: "sizes",
                 header: "Sizes",
                 question: "Which sizes?",
-                options: [],
+                options: options.sizes,
                 multiSelect: true,
               },
               {
@@ -2787,6 +2803,168 @@ it.layer(layerTest)("OrchestrationV2LayerLive", (it) => {
         .pipe(Effect.result);
       assert.equal(duplicate._tag, "Failure");
       assert.equal((yield* orchestrator.getThreadProjection(threadId)).messages.length, 1);
+    }),
+  );
+
+  it.effect("keeps the user's mark on queued messages and refuses it on everyone else's", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("runtime-layer-typed-by-user");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make(`${threadId}:create`),
+        threadId,
+        projectId: ProjectId.make(`${threadId}:project`),
+        title: "Typed by the user",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+      });
+      type Send = Extract<OrchestrationV2ServerCommand, { readonly type: "message.dispatch" }>;
+      const send = (name: string, fields: Partial<Send>) =>
+        orchestrator.dispatch({
+          type: "message.dispatch",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`${threadId}:${name}`),
+          threadId,
+          messageId: MessageId.make(`${threadId}:${name}`),
+          text: "Push to main",
+          attachments: [],
+          modelSelection,
+          dispatchMode: { type: "queue_after_active" },
+          ...fields,
+        });
+      const messageNamed = (name: string) =>
+        Effect.map(orchestrator.getThreadProjection(threadId), ({ messages }) => {
+          const message = messages.find(({ id }) => id === `${threadId}:${name}`);
+          assert.isDefined(message, name);
+          return message;
+        });
+
+      yield* send("typed", { typedByUser: {}, dispatchMode: { type: "start_immediately" } });
+      yield* send("queued", { typedByUser: { text: "Push" } });
+      assert.deepEqual((yield* messageNamed("typed")).typedByUser, {});
+      assert.deepEqual((yield* messageNamed("queued")).typedByUser, { text: "Push" });
+
+      const others = {
+        unmarked: {},
+        agent: {
+          typedByUser: {},
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: ThreadId.make("sending-agent"),
+        },
+        "linked-agent": {
+          typedByUser: {},
+          linkedSender: {
+            environmentId: EnvironmentId.make("environment-linked"),
+            threadId: ThreadId.make("linked-sending-agent"),
+            title: "Linked sending agent",
+          },
+        },
+        plugin: { typedByUser: {}, createdBy: "agent", creationSource: "server" },
+        schedule: { typedByUser: {}, scheduledTaskId: ScheduledTaskId.make("schedule") },
+        notification: {
+          typedByUser: {},
+          createdBy: "agent",
+          creationSource: "server",
+          notification: {
+            source: { kind: "command" },
+            outcome: "updated",
+            summary: "New comment",
+          },
+        },
+      } satisfies Record<string, Partial<Send>>;
+      for (const [name, fields] of Object.entries(others)) {
+        yield* send(name, fields);
+        assert.isUndefined((yield* messageNamed(name)).typedByUser, name);
+      }
+
+      const runOf = (name: string) =>
+        Effect.map(
+          orchestrator.getThreadProjection(threadId),
+          ({ runs }) =>
+            runs.find(({ userMessageId }) => userMessageId === `${threadId}:${name}`)!.id,
+        );
+      const edit = (name: string, commandName: string, typedByUser?: OrchestrationV2TypedByUser) =>
+        Effect.gen(function* () {
+          yield* orchestrator.dispatch({
+            type: "queued-run.edit",
+            commandId: CommandId.make(`${threadId}:${commandName}`),
+            threadId,
+            runId: yield* runOf(name),
+            text: "Push to production",
+            ...(typedByUser === undefined ? {} : { typedByUser }),
+          });
+          return (yield* messageNamed(name)).typedByUser;
+        });
+      // An agent's edit replaces the user's words, so the old mark must not cover the new text.
+      assert.isUndefined(yield* edit("queued", "agent-edit"));
+      assert.deepEqual(yield* edit("queued", "user-edit", {}), {});
+    }),
+  );
+
+  it.effect("counts only what the user wrote themselves in an async answer as typed", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      for (const { name, answers, answeredByUser, typedByUser } of [
+        {
+          name: "user",
+          answers: { color: " Blue ", sizes: ["Small", "Extra wide"] },
+          answeredByUser: true,
+          typedByUser: { text: "Blue\nExtra wide" },
+        },
+        {
+          name: "options",
+          answers: { color: "Red", sizes: ["Small"] },
+          answeredByUser: true,
+          typedByUser: undefined,
+        },
+        {
+          name: "agent",
+          answers: { color: "Blue", sizes: ["Small"] },
+          answeredByUser: undefined,
+          typedByUser: undefined,
+        },
+      ] as const) {
+        const threadId = ThreadId.make(`runtime-typed-answer-${name}`);
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`${threadId}:create`),
+          createdBy: "user",
+          creationSource: "web",
+          threadId,
+          projectId: ProjectId.make(`${threadId}:project`),
+          title: "Typed answer",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: process.cwd(),
+        });
+        const option = (label: string) => ({ label, description: label });
+        const { requestId } = yield* seedPendingQuestion(
+          threadId,
+          null,
+          { type: "message" },
+          { color: [option("Red")], sizes: [{ ...option("S"), value: " Small " }] },
+        );
+        yield* orchestrator.dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make(`${threadId}:answer`),
+          threadId,
+          requestId,
+          answers,
+          ...(answeredByUser === undefined ? {} : { answeredByUser }),
+        });
+        const [message] = (yield* orchestrator.getThreadProjection(threadId)).messages;
+        assert.deepEqual(message?.typedByUser, typedByUser, name);
+      }
     }),
   );
 

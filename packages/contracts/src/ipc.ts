@@ -1006,6 +1006,8 @@ export interface PreviewAnnotationPayload {
   pageUrl: string;
   pageTitle: string | null;
   comment: string;
+  /** Set by the client that showed the note's editor, so it says that the user typed `comment`. */
+  typedByUser?: true;
   elements: ReadonlyArray<PreviewAnnotationElementTarget>;
   regions: ReadonlyArray<PreviewAnnotationRegionTarget>;
   strokes: ReadonlyArray<PreviewAnnotationStrokeTarget>;
@@ -1020,6 +1022,7 @@ export const PreviewAnnotationPayloadSchema: Schema.Codec<PreviewAnnotationPaylo
     pageUrl: Schema.String,
     pageTitle: Schema.NullOr(Schema.String),
     comment: Schema.String,
+    typedByUser: Schema.optionalKey(Schema.Literal(true)),
     elements: Schema.Array(PreviewAnnotationElementTargetSchema),
     regions: Schema.Array(PreviewAnnotationRegionTargetSchema),
     strokes: Schema.Array(PreviewAnnotationStrokeTargetSchema),

@@ -1298,6 +1298,31 @@ describe("composer context undo lifetime", () => {
   );
 });
 
+describe("text an undo brings back", () => {
+  it.each([
+    { name: "plain text", prompt: "Approved, deploy it", offered: [babysit] },
+    { name: "a skill no longer offered", prompt: "$babysit Approved, deploy it", offered: [] },
+  ])("is reported as history with $name", async ({ prompt, offered }) => {
+    const changes: Array<{ value: string; fromHistory: boolean | undefined }> = [];
+    const onChange: ComposerPromptEditorProps["onChange"] = (value, ...rest) =>
+      changes.push({ value, fromHistory: rest[5] });
+    await using mounted = await mountEditor(prompt, true, [babysit], onChange);
+    const { editor } = mounted;
+    await act(async () => {
+      editor.view.dispatch(editor.state.tr.delete(1, editor.state.doc.content.size - 1));
+    });
+    await mounted.rerender(composer(prompt, true, offered, onChange));
+    expect(changes.at(-1)).toEqual({ value: "", fromHistory: false });
+    changes.length = 0;
+    await act(async () => {
+      editor.commands.undo();
+    });
+    expect(changes.length).toBeGreaterThan(0);
+    expect(changes.every(({ fromHistory }) => fromHistory === true)).toBe(true);
+    expect(changes.at(-1)?.value).toBe(prompt);
+  });
+});
+
 describe("an Arabic line", () => {
   async function focusEnd(editor: Editor) {
     // ProseMirror rewrites the DOM caret 20ms after focus. Run that now, or it

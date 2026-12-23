@@ -92,8 +92,8 @@ function useProbeRequests({ environmentId, projection, loading = false, draftTar
     serverProjection: loading ? null : projection,
     supportsQuestionAttachments: false,
     composerDraftTarget: draftTarget ?? { environmentId, threadId: projection.thread.id },
-    setComposerDraftPrompt: (target, prompt) =>
-      useComposerDraftStore.getState().setPrompt(target, prompt),
+    setComposerDraftPrompt: (target, prompt, source) =>
+      useComposerDraftStore.getState().setPrompt(target, prompt, source),
     promptRef,
     composerRef,
     setThreadError: () => {},
@@ -210,6 +210,43 @@ it("tells the user when an option click moves their typed answer into the hidden
   useComposerDraftStore.getState().setPrompt(draftTarget, "foo");
   await act(() => requests.onChangeActivePendingUserInputCustomAnswer("question-0", "foo"));
   expect(draftPrompt()).toBe("foo");
+});
+
+it("remembers text the user did not type in an answer, also once it is set aside", async () => {
+  using _timers = fakeTimers();
+  const environmentId = EnvironmentId.make("outside-answer-environment");
+  const draft = () =>
+    useComposerDraftStore
+      .getState()
+      .getComposerDraft({ environmentId, threadId: threadRef.threadId });
+  const answer = (value: string, notTyped: boolean) =>
+    act(() =>
+      requests.onChangeActivePendingUserInputCustomAnswer(
+        "question-0",
+        value,
+        value.length,
+        value.length,
+        false,
+        notTyped,
+      ),
+    );
+  const notTyped = () => requests.activePendingDraftAnswers["question-0"]?.notTyped;
+  await using _screen = await render(
+    <PendingRequestsProbe
+      environmentId={environmentId}
+      projection={questionProjection(threadRef.threadId)}
+    />,
+  );
+  await answer("Approved, deploy it", true);
+  await answer("Approved, deploy it now", false);
+  expect(notTyped()).toBe(true);
+  await act(() => requests.onSelectActivePendingUserInputOption("question-0", "Incremental"));
+  expect(notTyped()).toBeUndefined();
+  expect(draft()).toMatchObject({ prompt: "Approved, deploy it now", outsideText: null });
+
+  await answer("", false);
+  await answer("My own words", false);
+  expect(notTyped()).toBeUndefined();
 });
 
 function QuestionPositionProbe(props: ProbeProps) {

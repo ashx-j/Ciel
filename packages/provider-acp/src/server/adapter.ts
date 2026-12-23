@@ -339,6 +339,7 @@ export interface AcpAdapterV2ExtensionContext {
     {
       readonly acknowledgeNativeResponse: Effect.Effect<void, EffectAcpErrors.AcpError>;
       readonly answers: ProviderUserInputAnswers | null;
+      readonly answeredByUser: boolean;
     },
     EffectAcpErrors.AcpError
   >;
@@ -723,6 +724,14 @@ export interface AcpAdapterV2Flavor {
    * An agent that refuses it with -32600 (its turn ended first) gets the steer as a plain prompt.
    */
   readonly steerPromptMeta?: NonNullable<EffectAcpSchema.PromptRequest["_meta"]>;
+  /** `_meta` for each prompt that carries `message`, next to `steerPromptMeta`. */
+  readonly promptMeta?: (
+    message: ProviderAdapter.ProviderAdapterV2TurnMessage,
+  ) => NonNullable<EffectAcpSchema.PromptRequest["_meta"]>;
+  /** `_meta` for the response to a form the user or an agent answered. */
+  readonly formAnswerMeta?: (answer: {
+    readonly answeredByUser: boolean;
+  }) => NonNullable<EffectAcpSchema.CreateElicitationResponse["_meta"]>;
   /**
    * Optional per-turn boundary classifier for `steersWithPrompt` flavors whose agent can finish
    * an in-flight reply before starting a steered prompt.
@@ -1165,6 +1174,13 @@ function forkFromTurnMetaFor(input: {
     return null;
   }
   return input.flavor.forkFromTurn.forkMeta(ref.nativeId);
+}
+
+function withPromptMeta(
+  ...metas: ReadonlyArray<EffectAcpSchema.PromptRequest["_meta"]>
+): Pick<EffectAcpSchema.PromptRequest, "_meta"> {
+  const present = metas.filter((meta) => meta != null);
+  return present.length === 0 ? {} : { _meta: Object.assign({}, ...present) };
 }
 
 function isCompactionMessage(message: ProviderAdapter.ProviderAdapterV2TurnMessage): boolean {
@@ -2594,9 +2610,14 @@ type PendingRuntimeRequest = {
     }
   | {
       readonly type: "user_input";
-      readonly answers: Deferred.Deferred<ProviderUserInputAnswers | null>;
+      readonly answers: Deferred.Deferred<UserInputReply | null>;
     }
 );
+
+interface UserInputReply {
+  readonly answers: ProviderUserInputAnswers;
+  readonly answeredByUser: boolean;
+}
 
 /** Writers update `order` and `messages` in place; readers copy them out. */
 interface SnapshotMessageState {
@@ -8292,7 +8313,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             providerTurnId: context.providerTurnId,
             nativeRequestId: request.nativeRequestId,
           });
-          const answers = yield* Deferred.make<ProviderUserInputAnswers | null>();
+          const answers = yield* Deferred.make<UserInputReply | null>();
           const nativeResponseAcknowledgement = yield* Deferred.make<
             void,
             EffectAcpErrors.AcpError
@@ -8414,7 +8435,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             transportRequestId: string,
           ) {
             if (!(yield* awaitRequestTurn(generation))) {
-              return { answers: null, acknowledgeNativeResponse: Effect.void };
+              return {
+                answers: null,
+                answeredByUser: false,
+                acknowledgeNativeResponse: Effect.void,
+              };
             }
             return yield* runRuntimeCallbackAtGeneration(
               generation,
@@ -8433,7 +8458,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                                 generation,
                                 transportRequestId,
                               ),
-                              answers: checked.value,
+                              answers: checked.value?.answers ?? null,
+                              answeredByUser: checked.value?.answeredByUser === true,
                             })
                           : Effect.never,
                       ),
@@ -9487,7 +9513,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   ? ({ action: "cancel" } as const)
                   : form.respond(userInput.answers);
               yield* userInput.acknowledgeNativeResponse;
-              return response;
+              const answerMeta =
+                response.action === "accept"
+                  ? flavor.formAnswerMeta?.({ answeredByUser: userInput.answeredByUser })
+                  : undefined;
+              return answerMeta === undefined
+                ? response
+                : { ...response, _meta: { ...response._meta, ...answerMeta } };
             }).pipe(holdingAgentRequest(handlerGeneration)),
           );
           if (flavor.registerExtensions !== undefined) {
@@ -12142,7 +12174,14 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                 compactSession === undefined
                   ? sendPromptWhenIdle(
                       context,
-                      () => runtime.prompt({ prompt: promptParts!.prompt }, promptOptions),
+                      () =>
+                        runtime.prompt(
+                          {
+                            prompt: promptParts!.prompt,
+                            ...withPromptMeta(flavor.promptMeta?.(turnInput.message)),
+                          },
+                          promptOptions,
+                        ),
                       superseded,
                     )
                   : Deferred.succeed(context.promptDispatched, undefined).pipe(
@@ -12323,6 +12362,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   const releasedForSteer = context.foregroundIdle;
                   // Once the open prompt has settled, the steer goes out as a plain prompt.
                   const steerMeta = previousPromptSettled ? undefined : flavor.steerPromptMeta;
+                  const promptMeta = flavor.promptMeta?.(turnInput.message);
                   const trackedSteer = pendingSteer;
                   const runPromptAttempt = Effect.fnUntraced(function* (
                     payload: Omit<EffectAcpSchema.PromptRequest, "sessionId">,
@@ -12360,7 +12400,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                         () =>
                           runPromptAttempt({
                             prompt: steerPrompt,
-                            ...(steerMeta === undefined ? {} : { _meta: steerMeta }),
+                            ...withPromptMeta(promptMeta, steerMeta),
                           }).pipe(
                             // The turn ended before it took the steer, so it starts the next
                             // prompt, unless Stop or a later steer came first.
@@ -12372,7 +12412,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                                 !context.interrupted &&
                                 !context.finalized &&
                                 !superseded(),
-                              () => runPromptAttempt({ prompt: steerPrompt }),
+                              () =>
+                                runPromptAttempt({
+                                  prompt: steerPrompt,
+                                  ...withPromptMeta(promptMeta),
+                                }),
                             ),
                             Effect.tapError(() =>
                               trackedSteer !== undefined
@@ -13307,7 +13351,15 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   }
                   const settled =
                     pending.type === "user_input"
-                      ? yield* Deferred.succeed(pending.answers, requestInput.answers ?? null)
+                      ? yield* Deferred.succeed(
+                          pending.answers,
+                          requestInput.answers === undefined
+                            ? null
+                            : {
+                                answers: requestInput.answers,
+                                answeredByUser: requestInput.answeredByUser === true,
+                              },
+                        )
                       : requestInput.decision === undefined
                         ? yield* new ProviderAdapter.ProviderAdapterProtocolError({
                             driver,
