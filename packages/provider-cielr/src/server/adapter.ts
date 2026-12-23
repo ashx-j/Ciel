@@ -50,6 +50,9 @@ const CielrProviderCapabilitiesV2 = {
   },
   threads: {
     ...AcpProviderCapabilitiesV2.threads,
+    // Ciel picks a native fork before a session negotiates one, and hands over text without these.
+    canForkThread: true,
+    canForkFromTurn: true,
     // A fork reads the source's last finished turn from cielR's store.
     canForkWhileSourceRunning: true,
   },
@@ -413,6 +416,7 @@ export function makeCielrAcpAdapterFlavor(options: CielrAdapterV2Options): AcpAd
       supported: () => true,
       nativeTurnId: cielrUpdateTurnId,
       forkMeta: (turnId) => ({ cielr: { turnId } }),
+      rollsBack: true,
     },
     customModels,
     applyModelSelection: makeApplyCielrModelSelection(customModels),

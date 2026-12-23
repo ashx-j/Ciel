@@ -221,10 +221,45 @@ const nativeSessionLoadFailed = (error: unknown): boolean =>
 
 const SWITCHED_TO_COMPACTION = "switched-to-compaction";
 
+/** A slash command puts a handoff off, so the old session can have got it only after the fork point. */
+const rollbackForkMissesHandoff = (
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "runs" | "attempts" | "providerTurns" | "contextHandoffs"
+  >,
+  providerThread: OrchestrationV2ProviderThread,
+  forkNativeId: string,
+): boolean => {
+  const rolledBackRunIds = new Set(
+    projection.runs.filter((run) => run.status === "rolled_back").map((run) => run.id),
+  );
+  const keptAttemptIds = new Set(
+    projection.attempts
+      .filter((attempt) => !rolledBackRunIds.has(attempt.runId))
+      .map((attempt) => attempt.id),
+  );
+  const lastKeptEnd = projection.providerTurns.findLast(
+    (turn) =>
+      turn.providerThreadId === providerThread.id &&
+      turn.runAttemptId !== null &&
+      keptAttemptIds.has(turn.runAttemptId),
+  )?.completedAt;
+  if (lastKeptEnd == null) return false;
+  return projection.contextHandoffs.some(
+    (handoff) =>
+      handoff.toProviderThreadId === providerThread.id &&
+      handoff.delivery !== undefined &&
+      handoff.delivery.nativeThreadId !== forkNativeId &&
+      !rolledBackRunIds.has(handoff.targetRunId) &&
+      DateTime.isGreaterThan(handoff.updatedAt, lastKeptEnd),
+  );
+};
+
 /**
  * Whether a non-truncating provider's native session lost the conversation kept before `run`.
  * Rollback resets it: the newest accepted turn was rolled back (works without legacy-missing
  * native ids) or ran under another native id (rollback of runs the provider never accepted).
+ * A session the rollback forked from the last kept turn holds what the old one had by then.
  */
 const nativeSessionMissesKeptTurns = (
   projection: Pick<
@@ -236,6 +271,9 @@ const nativeSessionMissesKeptTurns = (
 ): boolean => {
   const nativeId = providerThread.nativeThreadRef?.nativeId;
   if (nativeId === undefined) return false;
+  if (nativeId === providerThread.nativeMetadata?.rollbackForkNativeId) {
+    return rollbackForkMissesHandoff(projection, providerThread, nativeId);
+  }
   const acceptedAttemptIds = new Set(
     projection.providerTurns.filter(isDeliveredProviderTurn).map((turn) => turn.runAttemptId),
   );
