@@ -565,6 +565,44 @@ const rollbackCommand = Command.make(
     ),
 ).pipe(Command.withDescription("Roll the thread back to the end of a turn, as rewind does."));
 
+const sendCommand = Command.make(
+  "send",
+  {
+    ...connectionFlags,
+    thread: threadArgument,
+    text: Argument.String("text").pipe(Argument.withDescription("What the user typed.")),
+  },
+  (input) =>
+    withThread(input, (client, threadId) =>
+      Effect.gen(function* () {
+        const { thread } = yield* projectionOf(client, threadId);
+        const messageId = MessageId.make(yield* newId);
+        yield* dispatch(
+          client,
+          {
+            type: "message.dispatch",
+            commandId: CommandId.make(yield* newId),
+            createdBy: "user",
+            creationSource: "web",
+            typedByUser: {},
+            threadId,
+            messageId,
+            text: input.text,
+            attachments: [],
+            modelSelection: thread.modelSelection,
+            deliveryIntent: "auto",
+            dispatchMode: { type: "start_immediately" },
+          },
+          { messageId },
+        );
+      }),
+    ),
+).pipe(
+  Command.withDescription(
+    "Send a message marked as typed by the user, which `ciel thread send` never marks. It steers a running turn.",
+  ),
+);
+
 const compactCommand = Command.make(
   "compact",
   { ...connectionFlags, thread: threadArgument },
@@ -651,7 +689,8 @@ const interactionModeCommand = Command.make(
 const driver = Command.make("cielr-test-driver").pipe(
   Command.withDescription(`Drive a scratch Ciel server over its websocket API for live checks.
 
-From apps/server, against a server started as docs/building.md says:
+From apps/server, against a server started as docs/building.md says. Start it first: a server
+started from the shell with the token hands it to its agents.
   export CIEL_DRIVER_URL=http://127.0.0.1:<port>
   export CIEL_DRIVER_TOKEN=$(vp env exec --node 26.13.1 node src/bin.ts auth session issue --token-only --base-dir <scratch>/home)
   vp env exec --node 26.13.1 node scripts/cielr-test-driver.ts show <thread id>`),
@@ -659,6 +698,7 @@ From apps/server, against a server started as docs/building.md says:
     listCommand,
     showCommand,
     waitCommand,
+    sendCommand,
     approveCommand,
     answerCommand,
     dismissCommand,
