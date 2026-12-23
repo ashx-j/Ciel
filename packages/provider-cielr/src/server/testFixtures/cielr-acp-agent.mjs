@@ -183,7 +183,9 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
       result = { sessionId, configOptions: configOptions() };
       break;
     case "session/set_config_option": {
-      const { configId, value } = request.params;
+      const { configId } = request.params;
+      const isUltra = configId === "reasoningEffort" && request.params.value === "ultra";
+      const value = isUltra ? models[current.model].efforts.at(-1) : request.params.value;
       if (!offered(configId, value)) {
         write({
           jsonrpc: "2.0",

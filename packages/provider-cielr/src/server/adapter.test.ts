@@ -47,6 +47,7 @@ import {
   makeCielrAcpAdapterFlavor,
   makeCielrAdapterV2,
 } from "./adapter.ts";
+import { cielrWireMismatch } from "./wireCheck.ts";
 
 const layerTest = Layer.mergeAll(
   NodeServices.layer,
@@ -449,7 +450,17 @@ describe("cielR model selection", () => {
         selection: select("gpt-6-luna", "xhigh"),
       });
       assert.isTrue(opened._tag === "Success");
-      assert.deepEqual(writes, ["model=gpt-6-luna", "mode=full"]);
+      assert.deepEqual(writes, ["model=gpt-6-luna", "reasoningEffort=xhigh", "mode=full"]);
+    }),
+  );
+
+  it.live("hands a stored `ultra`, which cielR no longer lists, to cielR", () =>
+    Effect.gen(function* () {
+      const { opened, writes } = yield* openSessionWrites({
+        selection: select("gpt-6-astra", "ultra"),
+      });
+      assert.isTrue(opened._tag === "Success");
+      assert.deepEqual(writes, ["reasoningEffort=ultra", "mode=full"]);
     }),
   );
 
@@ -467,6 +478,42 @@ describe("cielR model selection", () => {
         assert.include(String(cause), 'did not accept the model "gpt-4.1"');
       }
     }),
+  );
+});
+
+describe("cielR wire version", () => {
+  it.live("starts no session on a cielr with another wire version, and tells the user why", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "ciel-cielr-wire-" });
+      const binaryPath = path.join(directory, "cielr");
+      yield* fileSystem.writeFileString(
+        binaryPath,
+        `#!/bin/sh\n[ "$1" = status ] && echo '{"name":"cielr","wireVersion":2}' || touch '${directory}/started'\n`,
+      );
+      yield* fileSystem.chmod(binaryPath, 0o755);
+      const adapter = yield* makeCielrAdapterV2({
+        route: "chatgpt",
+        instanceId,
+        settings: { ...defaultSettings, binaryPath },
+        environment: {},
+        selfInvocation: yield* resolveSelfInvocation(),
+      });
+      const error = yield* Effect.flip(
+        adapter.openSession({
+          threadId: ThreadId.make("cielr-wire-thread"),
+          providerSessionId: ProviderSessionId.make("cielr-wire"),
+          modelSelection: select("gpt-6-astra"),
+          runtimePolicy: policy("full-access"),
+        }),
+      );
+      assert.strictEqual(
+        makeProviderFailure({ cause: error, class: "provider_error" }).message,
+        `${cielrWireMismatch(2, "setting")} Runs ${binaryPath}, from the provider's binary path setting.`,
+      );
+      assert.isFalse(yield* fileSystem.exists(path.join(directory, "started")));
+    }).pipe(Effect.scoped, Effect.provide(layerTest)),
   );
 });
 

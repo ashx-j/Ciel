@@ -25,7 +25,6 @@ import {
 } from "@t3tools/provider-core/server/snapshotProbe";
 import { CIELR_ROUTES, type CielrRoute } from "../routes.ts";
 import type { CielrSettings } from "../settings.ts";
-import { CIELR_WIRE_VERSION } from "../wire.ts";
 import {
   CIELR_PATH_ENV,
   type CielrBinary,
@@ -35,6 +34,7 @@ import {
   resolveCielrBinary,
   runCielrCommand,
 } from "./binary.ts";
+import { cielrWireMismatch } from "./wireCheck.ts";
 
 const CIELR_SUPPORTED_RUNTIME_MODES = [
   "approval-required",
@@ -250,17 +250,8 @@ export function cielrStatusReading(input: {
   if (Option.isNone(decoded)) return unreadable();
   const document = decoded.value;
   const version = nonEmpty(document.version) ?? null;
-  if (document.wireVersion !== CIELR_WIRE_VERSION) {
-    const found =
-      document.wireVersion === undefined
-        ? "does not name its wire version"
-        : `speaks wire version ${document.wireVersion}`;
-    return failed(
-      `This cielr ${found}, and this Ciel build speaks version ${CIELR_WIRE_VERSION}.`,
-      binarySentence,
-      version,
-    );
-  }
+  const mismatch = cielrWireMismatch(document.wireVersion, binary.source);
+  if (mismatch !== undefined) return failed(mismatch, binarySentence, version);
 
   const state = knownState(document.state);
   const statusModels = state === "ready" ? (document.models ?? []) : [];

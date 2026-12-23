@@ -37,6 +37,7 @@ import { CIELR_ROUTES, type CielrRoute } from "../routes.ts";
 import type { CielrSettings } from "../settings.ts";
 import { cielrEnvironment, resolveCielrBinary, resolveCielrLaunchArgs } from "./binary.ts";
 import { type CielrTurnTracker, makeCielrTurnTracker } from "./turnTracker.ts";
+import { requireCielrWireVersion } from "./wireCheck.ts";
 
 const CIELR_REASONING_EFFORT_OPTION_ID = "reasoningEffort";
 
@@ -222,7 +223,7 @@ function customModelSlugs(customModels: ReadonlyArray<CustomModelSetting>): Read
 }
 
 /**
- * Sets the model through the session's `model` option, then an effort the new model offers. A
+ * Sets the model through the session's `model` option, then the effort on the new model. A
  * custom model id the user configured goes to cielR unchecked, and cielR refuses one it does not
  * offer with `-32602`, which Ciel reads as a clean refusal.
  */
@@ -259,7 +260,8 @@ const makeApplyCielrModelSelection = (
       yield* effortOption === undefined
         ? skipEffort("the session has no reasoning effort option")
         : runtime
-            .setConfigOption(effortOption.id, effort)
+            // cielR itself judges the level: it runs a stored `ultra`, which it never lists, as `max`.
+            .setConfigOption(effortOption.id, effort, { allowUnlistedValue: true })
             .pipe(Effect.catchTags({ AcpRequestError: (error) => skipEffort(error.message) }));
     }
     return modelOption === undefined || requestedModel.length === 0 ? undefined : requestedModel;
@@ -313,6 +315,13 @@ const makeCielrAcpRuntime = Effect.fn("makeCielrAcpRuntime")(function* (
     binaryPath: options.settings.binaryPath,
     environment: options.environment,
   }).pipe(Effect.provide(NodeServices.layer));
+  if (options.spawn === undefined) {
+    yield* requireCielrWireVersion({ ...options, binary }).pipe(
+      Effect.mapError(
+        (cause) => new EffectAcpErrors.AcpTransportError({ detail: cause.message, cause }),
+      ),
+    );
+  }
   const processGroupPlatform = yield* HostProcess.Platform;
   const acpContext = yield* Layer.build(
     AcpSessionRuntime.layer({

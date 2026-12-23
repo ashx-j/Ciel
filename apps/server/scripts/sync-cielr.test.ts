@@ -7,6 +7,9 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 
+import { CIELR_WIRE_VERSION } from "@t3tools/provider-cielr/wire";
+
+import cielrLock from "../cielr.lock.json" with { type: "json" };
 import { cielrForBuild, type CielrLock, lockedCielrPlatform, syncCielr } from "./sync-cielr.ts";
 
 const sha256 = (text: string) => NodeCrypto.createHash("sha256").update(text).digest("hex");
@@ -255,4 +258,8 @@ it.layer(NodeServices.layer)("sync-cielr", (it) => {
       assert.include(refused.message, "pins no cielR binary for darwin-arm64");
     }),
   );
+});
+
+it("ships a cielR that speaks this build's wire version", () => {
+  assert.strictEqual(cielrLock.wireVersion, CIELR_WIRE_VERSION);
 });
