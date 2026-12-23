@@ -402,6 +402,8 @@ export const OrchestrationV2ToolCapabilities = Schema.Struct({
   supportsDynamicToolCallbacks: Schema.Boolean,
   /** The agent can mark background work it resumes from, so the thread holds as waiting. */
   supportsBackgroundWait: Schema.optional(Schema.Boolean),
+  /** One background command can be stopped while the others run on. */
+  supportsBackgroundCommandStop: Schema.optional(Schema.Boolean),
 });
 export type OrchestrationV2ToolCapabilities = typeof OrchestrationV2ToolCapabilities.Type;
 
@@ -4310,6 +4312,7 @@ export const ORCHESTRATION_V2_WS_METHODS = {
   getWorkflowScript: "orchestration.getWorkflowScript",
   getNativeChildWork: "orchestration.getNativeChildWork",
   stopWorkflow: "orchestration.stopWorkflow",
+  stopBackgroundCommand: "orchestration.stopBackgroundCommand",
   forceStopThread: "orchestration.forceStopThread",
   getTurnItem: "orchestration.getTurnItem",
   launchThread: "orchestration.launchThread",
@@ -4708,6 +4711,36 @@ export class OrchestrationV2ThreadLaunchError extends Schema.TaggedError<Orchest
   },
 ) {}
 
+export const OrchestrationV2StopBackgroundCommandInput = Schema.Struct({
+  threadId: ThreadId,
+  itemId: TurnItemId,
+});
+export type OrchestrationV2StopBackgroundCommandInput =
+  typeof OrchestrationV2StopBackgroundCommandInput.Type;
+
+export class OrchestrationV2StopBackgroundCommandError extends Schema.TaggedError<OrchestrationV2StopBackgroundCommandError>()(
+  "OrchestrationV2StopBackgroundCommandError",
+  {
+    threadId: ThreadId,
+    itemId: TurnItemId,
+    reason: Schema.Literals(["not-found", "unsupported", "unavailable", "stop-failed"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "not-found":
+        return "This thread has no such command.";
+      case "unsupported":
+        return "This provider cannot stop one background command.";
+      case "unavailable":
+        return "This command has no live provider session.";
+      case "stop-failed":
+        return "Failed to stop the command.";
+    }
+  }
+}
+
 export const OrchestrationV2StopWorkflowInput = Schema.Struct({
   threadId: ThreadId,
   subagentId: NodeId,
@@ -5012,6 +5045,10 @@ export const OrchestrationV2RpcSchemas = {
   },
   stopWorkflow: {
     input: OrchestrationV2StopWorkflowInput,
+    output: Schema.Void,
+  },
+  stopBackgroundCommand: {
+    input: OrchestrationV2StopBackgroundCommandInput,
     output: Schema.Void,
   },
   forceStopThread: {

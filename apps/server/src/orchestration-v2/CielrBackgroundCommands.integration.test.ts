@@ -11,6 +11,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  TurnItemId,
 } from "@t3tools/contracts";
 import { CielrChatgptSettings } from "@t3tools/provider-cielr/settings";
 import { cielrFakeAgentUrl, makeCielrAdapterV2 } from "@t3tools/provider-cielr/testing";
@@ -28,9 +29,13 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 
 const settings = Schema.decodeSync(CielrChatgptSettings)({ enabled: true });
@@ -81,6 +86,11 @@ const wake = (task: string) => [
   },
 ];
 
+const layerThreadManagement = ThreadManagementService.layer.pipe(
+  Layer.provide(ServerSettings.layerTest()),
+  Layer.provide(CommandReceiptStore.layer.pipe(Layer.provide(SqlitePersistence.layerMemory))),
+);
+
 /**
  * Runs `body` on a thread whose first turn started 2 background commands. That turn stays open
  * for the text "background-open" and ends for "background".
@@ -92,7 +102,13 @@ const withRunningCommands = <E>(
     readonly stop: (id: string) => ReturnType<Orchestrator.OrchestratorV2["Service"]["dispatch"]>;
     /** Retires the adapter, as the registry does when the user turns the provider off. */
     readonly turnOff: Effect.Effect<unknown>;
-  }) => Effect.Effect<void, E, EventSink.EventSinkV2 | Orchestrator.OrchestratorV2>,
+  }) => Effect.Effect<
+    void,
+    E,
+    | EventSink.EventSinkV2
+    | Orchestrator.OrchestratorV2
+    | ThreadManagementService.ThreadManagementService
+  >,
   text: "background-open" | "background" = "background-open",
 ) =>
   Effect.gen(function* () {
@@ -179,9 +195,17 @@ const withRunningCommands = <E>(
       });
     }).pipe(
       Effect.provide(
-        ProviderReplayHarness.layerWithRegistry({ name: "cielr-background-commands" }, registry, {
-          runContinuationWorker: true,
-        }),
+        layerThreadManagement.pipe(
+          Layer.provideMerge(
+            ProviderReplayHarness.layerWithRegistry(
+              { name: "cielr-background-commands" },
+              registry,
+              {
+                runContinuationWorker: true,
+              },
+            ),
+          ),
+        ),
       ),
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer));
@@ -235,6 +259,43 @@ it.live("shows the end of commands a Stop left running, when none runs on", () =
         ["npm run dev", "completed"],
         ["npm run build", "completed"],
       ]);
+    }),
+  ),
+);
+
+it.live("stops a thread's commands one by one", () =>
+  withRunningCommands(({ stop }) =>
+    Effect.gen(function* () {
+      const threads = yield* ThreadManagementService.ThreadManagementService;
+      yield* stop("stop-turn");
+      const { turnItems } = yield* projectionOnce(
+        (projection) => projection.runs[0]?.status === "interrupted",
+      );
+      const build = turnItems.find(
+        (item) => item.type === "command_execution" && item.input === "npm run build",
+      );
+      assert.isDefined(build);
+      yield* threads.stopBackgroundCommand({ threadId, itemId: build.id });
+      const stopped = yield* projectionOnce(
+        (projection) => commands(projection)[1]?.[1] !== "running",
+      );
+      assert.deepEqual(commands(stopped), [
+        ["npm run dev", "running"],
+        ["npm run build", "completed"],
+      ]);
+      // A second stop, for example from another client, finds it ended.
+      yield* threads.stopBackgroundCommand({ threadId, itemId: build.id });
+      const unknown = yield* Effect.flip(
+        threads.stopBackgroundCommand({ threadId, itemId: TurnItemId.make("None") }),
+      );
+      assert.strictEqual(unknown.reason, "not-found");
+
+      const dev = turnItems.find(
+        (item) => item.type === "command_execution" && item.input === "npm run dev",
+      );
+      assert.isDefined(dev);
+      yield* threads.stopBackgroundCommand({ threadId, itemId: dev.id });
+      yield* projectionOnce((projection) => commands(projection)[0]?.[1] === "completed");
     }),
   ),
 );

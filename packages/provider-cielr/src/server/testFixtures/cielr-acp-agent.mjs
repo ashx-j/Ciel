@@ -1,7 +1,7 @@
-// A cielR ACP agent with the ChatGPT route's options from reference/wire/set-config-option.ndjson.
-// T3_ACP_REQUEST_LOG_PATH records every request. The prompt texts in `session/prompt` pick a case.
-// A line appended to T3_ACP_SCRIPT_PATH makes the agent act by itself once it got `afterPrompts`
-// prompts: `{ turnId, update, turnEnd? }` sends an update, and `{ message }` sends any message.
+// A cielR ACP agent with the ChatGPT route's options. `session/prompt`'s text picks a case.
+// A line in T3_ACP_SCRIPT_PATH makes it act by itself after `afterPrompts` prompts, with
+// `{ turnId, update, turnEnd?, error? }` or any `{ message }`. T3_ACP_REQUEST_LOG_PATH records
+// every request. T3_ACP_WIRE_VERSION replaces wire version 1 in `initialize`; empty names none.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeReadline from "node:readline";
@@ -106,14 +106,32 @@ const startBackground = (session, turnId, task) => {
   });
 };
 
+/** Ends a background command the client stopped, outside any turn. */
+const stopBackground = (session, taskId) =>
+  write({
+    jsonrpc: "2.0",
+    method: "session/update",
+    params: {
+      sessionId: session,
+      update: {
+        sessionUpdate: "tool_call_update",
+        toolCallId: taskId.replace("task-", "tool-"),
+        status: "completed",
+        rawOutput: { type: "background_exited", taskId, exitCode: null, reason: "stopped" },
+      },
+    },
+  });
+
 const answer = (id, stopReason, cielr) =>
   write({ jsonrpc: "2.0", id, result: { stopReason, _meta: { cielr } } });
 
 const fail = (id, data) =>
   write({ jsonrpc: "2.0", id, error: { code: -32000, message: data.message, data } });
 
+const wireVersion = process.env.T3_ACP_WIRE_VERSION ?? "1";
 let created = 0;
 let forked = 0;
+let forgotten = false;
 
 /** The turn that has sent updates and not its marker, and the prompt held open in it. */
 let openTurn;
@@ -126,7 +144,7 @@ const playScript = () => {
   if (!scriptPath) return;
   const lines = NodeFS.readFileSync(scriptPath, "utf8").split("\n").slice(0, -1);
   for (const line of lines.slice(played)) {
-    const { afterPrompts, turnId, update, turnEnd, message } = JSON.parse(line);
+    const { afterPrompts, turnId, update, turnEnd, error, message } = JSON.parse(line);
     if (prompts < afterPrompts) return;
     played += 1;
     if (message !== undefined) {
@@ -134,7 +152,7 @@ const playScript = () => {
       continue;
     }
     openTurn = turnEnd ? undefined : turnId;
-    const cielr = turnEnd ? { turnId, turnEnd } : { turnId };
+    const cielr = turnEnd ? { turnId, turnEnd, error } : { turnId };
     write({
       jsonrpc: "2.0",
       method: "session/update",
@@ -180,6 +198,7 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
         },
         authMethods: [],
         agentInfo: { name: "cielr", title: "cielR", version: "0.1.0" },
+        ...(wireVersion === "" ? {} : { _meta: { cielr: { wireVersion: Number(wireVersion) } } }),
       };
       break;
     case "session/new":
@@ -241,7 +260,11 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
         case "not-kept":
           answer(request.id, "end_turn", { kept: false, turnId: runTurn(session, "prompt") });
           continue;
-        // Starts 2 background commands that outlive the turn (background.ndjson).
+        // Starts 2 background commands that outlive the turn (background.ndjson). With the
+        // first text, cielR knows none of them any more when a stop arrives.
+        case "background-forgotten":
+          forgotten = true;
+        // falls through
         case "background": {
           const turnId = NodeCrypto.randomUUID();
           for (const task of ["dev", "build"]) startBackground(session, turnId, task);
@@ -340,6 +363,17 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
         sendUpdate(session, openTurn, "wake");
       }
       continue;
+    }
+    case "_cielr/background_stop": {
+      const { taskId } = request.params;
+      if (forgotten) {
+        const error = { code: -32602, message: `No background command has the id ${taskId}.` };
+        write({ jsonrpc: "2.0", id: request.id, error });
+        continue;
+      }
+      stopBackground(request.params.sessionId, taskId);
+      result = {};
+      break;
     }
     case "session/close":
       result = {};

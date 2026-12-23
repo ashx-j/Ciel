@@ -821,6 +821,11 @@ export interface ProviderAdapterV2SessionRuntime {
    * leaves them running: Stop then keeps their rows, and their run keeps taking in updates.
    */
   readonly runningBackgroundCommandItems?: Effect.Effect<ReadonlySet<string>>;
+  /** Stops 1 background command, with `tools.supportsBackgroundCommandStop`. The others run on. */
+  readonly stopBackgroundCommand?: (input: {
+    readonly providerThread: OrchestrationV2ProviderThread;
+    readonly nativeItemId: string;
+  }) => Effect.Effect<void, ProviderAdapterV2Error>;
   /**
    * Set only if all session background tasks and tool calls end with its process. Releasing the
    * session then clears its task roster and interrupts its open tool calls; otherwise threads

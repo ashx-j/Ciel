@@ -1,7 +1,12 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
-import { type OrchestrationV2ProviderTurn, type RunAttemptId } from "@t3tools/contracts";
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2ProviderTurn,
+  type RunAttemptId,
+  type TurnItemId,
+} from "@t3tools/contracts";
 import {
   deriveLatestThreadRun,
   deriveThreadRuntime,
@@ -1635,6 +1640,41 @@ export function presentThreadShellFromProjection(
 
 // Excludes `waiting`: that is post-terminal checkpoint drain, so its agent turn is over.
 const LIVE_RUN_STATUSES = new Set(["queued", "preparing", "starting", "running"]);
+
+/** The running commands whose live provider session can stop each of them alone. */
+export function deriveStoppableCommandIds(
+  projection: Pick<ThreadStructure, "turnItems" | "providerThreads" | "providerSessions"> | null,
+): ReadonlySet<TurnItemId> {
+  if (projection === null) return new Set();
+  const sessionIds = new Set(
+    projection.providerSessions
+      .filter(
+        (session) =>
+          session.status !== "stopped" &&
+          session.status !== "error" &&
+          session.capabilities.tools.supportsBackgroundCommandStop === true,
+      )
+      .map((session) => session.id),
+  );
+  const providerThreadIds = new Set(
+    projection.providerThreads
+      .filter(
+        (thread) => thread.providerSessionId !== null && sessionIds.has(thread.providerSessionId),
+      )
+      .map((thread) => thread.id),
+  );
+  return new Set(
+    projection.turnItems
+      .filter(
+        (item) =>
+          item.type === "command_execution" &&
+          isOrchestrationV2WorkActive(item.status) &&
+          item.providerThreadId !== null &&
+          providerThreadIds.has(item.providerThreadId),
+      )
+      .map((item) => item.id),
+  );
+}
 
 /**
  * Background work the provider still runs after an earlier run ended. It
