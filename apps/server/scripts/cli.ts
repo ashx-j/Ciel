@@ -19,6 +19,7 @@ import {
   ServerCliCommandExitError,
   ServerCliExecutableImportError,
 } from "./cliErrors.ts";
+import { cielrForBuild, cielrReleaseDirFromEnv, placeCielrBinary } from "./sync-cielr.ts";
 
 const RepoRoot = Effect.service(Path.Path).pipe(
   Effect.flatMap((path) => path.fromFileUrl(new URL("../../..", import.meta.url))),
@@ -80,8 +81,19 @@ const buildExeCmd = Command.make(
       const repoRoot = yield* RepoRoot;
       const serverDir = path.join(repoRoot, "apps/server");
 
-      yield* Effect.log("[cli] Building single-executable...");
       const target = Option.getOrUndefined(config.target);
+      // Before packing, so a changed binary, or a missing one the build asks for, fails early.
+      const cielr = yield* cielrForBuild({
+        serverDir,
+        releaseDir: cielrReleaseDirFromEnv(),
+        target,
+        host: `${yield* HostProcess.Platform}-${yield* HostProcess.Architecture}`,
+      });
+      if (cielr === undefined) {
+        yield* Effect.log("[cli] Building without cielR: `vp run sync:cielr` has not copied it.");
+      }
+
+      yield* Effect.log("[cli] Building single-executable...");
       // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
       const linuxArm64 =
         !target &&
@@ -135,8 +147,16 @@ const buildExeCmd = Command.make(
           verbose: config.verbose,
         });
       }
+      // Packing cleans dist-exe/, so cielR goes in after it.
+      if (cielr !== undefined) {
+        yield* placeCielrBinary({
+          serverDir,
+          outDir: path.join(serverDir, "dist-exe"),
+          platform: cielr.platform,
+        });
+      }
       yield* Effect.log(
-        "[cli] Built dist-exe/ciel (expects the runtime-external node_modules beside it)",
+        `[cli] Built dist-exe/ciel${cielr === undefined ? "" : ` with cielr/ (cielR ${cielr.lock.version}) beside it`} (expects the runtime-external node_modules beside it)`,
       );
     }),
 ).pipe(

@@ -25,7 +25,7 @@ On a Linux machine, from the repository root, with `patchelf` on the PATH:
 vp run dist:server --version <version>
 ```
 
-It writes `release/ciel-<version>-linux-x64.tar.gz`. The archive holds `ciel` and the native packages it loads, and no UI.
+It writes `release/ciel-<version>-linux-x64.tar.gz`. The archive holds `ciel` and the native packages it loads, and no UI. It also holds the pinned cielR binary when that is synced. Set `CIELR_RELEASE_DIR` for a release that must have it (`docs/building.md`).
 
 On the PC, from the repository root in PowerShell:
 
@@ -33,7 +33,7 @@ On the PC, from the repository root in PowerShell:
 vp run dist:desktop:win --build-version <version>
 ```
 
-It writes `release/Ciel-<version>-x64.exe`, `release/Ciel-<version>-x64.exe.blockmap` and `release/latest.yml`. The installer carries the server and the UI, which the app loads from its own bundle.
+It writes `release/Ciel-<version>-x64.exe`, `release/Ciel-<version>-x64.exe.blockmap` and `release/latest.yml`. The installer carries the server and the UI, which the app loads from its own bundle. It carries the pinned `cielr.exe` under the same rule as the Linux archive, so run `vp run sync:cielr` on the PC first.
 
 `vp run dist:desktop:linux --build-version <version>` builds an AppImage. Ciel ships no Linux desktop app, and the target exists only so the packaging script can run on Linux. It needs `pkg-config` and `libsecret-1-dev`.
 
