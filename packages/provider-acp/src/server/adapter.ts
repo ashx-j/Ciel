@@ -824,9 +824,9 @@ export interface AcpAdapterV2Flavor {
    */
   readonly replyEndsWithUsageUpdate?: boolean;
   /**
-   * With `replyEndsWithUsageUpdate`: only the `usage_update` this accepts ends the reply, so a
-   * run the agent woke settles on its turn's last update. An open reply settles after
-   * `ACP_OPEN_REPLY_QUIET_LIMIT` of silence only with no foreground tool call or user request.
+   * Accepts a turn's last `usage_update`, which alone ends the reply. Before it, silence ends the
+   * reply only after `ACP_OPEN_REPLY_QUIET_LIMIT`, with no foreground tool call or user request.
+   * With this, `isProviderWakeNotification` must be exact: its wakes show at once, after a Stop too.
    */
   readonly isTurnEndUpdate?: (notification: EffectAcpSchema.SessionNotification) => boolean;
   /**
@@ -3305,10 +3305,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             return acknowledgements.size > 0;
           }),
         );
-        const lastTurnRoute = yield* Ref.make<{
+        type TurnRoute = {
           readonly threadId: ThreadId;
           readonly providerThreadId: ProviderThreadId;
-        } | null>(null);
+        };
+        const lastTurnRoute = yield* Ref.make<TurnRoute | null>(null);
         const wakeBuffer = yield* Ref.make<Array<EffectAcpSchema.SessionNotification>>([]);
         const noWakeReports = {
           reports: new Map<string, BackgroundWorkReport>(),
@@ -3335,6 +3336,30 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         const continuationClosed = yield* Ref.make(false);
         // Quarantine stopped-run events so they cannot wake or attach to later runs.
         const stoppedRunQuarantine = yield* Ref.make(false);
+        const stoppedTurn = yield* Ref.make<{
+          readonly route: TurnRoute;
+          readonly nativeTurnId: string | undefined;
+        } | null>(null);
+        /** An update of a turn the agent started, from an agent that marks each turn's end. */
+        const isNamedWake = (notification: EffectAcpSchema.SessionNotification) =>
+          flavor.isTurnEndUpdate !== undefined &&
+          flavor.isProviderWakeNotification?.(notification) === true;
+        /** True once the agent has started another turn after the stopped one. */
+        const wakeEndsQuarantine = Effect.fnUntraced(function* (
+          notification: EffectAcpSchema.SessionNotification,
+        ) {
+          const stopped = yield* Ref.get(stoppedTurn);
+          if (
+            stopped === null ||
+            !isNamedWake(notification) ||
+            flavor.forkFromTurn?.nativeTurnId(notification) === stopped.nativeTurnId
+          )
+            return false;
+          yield* Ref.set(stoppedTurn, null);
+          yield* Ref.set(lastTurnRoute, stopped.route);
+          yield* Ref.set(stoppedRunQuarantine, false);
+          return true;
+        });
         // Native subagents can outlive interrupts; carry lineage forward to finish their original turn items.
         const carryoverSubagents = yield* Ref.make<AcpCarryoverSubagents | null>(null);
         const handledBackgroundTaskIdsInActiveTurn = yield* Ref.make<ReadonlySet<string>>(
@@ -7264,6 +7289,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             notification,
             null,
           );
+          if (
+            isNamedWake(notification) &&
+            !projectedDetachedUnawaitedTool &&
+            (notification.update.sessionUpdate === "notice" ||
+              acpRootSessionUpdateIngestsOutput(notification))
+          ) {
+            yield* trackRunningBackgroundTools(notification);
+            yield* Ref.update(wakeBuffer, (current) => [...current, notification]);
+            return { buffered: true, offerContinuation: true, stopProcessing: true };
+          }
           if (!acpPostSettleWakeEvidence(notification, flavor)) {
             return {
               buffered: false,
@@ -7741,6 +7776,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           if (
             context !== null &&
             context.finalized &&
+            !isNamedWake(notification) &&
             (yield* Ref.get(handledBackgroundTaskIdsInActiveTurn)).size > 0 &&
             (yield* Ref.get(midTurnUnreportedCompletedTaskIds)).size === 0 &&
             (update.sessionUpdate === "agent_message_chunk" ||
@@ -7769,7 +7805,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             return;
           }
           if (context === null) {
-            if (yield* Ref.get(stoppedRunQuarantine)) {
+            if (
+              (yield* Ref.get(stoppedRunQuarantine)) &&
+              !(yield* wakeEndsQuarantine(notification))
+            ) {
               return;
             }
             const bufferOutcome = yield* bufferPostSettleWake(notification);
@@ -8920,7 +8959,8 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               if (nativePromptId !== undefined) {
                 const context = yield* Ref.get(activeTurn);
                 if (context !== null && context.nativeThreadId === rawNotification.sessionId) {
-                  context.nativePromptId ??= nativePromptId;
+                  // A run can take in more than one agent turn, and a fork from it needs the last.
+                  context.nativePromptId = nativePromptId;
                 }
               }
               const injectedSteerId = flavor.steering?.injectedSteerId?.(rawNotification);
@@ -10527,6 +10567,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             Effect.gen(function* () {
               yield* Ref.update(continuationGeneration, (value) => value + 1);
               yield* Ref.set(stoppedRunQuarantine, true);
+              const route = yield* Ref.get(lastTurnRoute);
+              if (route !== null) {
+                yield* Ref.set(stoppedTurn, {
+                  route,
+                  nativeTurnId: (yield* Ref.get(activeTurn))?.nativePromptId,
+                });
+              }
               yield* Ref.set(wakeBuffer, []);
               yield* Ref.set(wakeReports, noWakeReports);
               yield* Ref.set(continuationRequested, false);
@@ -10797,10 +10844,11 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             postSettleContinuationEnabled &&
             settledStatus === "completed" &&
             !directStopQuarantine &&
-            (yield* Ref.get(runningBackgroundTaskIds)).size === 0 &&
-            (yield* Ref.get(wakeBuffer)).some((notification) =>
-              acpPostSettleContinuationOfferEvidence(notification, flavor),
-            )
+            ((yield* Ref.get(wakeBuffer)).some(isNamedWake) ||
+              ((yield* Ref.get(runningBackgroundTaskIds)).size === 0 &&
+                (yield* Ref.get(wakeBuffer)).some((notification) =>
+                  acpPostSettleContinuationOfferEvidence(notification, flavor),
+                )))
           ) {
             const sessionId = yield* Ref.get(activeSessionId);
             if (sessionId !== null) {
@@ -11720,6 +11768,23 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           );
         };
 
+        /** The prompt joins the turn the agent has open, so its run shows that turn from the start. */
+        const showJoinedWake = Effect.gen(function* () {
+          const joined = yield* continuationPermit.withPermit(
+            Effect.gen(function* () {
+              const buffered = yield* Ref.get(wakeBuffer);
+              const last = buffered.at(-1);
+              if (last === undefined || flavor.isTurnEndUpdate?.(last) !== false) return [];
+              yield* Ref.set(wakeBuffer, []);
+              yield* Ref.set(wakeReports, noWakeReports);
+              yield* Ref.update(continuationGeneration, (value) => value + 1);
+              yield* Ref.set(continuationRequested, false);
+              return buffered;
+            }),
+          );
+          yield* Effect.forEach(joined, handleSessionUpdate, { discard: true });
+        });
+
         const startTurnUnlocked = Effect.fn("AcpAdapterV2.startTurn")(
           function* (turnInput: ProviderAdapter.ProviderAdapterV2TurnInput) {
             yield* awaitRuntimeTeardown();
@@ -12074,7 +12139,18 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   current.filter((notification) => notification.sessionId === requestedSessionId),
                   next,
                 ] as const;
-              });
+              }).pipe(
+                Effect.tap((drained) =>
+                  Effect.sync(() => {
+                    context.nativePromptId ??= drained
+                      .values()
+                      .map((notification) => flavor.forkFromTurn?.nativeTurnId(notification))
+                      .filter((turnId) => turnId !== undefined)
+                      .toArray()
+                      .at(-1);
+                  }),
+                ),
+              );
               if (followsAgentWorkState) {
                 yield* runtimeCallbackPermit.withPermit(
                   Effect.gen(function* () {
@@ -12135,6 +12211,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               }
               return;
             }
+            yield* showJoinedWake;
             const checkPromptOutcome =
               flavor.watchPromptOutcome === undefined
                 ? undefined
