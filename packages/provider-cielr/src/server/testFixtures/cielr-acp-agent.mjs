@@ -250,6 +250,13 @@ for await (const line of NodeReadline.createInterface({ input: process.stdin }))
           answer(request.id, "end_turn", { kept: true, turnId });
           continue;
         }
+        // The same in a turn that stays open, as `open` does.
+        case "background-open":
+          openTurn = text;
+          heldPrompt = request.id;
+          for (const task of ["dev", "build"]) startBackground(session, openTurn, task);
+          sendUpdate(session, openTurn, "STARTED");
+          continue;
         // Cancelled before any turn, then a wake turn.
         case "cancel":
           answer(request.id, "cancelled", { kept: false });

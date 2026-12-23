@@ -788,6 +788,11 @@ export interface AcpAdapterV2Flavor {
   readonly extractBackgroundTaskId?: (toolCall: AcpToolCallState) => string | undefined;
   /** Distinguishes commands from monitors when lifecycle notifications omit their kind. */
   readonly isBackgroundCommandTool?: (toolCall: AcpToolCallState) => boolean;
+  /**
+   * `session/cancel` leaves the agent's background commands running, so a Stop keeps their rows
+   * running too. A Stop with no turn open still ends the agent's process and them with it.
+   */
+  readonly backgroundCommandsOutliveCancel?: true;
   readonly extractBackgroundToolMutation?: (text: string) => ReadonlyArray<{
     readonly taskId: string;
     readonly status: "running" | "completed" | "failed";
@@ -10566,6 +10571,12 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         ) {
           for (const tool of context.tools.values()) {
             const status = toolStatus(tool.status);
+            if (
+              flavor.backgroundCommandsOutliveCancel === true &&
+              tool.backgroundCommandTaskId !== undefined
+            ) {
+              continue;
+            }
             if (status === "pending" || status === "running" || status === "waiting") {
               yield* emitTool(context, tool, "interrupted");
             }
@@ -10614,7 +10625,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             Deferred.await(context.completed).pipe(Effect.as(false)),
           );
         });
-        const quarantineStoppedRun = Effect.fnUntraced(function* () {
+        const quarantineStoppedRun = Effect.fnUntraced(function* (
+          options: { readonly keepBackgroundCommands: boolean } = { keepBackgroundCommands: false },
+        ) {
           yield* continuationPermit.withPermit(
             Effect.gen(function* () {
               yield* Ref.update(continuationGeneration, (value) => value + 1);
@@ -10629,8 +10642,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               yield* Ref.set(wakeBuffer, []);
               yield* Ref.set(wakeReports, noWakeReports);
               yield* Ref.set(continuationRequested, false);
-              yield* Ref.set(runningBackgroundTaskIds, new Set());
-              yield* Ref.set(detachedBackgroundCommands, new Map());
+              if (!options.keepBackgroundCommands) {
+                yield* Ref.set(runningBackgroundTaskIds, new Set());
+                yield* Ref.set(detachedBackgroundCommands, new Map());
+              }
               yield* Ref.set(detachedUnawaitedTools, new Map());
               yield* Ref.set(midTurnUnreportedCompletedTaskIds, new Set());
               const previousCarryover = yield* Ref.getAndSet(carryoverSubagents, null);
@@ -10839,6 +10854,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               (followsAgentWorkState &&
                 rootSessionId !== null &&
                 hasWorkingDescendant(rootSessionId)));
+          // Before the terminal: its reader asks at once which commands still run.
+          if (
+            flavor.backgroundCommandsOutliveCancel === true &&
+            !(yield* Ref.get(runtimeRestartRequired))
+          ) {
+            yield* detachBackgroundCommands(context);
+          }
           yield* emitProviderEvent(
             settledStatus === "failed"
               ? {
@@ -12789,6 +12811,21 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       subagent.rootSessionId === providerThread.nativeThreadRef?.nativeId,
                   ),
                 ),
+          ...(flavor.backgroundCommandsOutliveCancel === true
+            ? {
+                backgroundTasksEndWithProcess: true as const,
+                runningBackgroundCommandItems: Effect.gen(function* () {
+                  const running = yield* Ref.get(runningBackgroundTaskIds);
+                  return new Set(
+                    [...(yield* Ref.get(detachedBackgroundCommands))].flatMap(([taskId, turn]) =>
+                      running.has(taskId)
+                        ? (turn.toolCallIdsByBackgroundTaskId.get(taskId) ?? [])
+                        : [],
+                    ),
+                  );
+                }),
+              }
+            : {}),
           ensureThread: Effect.fn("AcpAdapterV2.ensureThread")(
             function* (threadInput: ProviderAdapter.ProviderAdapterV2EnsureThreadInput) {
               return yield* runtimeTransitionPermit.withPermit(
@@ -13367,7 +13404,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     const runTransition = Effect.gen(function* () {
                       context.interrupted = true;
                       if (hardRestart || turnInput.requestRuntimeRestart === true) {
-                        yield* quarantineStoppedRun();
+                        yield* quarantineStoppedRun({
+                          keepBackgroundCommands:
+                            flavor.backgroundCommandsOutliveCancel === true && !hardRestart,
+                        });
                       }
                       // A settled soft interrupt keeps background subagents, and with them their MCP calls.
                       yield* cancelPendingRuntimeRequests({ stopMcpCalls: !settledSoftInterrupt });

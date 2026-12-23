@@ -18,6 +18,10 @@
     "./wire": {
       "types": "./src/wire.ts",
       "import": "./src/wire.ts"
+    },
+    "./testing": {
+      "types": "./src/testing.ts",
+      "import": "./src/testing.ts"
     }
   },
   "scripts": {

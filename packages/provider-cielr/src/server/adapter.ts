@@ -444,6 +444,7 @@ export function makeCielrAcpAdapterFlavor(options: CielrAdapterV2Options): AcpAd
     isBackgroundCommandTool: (toolCall) =>
       backgroundTaskId(toolCall, "background_started") !== undefined ||
       backgroundTaskId(toolCall, "background_exited") !== undefined,
+    backgroundCommandsOutliveCancel: true,
     extractBackgroundTaskId: (toolCall) =>
       backgroundTaskId(toolCall, "background_started") ??
       backgroundTaskId(toolCall, "background_exited"),
