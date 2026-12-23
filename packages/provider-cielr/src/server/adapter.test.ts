@@ -900,6 +900,88 @@ describe("who wrote what cielR gets", () => {
   );
 });
 
+describe("why cielR asks", () => {
+  const outside = "Write ../notes.txt (outside the project)";
+  const refused = "Stop background command sleep 9 (not approved by the reviewer: Not asked)";
+  it.live.each([
+    {
+      title:
+        'sh a.sh (an allow also accepts the present content of "a.sh") (not approved by the reviewer: It runs f(x) (twice))',
+      kind: "execute",
+      rawInput: { command: "sh a.sh" },
+      prompt: "sh a.sh",
+      reason:
+        'An allow also accepts the present content of "a.sh". Not approved by the reviewer: It runs f(x) (twice)',
+    },
+    {
+      title: outside,
+      kind: "edit",
+      rawInput: { path: "../notes.txt", content: "" },
+      prompt: "/notes.txt\n../notes.txt",
+      reason: "Outside the project",
+    },
+    {
+      title: "echo (hi)",
+      kind: "execute",
+      rawInput: { command: "echo (hi)" },
+      prompt: "echo (hi)",
+      reason: undefined,
+    },
+    // The card already shows the whole title of a call without a command or a path.
+    {
+      title: refused,
+      kind: "execute",
+      rawInput: { taskId: "task-1" },
+      prompt: refused,
+      reason: undefined,
+    },
+    // A user's MCP tool can take a command too, and then the card shows only that.
+    {
+      title: "box.run (not approved by the reviewer: Not asked)",
+      kind: "execute",
+      rawInput: { command: "ls" },
+      prompt: "ls",
+      reason: "box.run (not approved by the reviewer: Not asked)",
+    },
+  ])("shows it on the card for $title", ({ title, kind, rawInput, prompt, reason }) =>
+    withSession(({ start, itemsOnce, respond, agentSends }) =>
+      Effect.gen(function* () {
+        yield* start("open");
+        yield* agentSends([
+          {
+            message: {
+              jsonrpc: "2.0",
+              id: 7,
+              method: "session/request_permission",
+              params: {
+                sessionId: AGENT_SESSION,
+                toolCall: {
+                  toolCallId: "ask",
+                  title,
+                  kind,
+                  rawInput,
+                  ...(kind === "edit" ? { locations: [{ path: "/notes.txt" }] } : {}),
+                },
+                options: [{ optionId: "allow_once", name: "Allow once", kind: "allow_once" }],
+              },
+            },
+          },
+        ]);
+        const asked = yield* itemsOnce((items) =>
+          items.some(({ type }) => type === "approval_request"),
+        );
+        assert.deepEqual(
+          asked.flatMap((item) =>
+            item.type === "approval_request" ? [[item.prompt, item.reason]] : [],
+          ),
+          [[prompt, reason]],
+        );
+        yield* respond({ decision: "accept" });
+      }),
+    ),
+  );
+});
+
 describe("instructions cielR kept", () => {
   it.live.each([
     { name: "a cancelled prompt cielR kept", first: "cancelled-kept", resent: false },
