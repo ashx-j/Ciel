@@ -79,6 +79,7 @@ export const SSH_PASSWORD_PROMPT_SETTLED_CHANNEL = "desktop:ssh-password-prompt-
 export const SSH_HOST_KEY_PROMPT_CHANNEL = "desktop:ssh-host-key-prompt";
 export const RESOLVE_SSH_HOST_KEY_PROMPT_CHANNEL = "desktop:resolve-ssh-host-key-prompt";
 export const SSH_HOST_KEY_PROMPT_SETTLED_CHANNEL = "desktop:ssh-host-key-prompt-settled";
+export const SSH_INSTALL_PROGRESS_CHANNEL = "desktop:ssh-install-progress";
 export const GET_SERVER_EXPOSURE_STATE_CHANNEL = "desktop:get-server-exposure-state";
 export const SET_SERVER_EXPOSURE_MODE_CHANNEL = "desktop:set-server-exposure-mode";
 export const GET_ADVERTISED_ENDPOINTS_CHANNEL = "desktop:get-advertised-endpoints";

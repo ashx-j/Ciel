@@ -544,7 +544,11 @@ describe("ssh tunnel scripts", () => {
         encoding: "utf8",
         env: { HOME: home, PATH: `${bin}:${process.env.PATH ?? ""}` },
       });
-      assert.equal(result.stderr, "");
+      const progress = result.stderr.split("\n").filter(Boolean);
+      const archiveBytes = NodeFS.statSync(NodePath.join(release, archive)).size;
+      assert.isTrue(progress.every((line) => line.startsWith("CIEL_INSTALL_PROGRESS ")));
+      // The fake curl writes no headers, so the size is unknown.
+      assert.strictEqual(progress.at(-1), `CIEL_INSTALL_PROGRESS ${archiveBytes} 0`);
       assert.equal(result.stdout, `ciel v${ARCHIVE.archiveVersion}\n`);
       const args = NodeFS.readFileSync(NodePath.join(root, "args.log"), "utf8").split("\n");
       const download = `https://github.com/ashx-j/Ciel/releases/download/v${ARCHIVE.archiveVersion}`;

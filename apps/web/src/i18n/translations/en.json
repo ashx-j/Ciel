@@ -5650,6 +5650,7 @@
   "6627f5d804bac724": "This computer",
   "75aa16ade5095511": "Skip for now",
   "4abb24d836ca2536": "Copy",
+  "970481f30546cf81": "Ciel download",
   "445511757fcd365a": "Connecting…",
   "da9ea829d0a7e1f0": "Add",
   "768a43e55fa58bb2": "Add your other machines",
@@ -5673,6 +5674,31 @@
   "0ac8e20f5e85f46c": "No SSH on that machine? Use a pairing link",
   "ad7177c320faa811": "Use SSH instead",
   "5062a410edb4f60d": "You can add machines later in Settings.",
+  "5ed30c41cae7f927": [
+    "Downloading Ciel. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " so far."
+  ],
+  "51dcd1ce158d38c6": [
+    "Downloading Ciel. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " of ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    "."
+  ],
+  "5688a4a148ceb890": "Starting Ciel.",
   "82e3634c640ed980": "Ready",
   "fc05a3512bf05489": "Checking…",
   "3192bf72bf0fd252": "Set up an agent",

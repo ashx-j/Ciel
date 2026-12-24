@@ -8,18 +8,20 @@ import {
   type DesktopDiscoveredSshHost,
   type DesktopSshEnvironmentTarget,
   type DesktopSshHostKeyPromptRequest,
+  type DesktopSshInstallProgress,
   type DesktopSshPasswordPromptRequest,
   type EnvironmentId,
   resolveEnvironmentMachineKind,
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT, useMessages, Var } from "gt-react";
 import { CheckIcon, ChevronLeftIcon, CopyIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { connectPairing, connectSshEnvironment } from "../../connection/onboarding";
 import { useCopyToClipboard } from "../../hooks/useCopyToClipboard";
 import { linuxServerInstallCommand } from "../../onboarding/serverInstallCommand";
+import { formatBytes } from "../../lib/formatBytes";
 import { useWelcomeAgents } from "../../onboarding/useWelcomeAgents";
 import { welcomeAgentState } from "../../onboarding/welcomePage.logic";
 import { desktopSshHostsStateAtom } from "../../state/desktopSshHosts";
@@ -130,6 +132,7 @@ export function WelcomeMachinesStep({
   const [mode, setMode] = useState<"ssh" | "link">(desktopBridge ? "ssh" : "link");
   const [value, setValue] = useState("");
   const [connectingTo, setConnectingTo] = useState<string | null>(null);
+  const [installProgress, setInstallProgress] = useState<DesktopSshInstallProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const sshHosts = useEnvironmentQuery(
@@ -143,7 +146,12 @@ export function WelcomeMachinesStep({
 
   const connectTarget = async (target: DesktopSshEnvironmentTarget) => {
     onAdding();
+    const stopProgress = desktopBridge?.onSshInstallProgress((progress) => {
+      if (progress.alias === target.alias) setInstallProgress(progress);
+    });
     const result = await connectSsh({ target, label: "" });
+    stopProgress?.();
+    setInstallProgress(null);
     setConnectingTo(null);
     if (result._tag === "Success") {
       setValue("");
@@ -280,19 +288,27 @@ export function WelcomeMachinesStep({
           {connectingTo !== null ? (
             <div className="flex min-h-14 animate-step-in items-center gap-3 border-b border-border/60 py-2">
               <span className="flex size-6 shrink-0 items-center justify-center">
-                <Spinner size="md" tone="muted" />
+                {installProgress === null || installProgress.totalBytes === null ? (
+                  <Spinner size="md" tone="muted" />
+                ) : null}
               </span>
               <div className="min-w-0 flex-1">
                 <span className="block truncate text-base font-medium text-foreground">
                   {connectingTo}
                 </span>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {mode === "ssh" ? (
-                    <T>Connecting. The first time, Ciel installs there, which can take a minute.</T>
-                  ) : (
-                    <T>Connecting.</T>
-                  )}
-                </p>
+                {installProgress === null ? (
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    {mode === "ssh" ? (
+                      <T>
+                        Connecting. The first time, Ciel installs there, which can take a minute.
+                      </T>
+                    ) : (
+                      <T>Connecting.</T>
+                    )}
+                  </p>
+                ) : (
+                  <InstallProgress progress={installProgress} />
+                )}
               </div>
             </div>
           ) : null}
@@ -440,6 +456,38 @@ function InstallCommand({ command }: { readonly command: string }) {
         {isCopied ? gt("Copied") : gt("Copy", { $context: "verb, copies a command" })}
       </Button>
     </div>
+  );
+}
+
+function InstallProgress({ progress }: { readonly progress: DesktopSshInstallProgress }) {
+  const gt = useGT();
+  const { receivedBytes, totalBytes } = progress;
+  const received = formatBytes(receivedBytes);
+  return (
+    <>
+      <p role="status" className="text-xs leading-relaxed text-muted-foreground tabular-nums">
+        {totalBytes === null ? (
+          <T>
+            Downloading Ciel. <Var>{received}</Var> so far.
+          </T>
+        ) : receivedBytes < totalBytes ? (
+          <T>
+            Downloading Ciel. <Var>{received}</Var> of <Var>{formatBytes(totalBytes)}</Var>.
+          </T>
+        ) : (
+          <T>Starting Ciel.</T>
+        )}
+      </p>
+      {totalBytes === null ? null : (
+        <progress
+          aria-label={gt("Ciel download")}
+          // Matches the Antigravity download bar in ProviderSetupSection.tsx, forced colors included.
+          className="mt-1.5 block h-1 w-full appearance-none overflow-hidden rounded-full bg-muted forced-colors:border [&::-moz-progress-bar]:rounded-full [&::-moz-progress-bar]:bg-primary forced-colors:[&::-moz-progress-bar]:bg-[Highlight] [&::-webkit-progress-bar]:rounded-full [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:rounded-full [&::-webkit-progress-value]:bg-primary forced-colors:[&::-webkit-progress-value]:bg-[Highlight]"
+          value={Math.min(receivedBytes, totalBytes)}
+          max={totalBytes}
+        />
+      )}
+    </>
   );
 }
 

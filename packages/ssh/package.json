@@ -23,6 +23,10 @@
       "types": "./src/errors.ts",
       "import": "./src/errors.ts"
     },
+    "./installProgress": {
+      "types": "./src/installProgress.ts",
+      "import": "./src/installProgress.ts"
+    },
     "./tunnel": {
       "types": "./src/tunnel.ts",
       "import": "./src/tunnel.ts"

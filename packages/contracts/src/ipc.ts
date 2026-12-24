@@ -519,6 +519,14 @@ export interface DesktopSshPasswordPromptRequest {
   installAppKeyDefault: boolean;
 }
 
+// The release archive download while Ciel installs on an SSH host.
+export interface DesktopSshInstallProgress {
+  alias: string;
+  receivedBytes: number;
+  // Null when the host's downloader does not report the archive's size.
+  totalBytes: number | null;
+}
+
 export interface DesktopSshHostKeyPromptRequest {
   requestId: string;
   destination: string;
@@ -1273,6 +1281,7 @@ export interface DesktopBridge {
   /** Fires with a prompt's request id once it is answered, cancelled, expired or abandoned. */
   onSshHostKeyPromptSettled: (listener: (requestId: string) => void) => () => void;
   resolveSshHostKeyPrompt: (requestId: string, trusted: boolean) => Promise<void>;
+  onSshInstallProgress: (listener: (progress: DesktopSshInstallProgress) => void) => () => void;
   getServerExposureState: () => Promise<DesktopServerExposureState>;
   setServerExposureMode: (mode: DesktopServerExposureMode) => Promise<DesktopServerExposureState>;
   getAdvertisedEndpoints: () => Promise<readonly AdvertisedEndpoint[]>;

@@ -1,6 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
 import {
   type DesktopSshHostKeyPromptRequest,
+  type DesktopSshInstallProgress,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthTerminalOperateScope,
@@ -16,6 +17,7 @@ import {
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { act, render, stubGlobal } from "../../../test/render";
@@ -46,6 +48,7 @@ const state = vi.hoisted(() => ({
   openTerminal: vi.fn(),
   writeTerminal: vi.fn(),
   closeTerminal: vi.fn(),
+  connectSsh: vi.fn(),
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
@@ -159,8 +162,14 @@ vi.mock(import("../../state/use-atom-command"), async (original) => ({
       | "refreshProviders"
       | "openTerminal"
       | "writeTerminal"
-      | "closeTerminal",
+      | "closeTerminal"
+      | "connectSsh",
   ) => state[command]) as never,
+}));
+
+vi.mock(import("../../connection/onboarding"), async (original) => ({
+  ...(await original()),
+  connectSshEnvironment: "connectSsh" as never,
 }));
 
 import {
@@ -774,6 +783,7 @@ it("asks SSH's questions on the machines page and keeps the app-wide dialog clos
       return () => undefined;
     },
     onSshHostKeyPromptSettled: () => () => undefined,
+    onSshInstallProgress: () => () => undefined,
     resolveSshHostKeyPrompt: answer,
   });
   using _queue = { [Symbol.dispose]: startSshHostKeyPromptQueue() };
@@ -809,4 +819,41 @@ it("asks SSH's questions on the machines page and keeps the app-wide dialog clos
   // With no second question, the machine list comes back.
   await vi.waitFor(() => expect(list.checkVisibility()).toBe(true), { timeout: 3_000 });
   expect(pageText()).not.toContain("Trust this machine?");
+});
+
+it("shows Ciel's download on an SSH machine as a progress bar", async () => {
+  using _now = setup();
+  let report: ((progress: DesktopSshInstallProgress) => void) | undefined;
+  using _bridge = stubGlobal("desktopBridge", {
+    onSshHostKeyPrompt: () => () => undefined,
+    onSshHostKeyPromptSettled: () => () => undefined,
+    onSshInstallProgress: (listener: typeof report) => {
+      report = listener;
+      return () => undefined;
+    },
+  });
+  state.connectSsh.mockReturnValue(new Promise(() => undefined));
+  await using _screen = await mountWelcome();
+  await click("Continue");
+  await vi.waitFor(() => button("Skip for now"));
+  await userEvent.fill(page.getByLabelText("Machine to add over SSH"), "devbox");
+  await click("Add");
+  expect(state.connectSsh).toHaveBeenCalledWith({
+    target: expect.objectContaining({ alias: "devbox" }),
+    label: "",
+  });
+
+  await act(async () => {
+    report?.({ alias: "other", receivedBytes: 1, totalBytes: 2 });
+    report?.({ alias: "devbox", receivedBytes: 1_572_864, totalBytes: 6_291_456 });
+  });
+  const bar = document.querySelector<HTMLProgressElement>('progress[aria-label="Ciel download"]');
+  expect(bar?.value).toBe(1_572_864);
+  expect(bar?.max).toBe(6_291_456);
+  expect(pageText()).toContain("Downloading Ciel. 1.50 MB of 6.00 MB.");
+
+  await act(async () =>
+    report?.({ alias: "devbox", receivedBytes: 6_291_456, totalBytes: 6_291_456 }),
+  );
+  expect(pageText()).toContain("Starting Ciel.");
 });

@@ -5647,6 +5647,7 @@
   "6627f5d804bac724": "Cet ordinateur",
   "75aa16ade5095511": "Ignorer pour l’instant",
   "4abb24d836ca2536": "Copier",
+  "970481f30546cf81": "Téléchargement de Ciel",
   "445511757fcd365a": "Connexion…",
   "da9ea829d0a7e1f0": "Ajouter",
   "768a43e55fa58bb2": "Ajoutez vos autres machines",
@@ -5670,6 +5671,31 @@
   "0ac8e20f5e85f46c": "Pas de SSH sur cette machine ? Utilisez un lien d’appairage",
   "ad7177c320faa811": "Utiliser SSH à la place",
   "5062a410edb4f60d": "Vous pourrez ajouter des machines plus tard dans les Paramètres.",
+  "5ed30c41cae7f927": [
+    "Téléchargement de Ciel. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " pour l’instant."
+  ],
+  "51dcd1ce158d38c6": [
+    "Téléchargement de Ciel. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " sur ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    "."
+  ],
+  "5688a4a148ceb890": "Démarrage de Ciel.",
   "82e3634c640ed980": "Prête",
   "fc05a3512bf05489": "Vérification…",
   "3192bf72bf0fd252": "Configurer un agent",

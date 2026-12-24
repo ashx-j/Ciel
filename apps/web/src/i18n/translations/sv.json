@@ -5647,6 +5647,7 @@
   "6627f5d804bac724": "Den här datorn",
   "75aa16ade5095511": "Hoppa över för tillfället",
   "4abb24d836ca2536": "Kopiera",
+  "970481f30546cf81": "Nedladdning av Ciel",
   "445511757fcd365a": "Ansluter…",
   "da9ea829d0a7e1f0": "Lägg till",
   "768a43e55fa58bb2": "Lägg till dina andra datorer",
@@ -5670,6 +5671,31 @@
   "0ac8e20f5e85f46c": "Ingen SSH på den datorn? Använd en parkopplingslänk",
   "ad7177c320faa811": "Använd SSH i stället",
   "5062a410edb4f60d": "Du kan lägga till datorer senare i Inställningar.",
+  "5ed30c41cae7f927": [
+    "Laddar ned Ciel. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " hittills."
+  ],
+  "51dcd1ce158d38c6": [
+    "Laddar ned Ciel. ",
+    {
+      "i": 1,
+      "k": "_gt_value_1",
+      "v": "v"
+    },
+    " av ",
+    {
+      "i": 2,
+      "k": "_gt_value_2",
+      "v": "v"
+    },
+    "."
+  ],
+  "5688a4a148ceb890": "Startar Ciel.",
   "82e3634c640ed980": "Redo",
   "fc05a3512bf05489": "Kontrollerar…",
   "3192bf72bf0fd252": "Konfigurera en agent",

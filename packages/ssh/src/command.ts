@@ -18,6 +18,7 @@ import {
   type SshTrustedHostKey,
 } from "./auth.ts";
 import { SshCommandError, SshInvalidTargetError } from "./errors.ts";
+import { makeInstallProgressFilter, SshInstallProgressListener } from "./installProgress.ts";
 
 const DEFAULT_SSH_COMMAND_TIMEOUT_MS = 60_000;
 const MAX_SSH_ERROR_OUTPUT_LENGTH = 4_000;
@@ -174,6 +175,24 @@ const collectProcessOutput = <E>(
       }),
     ),
   );
+
+// Install progress lines go to the listener instead of stderr, so errors never show them.
+const collectStderr = Effect.fn("ssh/command.collectStderr")(function* <E>(
+  stream: Stream.Stream<Uint8Array, E>,
+  output: SshCommandOutput,
+) {
+  const report = yield* SshInstallProgressListener;
+  const filter = makeInstallProgressFilter();
+  yield* stream.pipe(
+    Stream.decodeText(),
+    Stream.runForEach((chunk) => {
+      const { kept, reports } = filter.push(chunk);
+      output.stderr += kept;
+      return Effect.forEach(reports, report, { discard: true });
+    }),
+  );
+  output.stderr += filter.flush();
+});
 
 function redactSshErrorOutput(output: string, keepTail = false): string {
   const redacted = output.replace(
@@ -338,7 +357,7 @@ const runSshCommandInScope = Effect.fn("ssh/command.runSshCommand.inScope")(func
   const [, , exitCode] = yield* Effect.all(
     [
       collectProcessOutput(child.stdout, output, "stdout"),
-      collectProcessOutput(child.stderr, output, "stderr"),
+      collectStderr(child.stderr, output),
       child.exitCode.pipe(Effect.map(Number)),
     ],
     { concurrency: "unbounded" },
