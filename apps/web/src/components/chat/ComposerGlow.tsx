@@ -1,5 +1,5 @@
 const GLOW_WIDTH = 240;
-const GLOW_HEIGHT = 100;
+const GLOW_HEIGHT = 140;
 const MASK_SCALE = 2;
 
 const fract = (value: number) => value - Math.floor(value);
@@ -56,7 +56,7 @@ function paintMask(radiusX: number, radiusY: number): string {
 
 let masks: { rest: string; breathe: string } | null = null;
 
-// Painted once per page load: about 200,000 pixels, a few milliseconds.
+// Painted once per page load: about 270,000 pixels, a few milliseconds.
 function glowMasks() {
   masks ??= { rest: paintMask(104, 60), breathe: paintMask(158, 84) };
   return masks;
