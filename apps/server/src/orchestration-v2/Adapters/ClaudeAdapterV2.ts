@@ -42,6 +42,7 @@ import {
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { isWorkspaceImagePreviewPath } from "@t3tools/shared/filePreview";
 import { pastedUrl } from "@t3tools/shared/oauthCallback";
+import { CLAUDE_SCHEDULED_WAKEUP_TASK_ID } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   addClaudeLedgerUsage,
   claudeLedgerDelta,
@@ -4249,9 +4250,8 @@ function isClaudeRootTurnFrame(message: SDKMessage): boolean {
   );
 }
 
-// One stable id per native thread: a new ScheduleWakeup replaces the pending one.
 const CLAUDE_SCHEDULED_WAKEUP_TASK: OrchestrationV2PendingBackgroundTask = {
-  taskId: "claude-scheduled-wakeup",
+  taskId: CLAUDE_SCHEDULED_WAKEUP_TASK_ID,
   kind: "background_task",
   description: "Scheduled wakeup",
 };

@@ -8,6 +8,10 @@ import {
   TurnItemId,
   type OrchestrationV2PendingBackgroundTask,
 } from "@t3tools/contracts";
+import {
+  CLAUDE_SCHEDULED_WAKEUP_TASK_ID,
+  pullRequestWatchTaskId,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -52,7 +56,29 @@ const allKinds: ReadonlyArray<OrchestrationV2PendingBackgroundTask> = [
   { taskId: "bash-1", kind: "command", description: "Run the test suite", command: "npm test" },
   { taskId: "watch-1", kind: "monitor", command: "tail -f server.log" },
   { taskId: "task-1", kind: "background_task", description: "Index files" },
+  { taskId: CLAUDE_SCHEDULED_WAKEUP_TASK_ID, kind: "background_task" },
 ];
+
+const draftPullRequest = {
+  host: "github.com",
+  repository: "acme/app",
+  number: 7,
+  snapshot: {
+    state: "open" as const,
+    title: "Add motion",
+    headBranch: "motion",
+    baseBranch: "main",
+    isDraft: true,
+    updatedAt: null,
+    syncedAt: "2026-11-09T00:00:00.000Z",
+  },
+};
+
+const pullRequestWatch: OrchestrationV2PendingBackgroundTask = {
+  taskId: pullRequestWatchTaskId(draftPullRequest),
+  kind: "monitor",
+  description: "Watching pull request #7",
+};
 
 function work(
   tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask>,
@@ -82,19 +108,21 @@ it("shows each kind of work on the tab and acts on it from the list", async () =
     <div data-slot="composer-shell" className="mt-80 w-120">
       <div data-slot="composer-host" className="h-12" />
       <div className="relative">
-        <BackgroundWorkTab work={work(tasks, handlers)} />
+        <BackgroundWorkTab work={work(tasks, handlers)} pullRequests={[draftPullRequest]} />
       </div>
     </div>
   );
-  await using screen = await render(view(allKinds));
+  await using screen = await render(view([...allKinds, pullRequestWatch]));
   const tab = page.getByRole("button", { name: /^Waiting on 2 subagents/ });
   await expect.element(tab).toBeVisible();
   expect(tab.element().textContent).toContain("Waiting for");
   expect(iconNames(tab.element())).toEqual([
     "lucide-bot",
     "lucide-terminal",
-    "lucide-activity",
-    "lucide-circle-dashed",
+    "lucide-eye",
+    "lucide-git-pull-request-draft",
+    "lucide-hourglass",
+    "lucide-alarm-clock",
   ]);
   // Only the subagents have more than one item, so only they show a count.
   expect(tab.element().textContent?.match(/\d/gu)).toEqual(["2"]);
