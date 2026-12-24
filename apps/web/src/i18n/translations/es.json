@@ -448,6 +448,8 @@
   "9ea8f5cb45bed877": "Ciel en {host} estaba demasiado ocupado para responder.",
   "5c5941732d5dfac6": "Los datos de emparejamiento no son válidos.",
   "b8ca23ad7dda376e": "Esa dirección lleva a {host}, otra máquina. Añádela como un entorno propio.",
+  "97b8e6b022a89854": "{host} no puede confirmar códigos de emparejamiento en la red local, así que el código no se envió. Actualiza Ciel en esa máquina o pega su enlace de emparejamiento.",
+  "77a729ef332becb3": "{host} no confirmó este código de emparejamiento, así que no se envió. Comprueba el código y que {address} sea la máquina que lo emitió.",
   "0c0150a90b582a7a": "La URL del entorno no es válida.",
   "693cb5c4fb40f109": "Solo se pueden editar los entornos bearer guardados.",
   "5f5844b910cb1544": "La credencial bearer guardada no está disponible.",

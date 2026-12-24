@@ -368,7 +368,8 @@ export function AddEnvironmentDialog({
   const handleSavedBackendRemoteFieldChange = (value: string, field: "host" | "code") => {
     const parsedPairingUrl = parsePairingUrlFields(value);
     if (parsedPairingUrl) {
-      if (parsedPairingUrl.host !== discoveredServer?.origin) setDiscoveredServer(null);
+      // A pairing link names its own server, so it pairs as a link even at a found address.
+      setDiscoveredServer(null);
       setSavedBackendHost(parsedPairingUrl.host);
       setSavedBackendPairingCode(parsedPairingUrl.pairingCode);
       return;

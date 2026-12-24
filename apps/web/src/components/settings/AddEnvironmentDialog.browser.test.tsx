@@ -112,6 +112,23 @@ describe("AddEnvironmentDialog", () => {
     });
   });
 
+  it("pairs a link pasted after picking a LAN server as a link, not as a found server", async () => {
+    mocks.connectPairing.mockClear();
+    const origin = "http://192.168.1.5:4888";
+    using _bridge = stubGlobal("desktopBridge", {
+      discoverLanServers: async () => [{ environmentId: "lan-server", origin, label: "Office" }],
+    });
+    await using _screen = await render(<Owner />);
+    await userEvent.click(page.getByRole("button", { name: "Add environment" }));
+    await userEvent.click(page.getByRole("button", { name: /Find servers/ }));
+    await userEvent.click(page.getByRole("button", { name: /Office/ }));
+    await userEvent.fill(page.getByPlaceholder("PAIRCODE"), `${origin}/pair#token=PAIRTOKEN`);
+    await userEvent.click(
+      page.getByRole("dialog").getByRole("button", { name: "Add environment" }),
+    );
+    expect(mocks.connectPairing).toHaveBeenCalledWith({ host: origin, pairingCode: "PAIRTOKEN" });
+  });
+
   it("reopens on Remote link after adding an SSH environment", async () => {
     using _bridge = setup();
     await using _screen = await render(<Owner />);

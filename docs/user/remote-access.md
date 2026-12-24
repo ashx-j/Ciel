@@ -100,6 +100,18 @@ IPv4 networks. Other devices can see the server without a pairing code.
 2. In the desktop app, open **Settings → Environments → Add environment** and choose **Find servers on the local network**. Select the server to fill in the host.
 3. On the server, run `ciel pair`. Check that the address in the pairing URL matches the selected host. Enter just the token in **Pairing code** and choose **Add environment**.
 
+Any machine on the network can announce itself under any name, so the app does
+not send the code to a found server right away. It first asks that server to
+prove it issued the code, for the address the app reached it on. A machine that
+copied another server's name, or that passes the question on to the real server,
+cannot give that proof. The app then refuses and the code stays unused. A server
+on an older Ciel cannot answer either. Update it, or paste its full pairing URL
+into the host field.
+
+The proof does not cover a machine that takes over the server's own address on
+the network. Pairing uses plain HTTP, so such a machine could read the code in
+any case.
+
 The app saves the connection. If the network blocks multicast, paste the full
 pairing URL into the host field instead.
 

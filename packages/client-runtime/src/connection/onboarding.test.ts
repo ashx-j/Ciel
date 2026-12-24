@@ -5,6 +5,10 @@ import {
   ORCHESTRATION_PROTOCOL_VERSION,
 } from "@t3tools/contracts";
 import { assert, describe, expect, it } from "@effect/vitest";
+import {
+  PAIRING_PROOF_CHALLENGE_PARAM,
+  PAIRING_PROOF_PATH,
+} from "@t3tools/shared/cielPairingProof";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -63,6 +67,8 @@ function layerPairingHttp(
     readonly grantScopes?: ReadonlyArray<AuthEnvironmentScope>;
     readonly exchangeGate?: { readonly reached: () => void; readonly release: Promise<void> };
     readonly accessTokenRenewal?: boolean;
+    /** Answers the pairing proof question. Without it the request fails like any unknown one. */
+    readonly pairingProof?: (challenge: string) => Promise<Response>;
   },
 ) {
   const grantScopes = options?.grantScopes ?? AuthStandardClientScopes;
@@ -155,6 +161,11 @@ function layerPairingHttp(
           sessionMethod: "bearer-access-token",
         }),
       );
+    }
+
+    const proofChallenge = new URL(url).searchParams.get(PAIRING_PROOF_CHALLENGE_PARAM);
+    if (options?.pairingProof && url.includes(PAIRING_PROOF_PATH) && proofChallenge) {
+      return options.pairingProof(proofChallenge);
     }
 
     return Promise.reject(new Error(`Unexpected request: ${url}`));
@@ -622,6 +633,93 @@ describe("connection onboarding", () => {
           "https://remote.example.test/.well-known/t3/environment",
         ]);
       }),
+  );
+
+  const FOUND_SERVER = {
+    host: "http://192.168.0.20:4888",
+    pairingCode: "abcd-2345-wxyz",
+    discoveredEnvironmentId: PAIRED_ENVIRONMENT_ID,
+  };
+  // Signed with WebCrypto directly, so the test also pins what both ends put on the wire.
+  const proofFrom = (address: string) => async (challenge: string) => {
+    const utf8 = (value: string) => new TextEncoder().encode(value);
+    const code = await crypto.subtle.importKey("raw", utf8("ABCD2345WXYZ"), "PBKDF2", false, [
+      "deriveBits",
+    ]);
+    const key = await crypto.subtle.importKey(
+      "raw",
+      await crypto.subtle.deriveBits(
+        { name: "PBKDF2", hash: "SHA-256", salt: utf8("ciel-pairing-proof"), iterations: 600_000 },
+        code,
+        256,
+      ),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const proof = await crypto.subtle.sign(
+      "HMAC",
+      key,
+      utf8(`ciel-pairing-proof:${address}:${challenge}`),
+    );
+    return Response.json({
+      proofs: [
+        Array.from(new Uint8Array(proof), (byte) => byte.toString(16).padStart(2, "0")).join(""),
+      ],
+    });
+  };
+
+  it.effect("sends a code to a server found on the network once it proves it issued the code", () =>
+    Effect.gen(function* () {
+      const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
+      const registration = yield* preparePairingRegistration(FOUND_SERVER).pipe(
+        Effect.provide(
+          layerPairingOnboarding({ pairingProof: proofFrom("192.168.0.20:4888") }, calls),
+        ),
+      );
+      expect(registration.credential).toMatchObject({ token: "bearer-token" });
+      expect(calls.map((call) => call.url.split("?", 1)[0])).toEqual([
+        "http://192.168.0.20:4888/.well-known/t3/environment",
+        `http://192.168.0.20:4888${PAIRING_PROOF_PATH}`,
+        "http://192.168.0.20:4888/oauth/token",
+      ]);
+    }),
+  );
+
+  it.effect.each([
+    {
+      server: "that relays the real server's proof",
+      pairingProof: proofFrom("192.168.0.66:4888"),
+      reason: "configuration",
+      says: "did not confirm",
+    },
+    {
+      server: "too old to have the proof route",
+      pairingProof: () => Promise.resolve(new Response("No static directory", { status: 503 })),
+      reason: "configuration",
+      says: "cannot confirm",
+    },
+    {
+      server: "that fails to answer",
+      pairingProof: () => Promise.resolve(new Response(null, { status: 500 })),
+      reason: "remote-unavailable",
+      says: "could not authorize",
+    },
+  ])("keeps the code from a found server $server", ({ pairingProof, reason, says }) =>
+    Effect.gen(function* () {
+      const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
+      const error = yield* preparePairingRegistration(FOUND_SERVER).pipe(
+        Effect.provide(layerPairingOnboarding({ pairingProof }, calls)),
+        Effect.flip,
+      );
+      expect(error).toMatchObject({ reason });
+      expect(error.message).toContain(says);
+      expect(calls.map((call) => call.url.split("?", 1)[0])).toEqual([
+        "http://192.168.0.20:4888/.well-known/t3/environment",
+        `http://192.168.0.20:4888${PAIRING_PROOF_PATH}`,
+      ]);
+      expect(JSON.stringify(calls)).not.toMatch(/abcd|2345|wxyz/i);
+    }),
   );
 
   it.effect("refuses an outdated server that cannot update itself", () =>
