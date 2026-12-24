@@ -280,7 +280,11 @@ import {
   withUsageLimitsCommands,
 } from "@t3tools/shared/usageLimits";
 import * as AgentSessionScanner from "./project/AgentSessionScanner.ts";
-import { readT3CodeProjects, withT3CodeProjects } from "./ciel/t3CodeProjects.ts";
+import {
+  readT3CodeProjects,
+  withRepositoryIdentities,
+  withT3CodeProjects,
+} from "./ciel/t3CodeProjects.ts";
 import * as AgentSessionImporter from "./project/AgentSessionImporter.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
 import { requestUrl } from "./requestUrl.ts";
@@ -2776,6 +2780,9 @@ export const layerWsRpc = (
               ).pipe(
                 Effect.flatMap(([scan, t3CodeProjects, cielProjects]) =>
                   withT3CodeProjects(scan, t3CodeProjects, cielProjects),
+                ),
+                Effect.flatMap((scan) =>
+                  withRepositoryIdentities(scan, (cwd) => repositoryIdentityResolver.resolve(cwd)),
                 ),
               )
             : agentSessionScanner.scan,

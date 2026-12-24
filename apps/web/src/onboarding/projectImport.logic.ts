@@ -3,10 +3,14 @@ import {
   normalizeProjectPathForComparison,
 } from "@t3tools/client-runtime/state/projects";
 import {
+  deriveLogicalProjectKeyFromSettings,
+  type ProjectGroupingSettings,
+} from "@t3tools/client-runtime/state/project-grouping";
+import {
   AgentSessionSource,
+  ProjectId,
   type AgentSessionProjectCandidate,
   type EnvironmentId,
-  type ProjectId,
 } from "@t3tools/contracts";
 
 const RECENT_PROJECT_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
@@ -104,4 +108,29 @@ export function resolveOnboardingLandingProject<T>(
 
 export function onboardingProjectKey(environmentId: EnvironmentId, path: string): string {
   return JSON.stringify([environmentId, path]);
+}
+
+/** How many sidebar projects the candidates make, grouped the way the sidebar groups them. */
+export function countOnboardingProjects(
+  candidates: ReadonlyArray<
+    Pick<AgentSessionProjectCandidate, "path" | "repositoryIdentity"> & {
+      readonly environmentId: EnvironmentId;
+    }
+  >,
+  settings: ProjectGroupingSettings,
+): number {
+  return new Set(
+    candidates.map(({ environmentId, path, repositoryIdentity }) =>
+      deriveLogicalProjectKeyFromSettings(
+        {
+          environmentId,
+          // Never read: without a repository, a project's key is its machine and folder.
+          id: ProjectId.make(path),
+          workspaceRoot: path,
+          repositoryIdentity: repositoryIdentity ?? null,
+        },
+        settings,
+      ),
+    ),
+  ).size;
 }

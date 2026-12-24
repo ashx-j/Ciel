@@ -2,6 +2,7 @@ import { EnvironmentId, ProjectId, type AgentSessionProjectCandidate } from "@t3
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  countOnboardingProjects,
   isNewOnboardingProject,
   onboardingImportSources,
   onboardingProjectKey,
@@ -205,5 +206,44 @@ describe("projects on multiple computers", () => {
       ({ source }) => source === "codex",
     );
     expect(codex?.candidates).toEqual([first, second]);
+  });
+
+  it("counts projects the way the sidebar groups them", () => {
+    const ciel = (rootPath: string) => ({
+      canonicalKey: "github.com/acme/ciel",
+      locator: {
+        source: "git-remote" as const,
+        remoteName: "origin",
+        remoteUrl: "git@github.com:acme/ciel.git",
+      },
+      rootPath,
+    });
+    const pc = EnvironmentId.make("pc");
+    const server = EnvironmentId.make("server");
+    const candidates = [
+      {
+        ...candidate("C:\\Users\\me\\Ciel", { repositoryIdentity: ciel("C:\\Users\\me\\Ciel") }),
+        environmentId: pc,
+      },
+      {
+        ...candidate("/home/me/Ciel", { repositoryIdentity: ciel("/home/me/Ciel") }),
+        environmentId: server,
+      },
+      {
+        ...candidate("/home/me/project-2/docs", { repositoryIdentity: ciel("/home/me/project-2") }),
+        environmentId: server,
+      },
+      { ...candidate("/home/me/notes", { repositoryIdentity: null }), environmentId: pc },
+      { ...candidate("/home/me/notes", { repositoryIdentity: null }), environmentId: server },
+    ];
+    const grouped = (mode: "repository" | "repository_path" | "separate") =>
+      countOnboardingProjects(candidates, {
+        sidebarProjectGroupingMode: mode,
+        sidebarProjectGroupingOverrides: {},
+      });
+    expect(grouped("repository")).toBe(3);
+    // The docs folder of project-2 is a project of its own once paths count.
+    expect(grouped("repository_path")).toBe(4);
+    expect(grouped("separate")).toBe(5);
   });
 });

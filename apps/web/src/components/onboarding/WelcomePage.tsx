@@ -8,6 +8,7 @@ import type {
   ServerProvider,
 } from "@t3tools/contracts";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import { resolveProviderInstanceDisplayName as agentName } from "@t3tools/client-runtime/state/provider-instance-display";
 import {
   isAtomCommandInterrupted,
@@ -41,13 +42,17 @@ import { TYPOGRAPHY_ADVANCED_STORAGE_KEY } from "../../appearanceFonts";
 import { openCommandPalette } from "../../commandPaletteBus";
 import { isElectron } from "../../env";
 import { useLocalStorage } from "../../hooks/useLocalStorage";
-import { usePersistEnvironmentProviderInstanceMutation } from "../../hooks/useSettings";
+import {
+  useClientSettings,
+  usePersistEnvironmentProviderInstanceMutation,
+} from "../../hooks/useSettings";
 import { workspaceAreaProps } from "../../lib/workspaceFocus";
 import { completeOnboarding } from "../../onboarding/firstRun";
 import {
   onboardingImportSources,
   onboardingProjectKey,
   resolveOnboardingLandingProject,
+  countOnboardingProjects,
   isNewOnboardingProject,
   resolveOnboardingProjectId,
   type OnboardingImportSource,
@@ -76,7 +81,7 @@ import { serverEnvironment } from "../../state/server";
 import {
   readEnvironmentScope,
   useEnvironmentScope,
-  useEnvironmentsWithScope,
+  useEnvironmentScopeAnswers,
 } from "../../state/session";
 import { terminalEnvironment } from "../../state/terminal";
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
@@ -142,7 +147,17 @@ export function WelcomePage({
           : machineShape;
   // `ciel` on PATH belongs to the primary computer, so only it offers it.
   const isPrimary = usePrimaryEnvironmentId() === environmentId;
-  const scans = useProjectScans([environmentId]);
+  // Every connected machine offers its projects, this one first.
+  const scans = useProjectScans([
+    environmentId,
+    ...environments.flatMap((environment) =>
+      environment.environmentId !== environmentId && environment.connection.phase === "connected"
+        ? [environment.environmentId]
+        : [],
+    ),
+  ]);
+  const labelOf = (machineId: EnvironmentId) =>
+    environments.find((environment) => environment.environmentId === machineId)?.label ?? label;
   const [isImporting, setIsImporting] = useState(false);
   // True from Start until the landing; leaving earlier would drop the import or the landing.
   const holdPageRef = useRef(false);
@@ -231,7 +246,7 @@ export function WelcomePage({
     onDone: finish,
   });
   // Without import permission, Start skips the projects.
-  const importCount = projectImport.canWrite ? projectImport.selection.length : 0;
+  const importCount = projectImport.canWrite ? projectImport.selectionProjectCount : 0;
 
   return (
     <SidebarInset
@@ -317,7 +332,9 @@ export function WelcomePage({
                         environmentId={machineId}
                         label={machineLabel}
                         isPrimary={false}
-                        onImportSourceEnabled={() => undefined}
+                        onImportSourceEnabled={() =>
+                          scans.find((scan) => scan.environmentId === machineId)?.refresh()
+                        }
                       />
                     )}
                     onAdding={() => setAddingMachine(true)}
@@ -335,7 +352,8 @@ export function WelcomePage({
                     <WelcomeStepHeader title={<T>Add your first project</T>} />
                     <div className="mt-8">
                       <ImportSourcesSection
-                        scan={scans[0]}
+                        scans={scans}
+                        labelOf={labelOf}
                         projectImport={projectImport}
                         isImporting={isImporting}
                       />
@@ -344,7 +362,7 @@ export function WelcomePage({
                     <WelcomeStepFooter>
                       <Button
                         size="xl"
-                        disabled={isImporting}
+                        disabled={isImporting || projectImport.waitingFor.length > 0}
                         onClick={() => void projectImport.importAndStart()}
                       >
                         {isImporting
@@ -760,28 +778,40 @@ function AgentLogoStack({ providers }: { readonly providers: ReadonlyArray<Serve
 }
 
 // Sources with projects come first, in a fixed order; the rest sit greyed out below them.
+// Each machine's scan lands on its own; the rows count what has arrived, and the rest show below.
 function ImportSourcesSection({
-  scan,
+  scans,
+  labelOf,
   projectImport,
   isImporting,
 }: {
-  readonly scan: ReturnType<typeof useProjectScans>[number] | undefined;
+  readonly scans: ReturnType<typeof useProjectScans>;
+  readonly labelOf: (environmentId: EnvironmentId) => string;
   readonly projectImport: ReturnType<typeof useProjectImport>;
   readonly isImporting: boolean;
 }) {
   const gt = useGT();
   const m = useMessages();
-  if (scan === undefined) return null;
-  const { canWrite, sources, uncheckedSources, setSourceChecked, visibleImportError } =
-    projectImport;
-  const checking = scan.data === null && scan.isPending;
+  if (scans.length === 0) return null;
+  const {
+    canWrite,
+    readOnlyEnvironmentIds,
+    waitingFor,
+    sources,
+    uncheckedSources,
+    setSourceChecked,
+    visibleImportError,
+  } = projectImport;
+  const checking =
+    !scans.some((scan) => scan.data !== null) && scans.some((scan) => scan.isPending);
+  const severalMachines = scans.length > 1;
   const ordered = [
     ...sources.filter((entry) => entry.pending.length > 0),
     ...sources.filter((entry) => entry.pending.length === 0),
   ];
   return (
     <WelcomeSection>
-      {ordered.map(({ source, candidates, pending }) => {
+      {ordered.map(({ source, candidates, pending, pendingProjectCount }) => {
         const name = IMPORT_SOURCE_NAMES[source];
         const empty = !checking && pending.length === 0;
         const offered = !checking && !empty;
@@ -807,7 +837,7 @@ function ImportSourcesSection({
                     : empty
                       ? gt("Already added")
                       : gt("{count, plural, one {{count} project} other {{count} projects}}", {
-                          count: pending.length,
+                          count: pendingProjectCount,
                         })}
               </span>
             </span>
@@ -822,17 +852,41 @@ function ImportSourcesSection({
           </label>
         );
       })}
-      {scan.error !== null ? (
-        <div
-          role="alert"
-          className="flex min-h-10 items-center justify-between gap-3 text-sm text-muted-foreground"
-        >
-          <span>{gt("Could not check projects. {error}", { error: scan.error })}</span>
-          <Button variant="ghost" size="sm" onClick={scan.refresh}>
-            <T>Retry</T>
-          </Button>
-        </div>
-      ) : null}
+      {waitingFor.map((machineId) => (
+        <p key={machineId} className="flex min-h-10 items-center text-sm text-muted-foreground">
+          {gt("Checking {machine}…", { machine: labelOf(machineId) })}
+        </p>
+      ))}
+      {scans.map((scan) =>
+        scan.error === null ? null : (
+          <div
+            key={scan.environmentId}
+            role="alert"
+            className="flex min-h-10 items-center justify-between gap-3 text-sm text-muted-foreground"
+          >
+            <span>
+              {severalMachines
+                ? gt("Could not check projects on {machine}. {error}", {
+                    machine: labelOf(scan.environmentId),
+                    error: scan.error,
+                  })
+                : gt("Could not check projects. {error}", { error: scan.error })}
+            </span>
+            <Button variant="ghost" size="sm" onClick={scan.refresh}>
+              <T>Retry</T>
+            </Button>
+          </div>
+        ),
+      )}
+      {canWrite
+        ? readOnlyEnvironmentIds.map((machineId) => (
+            <p key={machineId} className="pt-2 text-sm text-muted-foreground">
+              {gt("This connection cannot import projects from {machine}.", {
+                machine: labelOf(machineId),
+              })}
+            </p>
+          ))
+        : null}
       {visibleImportError ? (
         <p className="pt-2 text-sm text-destructive">{m(visibleImportError)}</p>
       ) : null}
@@ -1216,7 +1270,8 @@ function useProjectImport({
     importedThreadCount?: number,
   ) => Promise<boolean>;
 }) {
-  const writableEnvironments = useEnvironmentsWithScope(scans, AuthOrchestrationOperateScope);
+  const scopeAnswers = useEnvironmentScopeAnswers(scans, AuthOrchestrationOperateScope);
+  const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const gt = useGT();
   const createProject = useAtomCommand(projectEnvironment.create, { reportFailure: false });
   const importThreads = useAtomCommand(agentSessionImport, { reportFailure: false });
@@ -1254,28 +1309,48 @@ function useProjectImport({
     };
   }, []);
 
+  const readOnlyEnvironmentIds = scans
+    .map((scan) => scan.environmentId)
+    .filter((environmentId) => scopeAnswers.get(environmentId) === false);
+  // A machine this connection cannot import into is left out, unless every machine is.
+  const canWrite = scans.some((scan) => scopeAnswers.get(scan.environmentId) === true);
+  const importableScans = canWrite
+    ? scans.filter((scan) => scopeAnswers.get(scan.environmentId) === true)
+    : scans;
+  const visibleImportError = canWrite ? "" : IMPORT_PERMISSION_MESSAGE;
+  // Once one machine has answered, Start waits for the rest, so it never imports only some.
+  const waitingFor = importableScans.some((scan) => scan.data !== null)
+    ? scans
+        .filter(
+          (scan) =>
+            (scan.data === null && scan.isPending) || scopeAnswers.get(scan.environmentId) === null,
+        )
+        .map((scan) => scan.environmentId)
+    : [];
+
   // The scan can be 30 s old, so the live project list decides what is still new.
   const projects = useProjects();
   const isNewProject = isNewOnboardingProject(projects);
   const sources = onboardingImportSources(
-    scans.flatMap((scan) =>
+    importableScans.flatMap((scan) =>
       (scan.data?.candidates ?? []).map((candidate): ImportCandidate => ({
         ...candidate,
         environmentId: scan.environmentId,
         key: onboardingProjectKey(scan.environmentId, candidate.path),
       })),
     ),
-  ).map(({ source, candidates }) => ({
-    source,
-    candidates,
-    pending: candidates.filter(
+  ).map(({ source, candidates }) => {
+    const pending = candidates.filter(
       (candidate) =>
         resumeKeys.has(candidate.key) || isNewProject(candidate.environmentId, candidate),
-    ),
-  }));
-
-  const canWrite = scans.every((scan) => writableEnvironments.has(scan.environmentId));
-  const visibleImportError = canWrite ? "" : IMPORT_PERMISSION_MESSAGE;
+    );
+    return {
+      source,
+      candidates,
+      pending,
+      pendingProjectCount: countOnboardingProjects(pending, groupingSettings),
+    };
+  });
 
   const importedThreadTotal = () =>
     importedKeysRef.current.reduce(
@@ -1284,11 +1359,20 @@ function useProjectImport({
     );
 
   const finishAfterImport = () => {
-    const projectRef = resolveOnboardingLandingProject(
-      importedKeysRef.current,
-      projectsWithImportedHistoryRef.current,
-      importedProjectsRef.current,
-    );
+    const keys = importedKeysRef.current;
+    const onThisMachine = (projects: ReadonlyMap<string, ScopedProjectRef>) =>
+      new Map([...projects].filter(([, ref]) => ref.environmentId === scans[0]?.environmentId));
+    const projectRef =
+      resolveOnboardingLandingProject(
+        keys,
+        onThisMachine(projectsWithImportedHistoryRef.current),
+        onThisMachine(importedProjectsRef.current),
+      ) ??
+      resolveOnboardingLandingProject(
+        keys,
+        projectsWithImportedHistoryRef.current,
+        importedProjectsRef.current,
+      );
     // Busy until setup is saved, so nothing can import meanwhile.
     setIsImporting(true);
     if (projectRef === undefined) {
@@ -1317,11 +1401,15 @@ function useProjectImport({
   };
 
   const runImport = async (selection: ReadonlyArray<ImportPick>) => {
-    const hasAccess = () =>
-      selection.every((candidate) =>
-        readEnvironmentScope(candidate.environmentId, AuthOrchestrationOperateScope),
-      );
-    if (!hasAccess()) return false;
+    // A machine that loses access is skipped from then on, and the run ends unfinished so the next
+    // Start picks it up. The other machines carry on.
+    const lostAccess = new Set<EnvironmentId>();
+    const hasAccess = (environmentId: EnvironmentId) => {
+      if (lostAccess.has(environmentId)) return false;
+      if (readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) return true;
+      lostAccess.add(environmentId);
+      return false;
+    };
     importWarningRef.current = "";
     // Imports run one at a time, so resumeKeys is current here. A created project is saved at
     // once, because a quit ends the run before it finishes.
@@ -1341,11 +1429,12 @@ function useProjectImport({
     let failedHistoryCount = 0;
     const threadsBefore = importedThreadTotal();
     const refreshEnvironments = new Set<EnvironmentId>();
-    // Resolves false when the run stopped early: an unmount or lost access.
+    // Resolves false when the run stopped early: an unmount, or a machine that lost access.
     const importEach = async () => {
       for (const candidate of selection) {
         const { environmentId } = candidate;
-        if (importGeneration !== importGenerationRef.current || !hasAccess()) return false;
+        if (importGeneration !== importGenerationRef.current) return false;
+        if (!hasAccess(environmentId)) continue;
         if (importedProjects.has(candidate.key)) continue;
         let projectId = resolveOnboardingProjectId(readProjects(), environmentId, candidate);
         if (projectId === null) {
@@ -1396,7 +1485,7 @@ function useProjectImport({
           continue;
         }
 
-        if (!hasAccess()) return false;
+        if (!hasAccess(environmentId)) continue;
         const threadImportResult = await importThreads({
           environmentId,
           input: {
@@ -1428,7 +1517,7 @@ function useProjectImport({
           refreshEnvironments.add(environmentId);
         }
       }
-      return true;
+      return lostAccess.size === 0;
     };
     holdPageRef.current = true;
     const completed = await importEach().finally(() => {
@@ -1492,7 +1581,11 @@ function useProjectImport({
       );
     }
   }
-  const selection = [...picks.values()];
+  // This machine's projects are imported first.
+  const isHere = (pick: ImportPick) => pick.environmentId === scans[0]?.environmentId;
+  const selection = [...picks.values()].toSorted(
+    (left, right) => Number(isHere(right)) - Number(isHere(left)),
+  );
   const setSourceChecked = (source: OnboardingImportSource, checked: boolean) =>
     setUncheckedSources((current) => {
       const next = new Set(current);
@@ -1502,7 +1595,7 @@ function useProjectImport({
     });
 
   const importAndStart = async () => {
-    if (isImporting) return;
+    if (isImporting || waitingFor.length > 0) return;
     if (selection.length === 0 || !canWrite) {
       finishAfterImport();
       return;
@@ -1515,10 +1608,12 @@ function useProjectImport({
 
   return {
     canWrite,
+    readOnlyEnvironmentIds,
+    waitingFor,
     sources,
     uncheckedSources,
     setSourceChecked,
-    selection,
+    selectionProjectCount: countOnboardingProjects(selection, groupingSettings),
     visibleImportError,
     importAndStart,
   };

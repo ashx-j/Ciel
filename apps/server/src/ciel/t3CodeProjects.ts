@@ -7,6 +7,7 @@ import {
   type AgentSessionScanResult,
   type AgentSessionT3CodeProject,
   type OrchestrationProjectShell,
+  type RepositoryIdentity,
 } from "@t3tools/contracts";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import { T3_CODE_HOME_DIRECTORY } from "@t3tools/shared/cielIdentity";
@@ -222,3 +223,20 @@ export const withT3CodeProjects = Effect.fn("t3CodeProjects.merge")(function* (
   }
   return { ...scan, candidates };
 });
+
+/**
+ * Gives each candidate the repository identity its project would get, so a client can count the
+ * checkouts on several machines the way the sidebar groups them.
+ */
+export const withRepositoryIdentities = (
+  scan: AgentSessionScanResult,
+  resolve: (cwd: string) => Effect.Effect<RepositoryIdentity | null>,
+) =>
+  Effect.forEach(
+    scan.candidates,
+    (candidate) =>
+      resolve(candidate.path).pipe(
+        Effect.map((repositoryIdentity) => ({ ...candidate, repositoryIdentity })),
+      ),
+    { concurrency: 4 },
+  ).pipe(Effect.map((candidates) => ({ ...scan, candidates })));
